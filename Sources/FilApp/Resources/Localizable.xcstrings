@@ -49,6 +49,22 @@
         }
       }
     },
+    "%@ free" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ free"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ boş"
+          }
+        }
+      }
+    },
     "%@ is careful: your data. %@" : {
       "localizations" : {
         "en" : {
@@ -481,6 +497,38 @@
         }
       }
     },
+    "Available on %@, including space macOS can free up by itself" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available on %@, including space macOS can free up by itself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ biriminde kullanılabilir, macOS'in kendiliğinden boşaltabileceği alan dahil"
+          }
+        }
+      }
+    },
+    "Available, including space macOS can free up by itself" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available, including space macOS can free up by itself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılabilir, macOS'in kendiliğinden boşaltabileceği alan dahil"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -873,6 +921,22 @@
         }
       }
     },
+    "Fil needs Full Disk Access to see inside the Trash." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil needs Full Disk Access to see inside the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil'in Çöp Sepeti'nin içini görmesi için Tam Disk Erişimi gerekir."
+          }
+        }
+      }
+    },
     "Files" : {
       "localizations" : {
         "en" : {
@@ -1017,6 +1081,22 @@
         }
       }
     },
+    "Measured at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measured at %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ölçüm zamanı: %@"
+          }
+        }
+      }
+    },
     "Move %lld folders to the Trash?" : {
       "localizations" : {
         "en" : {
@@ -1105,6 +1185,22 @@
         }
       }
     },
+    "Moved %@ to the Trash (%@). The space comes back when the Trash is emptied." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved %@ to the Trash (%@). The space comes back when the Trash is emptied."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Çöp Sepeti'ne taşındı (%@). Alan, Çöp Sepeti boşaltılınca geri gelir."
+          }
+        }
+      }
+    },
     "Moved to Trash" : {
       "localizations" : {
         "en" : {
@@ -1133,6 +1229,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çöp Sepeti'ne taşındı"
+          }
+        }
+      }
+    },
+    "Moved to the Trash but not yet freed. Empty the Trash to get this space back." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved to the Trash but not yet freed. Empty the Trash to get this space back."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ne taşındı ama henüz boşalmadı. Bu alanı geri almak için Çöp Sepeti'ni boşaltın."
           }
         }
       }
@@ -1293,6 +1405,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yenile"
+          }
+        }
+      }
+    },
+    "Removed %@ for good with the tools' own commands." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed %@ for good with the tools' own commands."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ araçların kendi komutlarıyla kalıcı olarak silindi."
           }
         }
       }
@@ -1713,6 +1841,22 @@
         }
       }
     },
+    "Some folders in the Trash could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some folders in the Trash could not be read."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ndeki bazı klasörler okunamadı."
+          }
+        }
+      }
+    },
     "Sponsor Fil…" : {
       "localizations" : {
         "en" : {
@@ -1949,6 +2093,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çöp Sepeti"
+          }
+        }
+      }
+    },
+    "Trash %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti %@"
+          }
+        }
+      }
+    },
+    "Trash at least %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash at least %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti en az %@"
+          }
+        }
+      }
+    },
+    "Trash empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash empty"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti boş"
+          }
+        }
+      }
+    },
+    "Trash …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash …"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti …"
+          }
+        }
+      }
+    },
+    "Trash: size unknown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash: size unknown"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti: boyut bilinmiyor"
           }
         }
       }

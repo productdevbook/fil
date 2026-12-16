@@ -7,7 +7,9 @@ import TestSupport
 @MainActor @Suite(.serialized) struct ModelTests {
     private func model(_ dir: URL) -> AppModel {
         let defaults = UserDefaults(suiteName: "fil-test-\(UUID().uuidString)")!
-        return AppModel(engine: SystemEngine(snapshotDirectory: dir), defaults: defaults)
+        // No Trash folder is measured: this model's home is the real one.
+        return AppModel(
+            engine: SystemEngine(snapshotDirectory: dir), defaults: defaults, trashRoots: { _ in [] })
     }
 
     @Test func opensAFolderScopeAndNavigates() async throws {

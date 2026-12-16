@@ -173,6 +173,7 @@ struct StatusBar: View {
             }
             if model.canStop { StopButton(model: model) }
             Spacer()
+            SpaceItems(model: model)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -182,6 +183,66 @@ struct StatusBar: View {
     private func statusText(_ line: StatusLine) -> String {
         guard model.runIsLight, model.state.isRunning else { return line.text }
         return String(localized: "\(line.text) · light mode", bundle: .module)
+    }
+}
+
+/// Free space and the Trash, right-aligned (10 §3, §4.3, §6). Each shows once it is known.
+private struct SpaceItems: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let space = model.volumeSpace {
+                Text("\(Format.bytes(space.bytes)) free", bundle: .module)
+                    .monospacedDigit()
+                    .help(
+                        space.volumeName.isEmpty
+                            ? Text("Available, including space macOS can free up by itself", bundle: .module)
+                            : Text(
+                                "Available on \(space.volumeName), including space macOS can free up by itself",
+                                bundle: .module))
+            }
+            if let line = model.trashLine {
+                Label {
+                    Text(line.text).monospacedDigit()
+                } icon: {
+                    Image(systemName: "trash")
+                }
+                .help(line.help)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+extension AppModel {
+    /// The Trash item of the status bar (10 §4.3); nil until the first measurement starts, `Trash …` before the first
+    /// one ends.
+    fileprivate var trashLine: (text: String, help: String)? {
+        guard let size = trashSize else {
+            return isMeasuringTrash ? (String(localized: "Trash …", bundle: .module), "") : nil
+        }
+        let time = trashMeasuredAt?.formatted(date: .omitted, time: .shortened) ?? ""
+        let measured = String(localized: "Measured at \(time)", bundle: .module)
+        switch size.display(allocated: sizeMode == .allocated) {
+        case .empty:
+            return (String(localized: "Trash empty", bundle: .module), measured)
+        case .size(let n):
+            let why = String(
+                localized: "Moved to the Trash but not yet freed. Empty the Trash to get this space back.",
+                bundle: .module)
+            return (String(localized: "Trash \(Format.bytes(n))", bundle: .module), why + " " + measured)
+        case .atLeast(let n):
+            let why = String(localized: "Some folders in the Trash could not be read.", bundle: .module)
+            return (String(localized: "Trash at least \(Format.bytes(n))", bundle: .module), why + " " + measured)
+        case .unknown:
+            return (
+                String(localized: "Trash: size unknown", bundle: .module),
+                String(localized: "Fil needs Full Disk Access to see inside the Trash.", bundle: .module)
+            )
+        }
     }
 }
 

@@ -54,6 +54,39 @@ public struct RemovalRun: Sendable, Identifiable {
     public var isFinished = false
     /// Cancelled: the remaining items were not touched.
     public var stoppedEarly = false
+
+    public init(origin: RemovalRequest.Origin, plan: RemovalPlan) {
+        self.origin = origin
+        self.plan = plan
+    }
+
+    /// What a finished run moved and removed (10 §4.4). The bytes are the candidates' `bytes`, the numbers the
+    /// confirmation showed.
+    public struct Summary: Sendable, Equatable {
+        /// Moved to the Trash: the space comes back when the Trash is emptied.
+        public var trashedBytes: Int64 = 0
+        public var trashedItems = 0
+        /// Removed for good by a tool's own command: freed at once.
+        public var removedBytes: Int64 = 0
+        public var removedItems = 0
+    }
+
+    /// Nil when nothing was removed.
+    public var summary: Summary? {
+        var out = Summary()
+        for c in plan.items {
+            switch outcomes[c.id] {
+            case .trashed:
+                out.trashedBytes += c.bytes
+                out.trashedItems += 1
+            case .commandRan, .commandShared:
+                out.removedBytes += c.bytes
+                out.removedItems += 1
+            default: break
+            }
+        }
+        return out.trashedItems + out.removedItems == 0 ? nil : out
+    }
 }
 
 /// Why Move to Trash is not offered, in typed form so the app can translate it; `english` is the source text.
@@ -119,6 +152,21 @@ public final class AppModel {
     /// One token per running scan or update job (10 §2.5); each is used once.
     @ObservationIgnored private var runningTokens: [CancelToken] = []
 
+    // Free space and the Trash (10 §3, §4)
+    /// Free space of the shown scope's volume, as of the last refresh; nil when unknown.
+    public private(set) var volumeSpace: VolumeSpace?
+    /// The Trash as of `trashMeasuredAt`; nil until the first measurement ends.
+    public private(set) var trashSize: TrashSize?
+    public private(set) var trashMeasuredAt: Date?
+    public private(set) var isMeasuringTrash = false
+    @ObservationIgnored private let space: @Sendable (String) -> VolumeSpace?
+    @ObservationIgnored private let trashRoots: @Sendable (String) -> [String]
+    @ObservationIgnored private let trashMeasurer: @Sendable ([String]) -> TrashSize
+    @ObservationIgnored private var trashTask: Task<Void, Never>?
+    @ObservationIgnored private var trashRequested = false
+    /// Scan and update jobs (and what follows them) that have not ended: no Trash measurement starts meanwhile.
+    @ObservationIgnored private var activeChains = 0
+
     /// `realpath` of the home folder: what removal is allowed inside.
     public let home: String
     @ObservationIgnored private let trasher: any Trasher
@@ -146,11 +194,22 @@ public final class AppModel {
         scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard,
         home: String? = nil, trasher: any Trasher = SystemTrasher(),
         probe: @escaping @Sendable () -> FullDiskAccess.Status = AppModel.systemProbe,
+        space: @escaping @Sendable (String) -> VolumeSpace? = VolumeSpace.available(at:),
+        trashRoots: (@Sendable (String) -> [String])? = nil,
+        trashMeasurer: @escaping @Sendable ([String]) -> TrashSize = TrashMeasure.measure(roots:),
         arguments: [String] = CommandLine.arguments
     ) {
+        let homePath = home ?? Scope.homePath
+        self.space = space
+        self.trashRoots =
+            trashRoots ?? {
+                TrashLocations.roots(
+                    home: homePath, scannedRoot: $0, uid: getuid(), volumeOf: TrashLocations.systemVolumeOf)
+            }
+        self.trashMeasurer = trashMeasurer
         self.probe = probe
         self.lightMode = defaults.bool(forKey: "lightMode")
-        self.home = home ?? Scope.homePath
+        self.home = homePath
         self.trasher = trasher
         self.scope = scope
         self.engine = engine
@@ -175,6 +234,54 @@ public final class AppModel {
     public func checkAccess() {
         let status = probe()
         if status != fullDiskAccess { fullDiskAccess = status }
+    }
+
+    /// The app became active: free space and the Trash may have changed meanwhile (10 §3).
+    public func appBecameActive() {
+        checkAccess()
+        refreshSpace()
+        requestTrashMeasure()
+    }
+
+    // MARK: Free space and the Trash
+
+    /// Free space of the shown scope's volume, now. One system call (10 §3).
+    public func refreshSpace() {
+        let next = space(scope.root)
+        if next != volumeSpace { volumeSpace = next }
+    }
+
+    /// A scan or update is running, or the work that follows one: the Trash is not measured meanwhile (D18).
+    private var scanBusy: Bool { activeChains > 0 || state.isRunning || !runningTokens.isEmpty }
+
+    /// Measures the Trash off the main actor, one measurement at a time. A request while one runs, or while a scan
+    /// or update runs, is remembered and served once when it can be (10 §4.2).
+    public func requestTrashMeasure() {
+        trashRequested = true
+        startTrashMeasure()
+    }
+
+    private func startTrashMeasure() {
+        guard trashRequested, !isMeasuringTrash, !scanBusy else { return }
+        trashRequested = false
+        isMeasuringTrash = true
+        let roots = trashRoots(scope.root)
+        let measurer = trashMeasurer
+        trashTask = Task { [weak self] in
+            let size = await Task.detached { measurer(roots) }.value
+            guard let self else { return }
+            trashSize = size
+            trashMeasuredAt = Date()
+            isMeasuringTrash = false
+            startTrashMeasure()
+        }
+    }
+
+    /// Runs `body` as one scan chain: the Trash is measured and the free space read when the last chain ends.
+    private func chain(_ body: () async -> Void) async {
+        activeChains += 1
+        await body()
+        chainEnded()
     }
 
     public var showsAccessBanner: Bool { fullDiskAccess == .denied && !accessBannerDismissed }
@@ -209,6 +316,7 @@ public final class AppModel {
         guard !started else { return }
         started = true
         checkAccess()
+        refreshSpace()
         tools = Cleanup.startToolQueries(home: home)
         open(.home)
     }
@@ -270,6 +378,8 @@ public final class AppModel {
         await cleanupTask?.value
         await removalTask?.value
         await runTask?.value
+        await trashTask?.value
+        await trashTask?.value
     }
 
     private enum Job: Equatable {
@@ -291,6 +401,7 @@ public final class AppModel {
         let light = lightMode
         runIsLight = light
         let token = beginJob()
+        activeChains += 1
         let (stream, continuation) = AsyncStream.makeStream(of: SessionState.self)
         // The first state is "running" at once, so Refresh and the scope menu are off before the session starts.
         state.phase = .scanning(reason: nil)
@@ -321,6 +432,16 @@ public final class AppModel {
             self?.progress = ProgressSnapshot(live)
             self?.endJob(token)
             await self?.finishJob(job, session: session)
+            self?.chainEnded()
+        }
+    }
+
+    /// The end of a chain that `run` counted.
+    private func chainEnded() {
+        activeChains -= 1
+        if activeChains == 0 {
+            refreshSpace()
+            requestTrashMeasure()
         }
     }
 
@@ -363,9 +484,11 @@ public final class AppModel {
         guard !isRunning, cleanupPhase == .failed else { return }
         cleanupPhase = .scanning
         if scope.root != home {
-            cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+            cleanupTask = Task { [weak self] in
+                await self?.chain { await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+            }
         } else if case .current = state.phase {
-            cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: nil) }
+            cleanupTask = Task { [weak self] in await self?.chain { await self?.refreshCleanup(homeJob: nil) } }
         } else {
             restartTools()
             open(scope)
@@ -376,7 +499,9 @@ public final class AppModel {
         guard scope.root != home, cleanupPhase == .scanning, !cleanupBusy, !state.isRunning, view != nil else {
             return
         }
-        cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+        cleanupTask = Task { [weak self] in
+            await self?.chain { await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+        }
     }
 
     /// Runs `Cleanup.scan` on the home session, which has to hold a current tree: the map's own session in the
@@ -594,6 +719,7 @@ extension AppModel {
         removalRun?.stoppedEarly = stoppedEarly
         removalRun?.isFinished = true
         removalBusy = false
+        refreshSpace()
         var changed = false
         for (c, outcome) in results {
             switch outcome {
@@ -611,6 +737,8 @@ extension AppModel {
         selection = []
         // The update comes next; until it publishes a new view the removed folders are drawn as removed.
         if changed { run(session(for: scope.root), job: .afterRemoval) }
+        // The Trash grew by what moved; while the update runs the request waits for it (10 §4.4).
+        requestTrashMeasure()
     }
 
     /// Show in Disk Map: the node's parent is shown, the node selected.
