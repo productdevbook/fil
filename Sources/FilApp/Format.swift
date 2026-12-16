@@ -34,9 +34,12 @@ enum Format {
         return String(localized: "\(seconds.formatted(.number.precision(.fractionLength(1)))) s", bundle: .module)
     }
 
+    /// The home folder, resolved once (it needs `realpath` and `stat`); `tilde` runs for every row on every draw.
+    private static let home = Scope.homePath
+
     /// The path with the home folder written as `~`.
     static func tilde(_ path: String) -> String {
-        let home = Scope.homePath
+        let home = home
         if path == home { return "~" }
         if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
         return path

@@ -8,10 +8,14 @@ public enum Scope: Sendable, Equatable {
     /// A folder the user picked; the path is already resolved with `realpath`.
     case folder(String)
 
-    /// `realpath(NSHomeDirectory())`. The launch argument `-FilHome DIR` (the app's counterpart of `fil list --home`)
-    /// names another folder, so that a fixture can stand in for the home folder when the app is tried out.
-    public static var homePath: String {
-        let home = UserDefaults.standard.string(forKey: "FilHome") ?? NSHomeDirectory()
+    /// `realpath(NSHomeDirectory())`, found once per launch. The launch argument `-FilHome DIR` (the app's counterpart
+    /// of `fil list --home`) names another folder, so that a fixture can stand in for the home folder when the app is
+    /// tried out. Only the command line counts; a stored default of that name has no effect.
+    public static let homePath: String = home(arguments: CommandLine.arguments)
+
+    /// The home folder for a list of launch arguments (`homePath` with the real ones).
+    static func home(arguments: [String]) -> String {
+        let home = LaunchArguments.value(for: "FilHome", in: arguments) ?? NSHomeDirectory()
         return resolved(home) ?? home
     }
 
@@ -50,6 +54,16 @@ public enum Scope: Sendable, Equatable {
         var st = stat()
         guard stat(resolved, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return nil }
         return resolved
+    }
+}
+
+/// Debug overrides (`-FilHome`, `-FilTab`, `-FilFullDiskAccess`) come from the launch arguments only: never from the
+/// stored defaults, where a stray `defaults write` would silently change what the app scans, and never written.
+public enum LaunchArguments {
+    /// The value after `-key` in `arguments` (the first one is the program's name); nil when absent or last.
+    public static func value(for key: String, in arguments: [String] = CommandLine.arguments) -> String? {
+        guard let i = arguments.dropFirst().firstIndex(of: "-" + key), i + 1 < arguments.count else { return nil }
+        return arguments[i + 1]
     }
 }
 

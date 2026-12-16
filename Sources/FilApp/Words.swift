@@ -31,6 +31,11 @@ enum Words {
             String(
                 localized: "This is already in the Trash. Empty the Trash in Finder to free the space.",
                 bundle: .module)
+        case .syncsOrHoldsAppData:
+            String(
+                localized:
+                    "This folder syncs to the cloud or holds app data; moving it to the Trash can also delete it from the cloud and your other devices, or break apps.",
+                bundle: .module)
         case .onBreadcrumb: String(localized: "Go up a level to move the folder you are in.", bundle: .module)
         case .unknownIdentity:
             String(localized: "Fil does not know this folder's identity; Refresh and try again.", bundle: .module)

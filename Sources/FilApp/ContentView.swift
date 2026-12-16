@@ -131,8 +131,8 @@ private struct KeyShortcuts: View {
 
     var body: some View {
         ZStack {
-            Button("") { model.zoomIntoSelection() }.keyboardShortcut(.return, modifiers: [])
-            Button("") { model.zoomOut() }.keyboardShortcut(.escape, modifiers: [])
+            Button("") { model.returnPressed() }.keyboardShortcut(.return, modifiers: [])
+            Button("") { model.escapePressed() }.keyboardShortcut(.escape, modifiers: [])
             Button("") { if model.tab == .diskMap { model.requestTrash(model.selection) } }
                 .keyboardShortcut(.delete, modifiers: .command)
         }

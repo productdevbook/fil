@@ -15,6 +15,23 @@ struct CleanupView: View {
                     Text("Scanning…", bundle: .module).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.cleanupPhase == .failed {
+                VStack(spacing: 12) {
+                    Text(
+                        "Fil has no up-to-date scan of your home folder, so it cannot list what to clean up.",
+                        bundle: .module
+                    )
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    Button {
+                        model.retryCleanup()
+                    } label: {
+                        Text("Try Again", bundle: .module)
+                    }
+                    .disabled(model.isRunning)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.candidates.isEmpty {
                 Text("Nothing to clean up.", bundle: .module).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

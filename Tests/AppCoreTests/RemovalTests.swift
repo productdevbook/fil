@@ -41,10 +41,23 @@ struct FixtureTrasher: Trasher {
         // 4: direct children of ~/Library, but not what is below them or beside them
         for p in [
             "/Users/code/Library/Caches", "/Users/code/Library/Application Support",
-            "/Users/code/Library/Group Containers", "/Users/code/Library/Mail",
+            "/Users/code/Library/Mail", "/Users/code/Library/Preferences",
         ] {
             #expect(check(p) == .systemFolder, "\(p)")
         }
+        // 4b: cloud-sync roots and app data: the folders, and what is directly inside the sync roots
+        for p in [
+            "/Users/code/Library/CloudStorage", "/Users/code/Library/CloudStorage/Dropbox",
+            "/Users/code/Library/CloudStorage/GoogleDrive-me@example.com",
+            "/Users/code/Library/Mobile Documents", "/Users/code/Library/Mobile Documents/com~apple~CloudDocs",
+            "/Users/code/Library/Containers", "/Users/code/Library/Group Containers",
+        ] {
+            #expect(check(p) == .syncsOrHoldsAppData, "\(p)")
+        }
+        #expect(check("/Users/code/Library/CloudStorage/Dropbox/Photos") == nil)
+        #expect(check("/Users/code/Library/Mobile Documents/com~apple~CloudDocs/Docs") == nil)
+        #expect(check("/Users/code/Library/Containers/com.example.app") == nil)
+        #expect(check("/Users/code/Library/Group Containers/group.example") == nil)
         #expect(check("/Users/code/Library/Caches/com.x") == nil)
         #expect(check("/Users/code/Library2") == nil)
         #expect(check("/Users/code/Library2/Caches") == nil)
@@ -66,6 +79,7 @@ struct FixtureTrasher: Trasher {
         #expect(
             TrashGuard.Refusal.systemFolder.reason
                 == "This is a system or user folder that macOS and apps expect to exist.")
+        #expect(TrashGuard.Refusal.syncsOrHoldsAppData.reason.hasPrefix("This folder syncs to the cloud"))
         #expect(TrashGuard.Refusal.onBreadcrumb.reason == "Go up a level to move the folder you are in.")
         #expect(TrashGuard.Refusal.unknownIdentity.reason.contains("Refresh and try again"))
     }

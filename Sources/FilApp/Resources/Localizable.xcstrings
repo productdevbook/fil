@@ -841,6 +841,22 @@
         }
       }
     },
+    "Fil has no up-to-date scan of your home folder, so it cannot list what to clean up." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil has no up-to-date scan of your home folder, so it cannot list what to clean up."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil'in ana klasörünüzün güncel bir taraması yok; bu yüzden temizlenebilecekleri listeleyemiyor."
+          }
+        }
+      }
+    },
     "Fil moves items to the Trash only inside your home folder. Use Finder for other places." : {
       "localizations" : {
         "en" : {
@@ -1761,6 +1777,22 @@
         }
       }
     },
+    "This folder syncs to the cloud or holds app data; moving it to the Trash can also delete it from the cloud and your other devices, or break apps." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder syncs to the cloud or holds app data; moving it to the Trash can also delete it from the cloud and your other devices, or break apps."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu klasör buluta eşitleniyor veya uygulama verilerini tutuyor; Çöp Sepeti'ne taşımak onu buluttan ve diğer aygıtlardan da silebilir ya da uygulamaları bozabilir."
+          }
+        }
+      }
+    },
     "This is a system or user folder that macOS and apps expect to exist." : {
       "localizations" : {
         "en" : {
@@ -1821,6 +1853,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çöp Sepeti"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar Dene"
           }
         }
       }

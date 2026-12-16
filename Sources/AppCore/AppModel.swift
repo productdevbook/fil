@@ -33,6 +33,8 @@ public enum CleanupPhase: Sendable, Equatable {
     /// No current home tree yet.
     case scanning
     case ready
+    /// The home session has no current tree (its scan failed): nothing is listed, and Try Again is offered.
+    case failed
 }
 
 /// A removal waiting for the user's "Move to Trash" or "Clean" (09 §8.3, §9.3).
@@ -91,7 +93,7 @@ public final class AppModel {
     public private(set) var cleanupPhase = CleanupPhase.scanning
     public var cleanupSelection = CleanupSelection()
     // Removal (09 §8, §9)
-    public private(set) var removalRequest: RemovalRequest?
+    public internal(set) var removalRequest: RemovalRequest?
     public private(set) var removalRun: RemovalRun?
     /// Text for an alert: a refusal, or why nothing happened.
     public var notice: TrashNotice?
@@ -137,7 +139,8 @@ public final class AppModel {
     public init(
         scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard,
         home: String? = nil, trasher: any Trasher = SystemTrasher(),
-        probe: @escaping @Sendable () -> FullDiskAccess.Status = AppModel.systemProbe
+        probe: @escaping @Sendable () -> FullDiskAccess.Status = AppModel.systemProbe,
+        arguments: [String] = CommandLine.arguments
     ) {
         self.probe = probe
         self.lightMode = defaults.bool(forKey: "lightMode")
@@ -148,13 +151,14 @@ public final class AppModel {
         self.defaults = defaults
         self.sizeMode = defaults.string(forKey: "sizeMode") == "allocated" ? .allocated : .cloneAware
         // `-FilTab cleanup` opens the Cleanup tab (a way to look at it without clicking, like `-FilHome`).
-        if defaults.string(forKey: "FilTab") == "cleanup" { self.tab = .cleanup }
+        // Launch arguments only, never the stored defaults.
+        if LaunchArguments.value(for: "FilTab", in: arguments) == "cleanup" { self.tab = .cleanup }
     }
 
     /// The probe of 09 §10. It asks about this app, so it looks at the real home folder, not `-FilHome`.
     /// `-FilFullDiskAccess denied|granted` stands in for it, to look at the banner without taking the permission away.
     public static let systemProbe: @Sendable () -> FullDiskAccess.Status = {
-        switch UserDefaults.standard.string(forKey: "FilFullDiskAccess") {
+        switch LaunchArguments.value(for: "FilFullDiskAccess") {
         case "denied": return .denied
         case "granted": return .granted
         default: return FullDiskAccess.probe()
@@ -228,7 +232,7 @@ public final class AppModel {
 
     /// Tool queries start again on Refresh (09 §9.1).
     private func restartTools() {
-        guard !isRunning, scope.root == home else { return }
+        guard !isRunning else { return }
         tools = Cleanup.startToolQueries(home: home)
     }
 
@@ -288,24 +292,51 @@ public final class AppModel {
         }
     }
 
-    /// After a scan or an update: forget the removed marks once a new view is published, then rerun the cleanup
-    /// rules (09 §9.5).
+    /// After a scan or an update: forget the removed marks once the run is over, then bring the Cleanup tab up to
+    /// date, in whatever scope the run was (09 §9.5). The tab never keeps old candidates as current.
     private func finishJob(_ job: Job, session: ScanSession) async {
-        if job == .afterRemoval, case .current = state.phase { removedPaths = [] }
-        if case .current = state.phase {
-            unreadable = await session.unreadableFolders(home: home)
-            unreadableBannerDismissed = false
-        }
-        guard case .current = state.phase, session.rootPath == home else {
-            // A removal outside the home folder's scope updates the home session too.
-            if job == .afterRemoval, cleanupPhase == .ready {
-                await refreshCleanup(homeJob: .afterRemoval)
-            } else if tab == .cleanup, cleanupPhase == .scanning, case .current = state.phase {
-                await refreshCleanup(homeJob: .open(forceFull: false))
-            }
+        guard case .current = state.phase else {
+            // No new view: the removed folders are still in the last-known one, but the marks were for the update.
+            if job == .afterRemoval { removedPaths = [] }
+            // The home folder has no current tree now, so the tab has nothing it may list.
+            if session.rootPath == home { invalidateCleanup() }
             return
         }
-        await refreshCleanup(homeJob: nil)
+        removedPaths = []
+        unreadable = await session.unreadableFolders(home: home)
+        unreadableBannerDismissed = false
+        if job == .afterRemoval { restartTools() }
+        if session.rootPath == home {
+            await refreshCleanup(homeJob: nil)
+        } else if cleanupPhase != .scanning || tab == .cleanup {
+            // Another scope: the home session is brought up to date as well.
+            switch job {
+            case .open(let forceFull): await refreshCleanup(homeJob: .open(forceFull: forceFull))
+            case .afterRemoval: await refreshCleanup(homeJob: .afterRemoval)
+            }
+        }
+    }
+
+    /// The Cleanup tab has no current home tree: it lists nothing and says so (it has no spinner to wait on).
+    private func invalidateCleanup() {
+        candidates = []
+        skippedCommands = []
+        cleanupSelection.update(candidates: [])
+        cleanupPhase = .failed
+    }
+
+    /// Cleanup tab, Try Again: the home folder's scan runs again, and then the rules.
+    public func retryCleanup() {
+        guard !isRunning, cleanupPhase == .failed else { return }
+        cleanupPhase = .scanning
+        if scope.root != home {
+            cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+        } else if case .current = state.phase {
+            cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: nil) }
+        } else {
+            restartTools()
+            open(scope)
+        }
     }
 
     private func loadCleanupIfNeeded() {
@@ -332,7 +363,10 @@ public final class AppModel {
             }.value
         }
         if tools == nil { tools = Cleanup.startToolQueries(home: home) }
-        guard let tools, let scan = await hs.cleanupScan(home: home, tools: tools) else { return }
+        guard let tools, let scan = await hs.cleanupScan(home: home, tools: tools) else {
+            invalidateCleanup()
+            return
+        }
         candidates = scan.candidates
         skippedCommands = scan.skippedCommands
         cleanupSelection.update(candidates: scan.candidates)
@@ -377,6 +411,10 @@ public final class AppModel {
         shown = id
         selection = []
     }
+
+    /// Return and Escape belong to the Disk Map; the Cleanup tab's list has its own keys.
+    public func returnPressed() { if tab == .diskMap { zoomIntoSelection() } }
+    public func escapePressed() { if tab == .diskMap { zoomOut() } }
 
     /// Return: zoom into the selected folder when exactly one is selected.
     public func zoomIntoSelection() {
@@ -524,8 +562,11 @@ extension AppModel {
         var changed = false
         for (c, outcome) in results {
             switch outcome {
-            case .trashed, .commandRan, .commandShared:
+            case .trashed:
                 removedPaths.insert(c.path)
+                changed = true
+            case .commandRan, .commandShared:
+                // A tool changed what is on disk; the folder was not moved, so the update shows the new sizes.
                 changed = true
             case .failed(let why):
                 if why != .pathChanged { changed = true }
