@@ -439,17 +439,6 @@ private struct HangingTool {
             return (pid, (attrs[.modificationDate] as? Date) ?? .distantPast)
         }
     }
-
-    /// True once `pid` no longer exists (kill(pid, 0) fails with ESRCH); polls because the kill lands a moment
-    /// after the runner returns. The limit is generous: it only bounds a hang, it never decides a timing claim.
-    static func gone(_ pid: pid_t) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline {
-            if kill(pid, 0) == -1 && errno == ESRCH { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return false
-    }
 }
 
 // Serialized so these never overlap each other; the claims below do not depend on the load of the machine
@@ -472,7 +461,7 @@ struct TimeoutTests {
             #expect(elapsed < .seconds(tool.hang / 2))
             let started = try tool.starts()
             #expect(started.count == 1)
-            for s in started { #expect(await HangingTool.gone(s.pid), "process \(s.pid) is still running") }
+            for s in started { #expect(await processGone(s.pid), "process \(s.pid) is still running") }
         }
     }
 
@@ -522,7 +511,7 @@ struct TimeoutTests {
             #expect(spread < 6, "the children started \(spread) s apart: the queries did not overlap")
 
             // No sleep outlives the test.
-            for s in started { #expect(await HangingTool.gone(s.pid), "process \(s.pid) is still running") }
+            for s in started { #expect(await processGone(s.pid), "process \(s.pid) is still running") }
         }
     }
 }

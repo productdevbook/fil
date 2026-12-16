@@ -70,32 +70,38 @@ struct GenericRulesTests {
         }
     }
 
-    /// Runs `exe` with `args` in `cwd` and waits until `ready` holds (the child has exec'ed and opened its files).
-    func spawn(_ exe: String, _ args: [String], cwd: String, until ready: () -> Bool) throws -> Process {
+    /// Starts `/bin/sh -c script` in `cwd`; `script` writes `ready` when the child is in the state under test
+    /// (see RealProcessSupport.swift). Returns once that marker exists, so the test never polls the process table.
+    func spawn(_ script: String, cwd: String, ready: String) async throws -> Process {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = args
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script, "sh", ready]
         p.currentDirectoryURL = URL(fileURLWithPath: cwd)
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
-        for _ in 0..<100 where !ready() { Thread.sleep(forTimeInterval: 0.05) }
+        let started = await awaitFile(ready)
+        #expect(started, "the child did not start")
         return p
     }
 
     @Test("the default in-use check sees a child's working directory and a nested open file, below the candidate")
-    func realInUse() throws {
-        try Fixture.with("home") { f in
+    func realInUse() async throws {
+        let marks = try Fixture(label: "marks")
+        defer { marks.remove() }
+        try await Fixture.withAsync("home") { f in
             try f.mk("cwdcase/sub/deeper/x", bytes: 4096)
             try f.mk("opencase/sub/nested/held.bin", bytes: 3 << 20)
             try f.mk("idle/sub/x", bytes: 3 << 20)
-            let probe = { OpenPaths.snapshot().contains(f.path("cwdcase")) }
-            let sleeper = try spawn("/bin/sleep", ["60"], cwd: f.path("cwdcase/sub/deeper"), until: probe)
+            // The marker is written after the child is in place: its working directory is set by the spawn, and
+            // the second child holds the file open (fd 3 survives the exec) before it announces itself.
+            let sleeper = try await spawn(
+                ": > \"$1\"; exec /bin/sleep 120", cwd: f.path("cwdcase/sub/deeper"), ready: marks.path("cwd"))
             defer { sleeper.terminate() }
-            let tail = try spawn(
-                "/usr/bin/tail", ["-f", "sub/nested/held.bin"], cwd: f.path("opencase"),
-                until: { OpenPaths.snapshot().contains(f.path("opencase/sub/nested/held.bin")) })
-            defer { tail.terminate() }
+            let holder = try await spawn(
+                "exec 3< sub/nested/held.bin; : > \"$1\"; exec /bin/sleep 120", cwd: f.path("opencase"),
+                ready: marks.path("open"))
+            defer { holder.terminate() }
             let snap = OpenPaths.snapshot()
             #expect(snap.contains(f.path("cwdcase")))
             #expect(snap.contains(f.path("cwdcase/sub")))
