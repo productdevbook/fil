@@ -499,3 +499,122 @@ settings and secrets only a person with admin rights can change).
     location`, that elapsed ≥ 1 s, and that elapsed < 3.5 s (half of 7 queries × 1 s in a row).
   - `swift test --filter CleanCoreTests.TimeoutTests` passes five times in a row.
   - With `CacheTools.discover` changed locally to await each query in turn (not committed), the test fails.
+
+---
+
+## M8 · App
+
+Spec: [09-app.md](09-app.md). F-052 is not used (Dependabot pull request #52).
+
+### F-052 · not used
+
+- Number taken by Dependabot pull request #52.
+
+### F-053 · App target, scan flow and Disk Map
+
+- **Area** app · **Owner** macos-engineer · **Priority** P0 · **Depends on** — · **Chapters** 09 §2.1, §3–§7, §16.2
+- **Acceptance**
+  - `Package.swift` has `defaultLocalization: "en"`, the `AppCore` library target (no product), the `FilApp`
+    executable target and product with `resources: [.process("Resources")]`, and `AppCoreTests`, as in 09 §2.1.
+    `grep -rn "import SwiftUI\|import AppKit" Sources/AppCore` finds nothing.
+  - `swift build -c release` builds `.build/release/FilApp` and `.build/release/Fil_FilApp.bundle`; `swift format lint
+    --strict --recursive Sources Tests` passes.
+  - `ScanSession` follows 09 §5.1 (load, uncertain-bytes check, update, full scan with `ScanProgress`, `advance` or
+    `save`); `TreeView` conforms to `MapSource` with the child index of 09 §7.1; no view reads a `DiskTree`
+    (`grep -rn "DiskTree" Sources/FilApp` finds nothing).
+  - `swift test --filter AppCoreTests` passes with tests 1–7 of 09 §16.2; test 5 fails if the view shown during the
+    full scan is taken from the tree after the failed update.
+  - By hand on an ad-hoc `dist/Fil.app` (F-056) or `swift run FilApp`: Home opens; a second launch shows
+    "Results from HH:mm · updating…" then current numbers; the Home total equals
+    `fil scan ~ --porcelain`'s `cloneaware`; Macintosh HD scans `/`; Choose Folder works; double-click zooms,
+    breadcrumb and ⌘↑ zoom out, the list follows the map, the hover bar shows path, size, share and files, the size
+    picker switches between `cloneaware` and `alloc`, Reveal in Finder selects the folder.
+
+### F-054 · Cleanup tab and Move to Trash from the map
+
+- **Area** app · **Owner** macos-engineer · **Priority** P0 · **Depends on** F-053 · **Chapters** 09 §8, §9, §16.2
+- **Acceptance**
+  - Removal in `Sources/AppCore` and `Sources/FilApp` goes only through `Cleanup.execute` or
+    `Cleanup.executeReporting`: `grep -rn "removeItem\|trashItem\|recycle\|unlink" Sources/AppCore Sources/FilApp`
+    finds nothing.
+  - `TrashGuard` refuses exactly the folders of 09 §8.2 with the reasons given there; map candidates use
+    `ruleId: "map"` and the node's `fileID`, and `fileID == 0` is refused.
+  - The Cleanup tab groups candidates by safety, then by rule; checkboxes use `CleanupSelection`; the confirmation
+    sheet lists Trash items and permanent command items separately with the bytes and the permanent warning of
+    09 §9.3; Stop cancels the task.
+  - After any removal the removed nodes are drawn as removed until the session's update publishes a new view, then
+    `Cleanup.scan` runs again (09 §9.5).
+  - `swift test --filter AppCoreTests` passes with tests 8–11 of 09 §16.2; none touches the real Trash or home
+    (`TestSupport` fixtures and a test `Trasher`).
+  - By hand: move a scratch folder under `~/fil-test` to the Trash from the map; it shows "Moved to Trash", then
+    disappears from its parent and appears under `~/.Trash`; Move to Trash is disabled with a reason on `~/Library`,
+    `~/Library/Caches`, `/Applications` and the shown folder; a `safe` cleanup candidate is cleaned and drops out of
+    the list.
+
+### F-055 · Full Disk Access banner, light mode and Turkish
+
+- **Area** app · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-053 · **Chapters** 09 §2.2, §10–§12,
+  §16.2, §16.3; 05 §4.3
+- **Acceptance**
+  - `UnreadableKind`, `Permissions.classify`, `Permissions.unreadable(in:home:)` and `FullDiskAccess` (with
+    `settingsURL`) are public in `Sources/ScanCore/Access.swift`; `Sources/fil/Permissions.swift` keeps only
+    `warningLines`, `ResponsibleApp` and `doctor`; `fil doctor` and the `fil scan` warning block print the same text
+    as before (`swift test --filter FilTests` passes).
+  - `ScanOptions.workerQoS` defaults to `.userInitiated` and `ParallelScan` threads use it; the ScanCore test of
+    09 §16.3 passes; `scripts/bench.sh` full scan stays within the chapter 01 §12 budget.
+  - The banner of 09 §10 shows while `FullDiskAccess.probe()` is `denied`, its button opens the Full Disk Access
+    pane, and it goes away after access is granted and Fil is reopened.
+  - Light mode sets and restores the process I/O policy around each scan and update (test 12 of 09 §16.2).
+  - `Localizable.xcstrings` has a translated `tr` unit for every key (test 13 of 09 §16.2); with
+    `-AppleLanguages '(tr)'` the built app shows Turkish menus, tabs, banners and sheets.
+
+### F-056 · App bundle, icon and build script
+
+- **Area** ops · **Owner** release-engineer · **Priority** P0 · **Depends on** F-053 · **Chapters** 09 §13, §14.4
+- **Acceptance**
+  - `scripts/build-app.sh` assembles `dist/Fil.app` as in 09 §13.1 from `packaging/app/Info.plist.in` and
+    `packaging/app/tr.lproj/InfoPlist.strings`; `plutil -lint dist/Fil.app/Contents/Info.plist` passes and
+    `CFBundleIdentifier` is `com.productdevbook.fil`.
+  - `Fil.icns` is rendered from `branding/fil-icon.svg` with `sips` and `iconutil` (09 §13.3); no generated image is
+    committed (`git ls-files | grep -E '\.icns$|iconset'` finds nothing).
+  - `dist/Fil.app/Contents/Helpers/fil --version` prints `fil <version of Sources/fil/main.swift>` and
+    `CFBundleShortVersionString` is the same version.
+  - Without an identity the script signs ad hoc; `codesign --verify --strict dist/Fil.app` passes;
+    `dist/Fil.app/Contents/MacOS/Fil -AppleLanguages '(tr)'` starts.
+  - `ci.yml` runs the script and the checks of 09 §14.4 on every push; a CI run is green.
+
+### F-057 · The release and the cask ship the app with the CLI
+
+- **Area** ops · **Owner** release-engineer · **Priority** P0 · **Depends on** F-054, F-055, F-056 · **Chapters**
+  09 §2.2 (3), §14.1–§14.3; 07 §11, §12
+- **Acceptance**
+  - `scripts/release.sh` follows 09 §14.1: the CLI signed as `com.productdevbook.fil.cli`, the app signed with the
+    hardened runtime and a timestamp, one notarization of the app, the app stapled, `stapler validate` and
+    `spctl --assess --type execute` pass, the Gatekeeper wait for the CLI, `fil-X.Y.Z-arm64.tar.gz` and
+    `Fil-X.Y.Z-arm64.zip`, each with a `.sha256` that `shasum -c` accepts from `dist/`.
+  - `release.yml` builds, publishes and taps as in 09 §14.2; a `workflow_dispatch` run uploads both archives as the
+    artifact and publishes nothing; a recovery run with `tap_version` below 0.4.0 fails with the message of 09 §14.2.
+  - `packaging/homebrew/fil.rb.in` is the template of 09 §14.3; `brew audit --cask --strict --online` passes and the
+    smoke test of 09 §14.2 passes in the `tap` job.
+  - Chapter 07 gets an As built entry for these changes.
+
+### F-058 · README, sponsor button and CLAUDE.md for the app
+
+- **Area** ops · **Owner** release-engineer · **Priority** P2 · **Depends on** F-057 · **Chapters** 09 §15
+- **Acceptance**
+  - `README.md` has the changes of 09 §15 (screenshot placeholder comment, `## App`, install and build text, layout,
+    sponsor line); `swift test --filter ReadmeParityTests` passes.
+  - `.github/FUNDING.yml` is `github: [productdevbook]`.
+  - `CLAUDE.md` lists `Sources/AppCore` and `Sources/FilApp` and milestones M1–M8; `CHANGELOG.md` `[Unreleased]`
+    mentions the app.
+
+### F-059 · Owner decisions and actions for M8
+
+- **Area** design · **Owner** owner (issue written by designer) · **Priority** P1 · **Depends on** — · **Chapters**
+  09 §17, §18
+- **Acceptance**
+  - One issue lists decisions D1–D12 of 09 §17 and the open questions of 09 §18, each with the choice made for now
+    and "Confirm or revert"; owner actions: create the `area:app` label, enable GitHub Sponsors for
+    `productdevbook`, add `docs/images/fil-app.png` and replace the README comment with it after the first build,
+    hand-check the first v0.4.0 install (`brew install --cask productdevbook/tap/fil`, open Fil.app, `fil --version`).
+  - Closed when the owner has confirmed, reverted or done each; a reverted decision changes chapter 09 first.
