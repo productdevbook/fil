@@ -63,8 +63,10 @@ struct UserCachesTests {
             try age(f, "cache/C", days: 30)
             let gpu = l.c + "/org.example.app/com.apple.gpuarchiver"
             // This process holds a folder and a file below the cache open, as the query's scan does.
-            let dir = open(gpu + "/a", O_RDONLY | O_DIRECTORY)
-            let file = open(gpu + "/a/f", O_RDONLY)
+            // O_CLOEXEC: a child that another test spawns at the same time must not inherit them, or its pid
+            // would hold the cache open and count as a real use.
+            let dir = open(gpu + "/a", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            let file = open(gpu + "/a/f", O_RDONLY | O_CLOEXEC)
             try #require(dir >= 0 && file >= 0)
             defer {
                 close(dir)
