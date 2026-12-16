@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "node-gyp",
+  "name": "node-gyp",
+  "homepage": "https://github.com/nodejs/node-gyp",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Node.js header files node-gyp downloaded to compile native add-ons.",
+    "tr": "node-gyp'in yerel eklentileri derlemek için indirdiği Node.js başlık dosyaları."
+  },
+  "entries": [
+    {
+      "id": "headers",
+      "title": {
+        "en": "Node headers",
+        "tr": "Node başlık dosyaları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/node-gyp"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "node-gyp downloads the headers of a Node version again the next time it builds an add-on for it."
+      },
+      "evidence": [
+        "https://github.com/nodejs/node-gyp#readme"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/node-gyp"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "terraform",
+  "name": "Terraform",
+  "homepage": "https://www.terraform.io",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Terraform's shared provider plugin cache; initialised projects may need terraform init again.",
+    "tr": "Terraform ortak sağlayıcı eklenti önbelleği; başlatılmış projelerde terraform init gerekebilir."
+  },
+  "entries": [
+    {
+      "id": "plugin-cache",
+      "title": {
+        "en": "Provider plugin cache",
+        "tr": "Sağlayıcı eklenti önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".terraform.d/plugin-cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "terraform init downloads the providers again; projects that link into the cache need an init first."
+      },
+      "evidence": [
+        "https://developer.hashicorp.com/terraform/cli/config/config-file#provider-plugin-cache"
+      ],
+      "examples": {
+        "match": [
+          ".terraform.d/plugin-cache"
+        ],
+        "noMatch": [
+          ".terraform.d/credentials.tfrc.json",
+          ".terraform.d"
+        ]
+      }
+    }
+  ]
+}

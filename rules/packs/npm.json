@@ -1,0 +1,71 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "npm",
+  "name": "npm",
+  "homepage": "https://www.npmjs.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Logs and prebuilt-binary downloads of npm; the package cache itself is a built-in rule.",
+    "tr": "npm günlükleri ve indirilmiş hazır derlenmiş ikili dosyalar; paket önbelleğinin kendisi yerleşik kuraldadır."
+  },
+  "entries": [
+    {
+      "id": "logs",
+      "title": {
+        "en": "npm debug logs",
+        "tr": "npm hata ayıklama günlükleri"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        ".npm/_logs"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "npm writes a new debug log for every command and keeps only the newest ones (logs-max)."
+      },
+      "evidence": [
+        "https://docs.npmjs.com/cli/v10/using-npm/config#logs-max"
+      ],
+      "examples": {
+        "match": [
+          ".npm/_logs"
+        ],
+        "noMatch": [
+          ".npm/_cacache",
+          ".npm/_npx"
+        ]
+      }
+    },
+    {
+      "id": "prebuilds",
+      "title": {
+        "en": "Prebuilt native binaries",
+        "tr": "Hazır yerel ikili dosyalar"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".npm/_prebuilds"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "prebuild-install downloads the native binary again on the next npm install that needs it."
+      },
+      "evidence": [
+        "https://github.com/prebuild/prebuild-install"
+      ],
+      "examples": {
+        "match": [
+          ".npm/_prebuilds"
+        ],
+        "noMatch": [
+          ".npm/_cacache"
+        ]
+      }
+    }
+  ]
+}

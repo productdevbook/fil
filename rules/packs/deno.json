@@ -1,0 +1,74 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "deno",
+  "name": "Deno",
+  "homepage": "https://deno.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Deno's downloaded modules, npm packages and emit cache; location_data (web storage of scripts) is left alone.",
+    "tr": "Deno'nun indirilmiş modülleri, npm paketleri ve derleme önbelleği; location_data'ya dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "modules",
+      "title": {
+        "en": "Remote modules and npm packages",
+        "tr": "Uzak modüller ve npm paketleri"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/deno/deps",
+        "Library/Caches/deno/remote",
+        "Library/Caches/deno/npm"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "deno downloads remote modules and npm packages again the next time a script imports them (--reload also does)."
+      },
+      "evidence": [
+        "https://docs.deno.com/runtime/reference/cli/info/"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/deno/npm",
+          "Library/Caches/deno/deps"
+        ],
+        "noMatch": [
+          "Library/Caches/deno/location_data",
+          "Library/Caches/deno"
+        ]
+      }
+    },
+    {
+      "id": "emit-cache",
+      "title": {
+        "en": "Transpile cache",
+        "tr": "Derleme önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/deno/gen"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "deno transpiles TypeScript again when the cache entry is missing."
+      },
+      "evidence": [
+        "https://docs.deno.com/runtime/reference/cli/info/"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/deno/gen"
+        ],
+        "noMatch": [
+          "Library/Caches/deno/location_data"
+        ]
+      }
+    }
+  ]
+}

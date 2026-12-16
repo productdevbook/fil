@@ -1,0 +1,97 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "sbt-ivy-coursier",
+  "name": "sbt, Ivy and Coursier",
+  "homepage": "https://www.scala-sbt.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Downloaded Scala and Java dependencies and sbt launcher files; locally published artifacts are never touched.",
+    "tr": "İndirilmiş Scala ve Java bağımlılıkları ve sbt başlatıcı dosyaları; yerel yayınlanmış paketlere dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "ivy-cache",
+      "title": {
+        "en": "Ivy cache",
+        "tr": "Ivy önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".ivy2/cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "sbt and Ivy download the dependencies again on the next update."
+      },
+      "evidence": [
+        "https://www.scala-sbt.org/1.x/docs/Command-Line-Reference.html"
+      ],
+      "examples": {
+        "match": [
+          ".ivy2/cache"
+        ],
+        "noMatch": [
+          ".ivy2/local"
+        ]
+      }
+    },
+    {
+      "id": "sbt-boot",
+      "title": {
+        "en": "sbt boot files",
+        "tr": "sbt boot dosyaları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".sbt/boot"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "The sbt launcher downloads sbt and Scala versions again on the next start."
+      },
+      "evidence": [
+        "https://www.scala-sbt.org/1.x/docs/Command-Line-Reference.html"
+      ],
+      "examples": {
+        "match": [
+          ".sbt/boot"
+        ],
+        "noMatch": [
+          ".sbt/1.0"
+        ]
+      }
+    },
+    {
+      "id": "coursier-cache",
+      "title": {
+        "en": "Coursier cache",
+        "tr": "Coursier önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/Coursier"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Coursier downloads artifacts again when a build or tool resolves them."
+      },
+      "evidence": [
+        "https://get-coursier.io/docs/cache"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Coursier"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

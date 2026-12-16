@@ -1,0 +1,55 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "conda",
+  "name": "Conda",
+  "homepage": "https://docs.conda.io",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Downloaded and unpacked conda packages; environments hard-link from here, so little space may come back.",
+    "tr": "İndirilmiş ve açılmış conda paketleri; ortamlar buradan sabit bağ kurar, bu yüzden az yer açılabilir."
+  },
+  "entries": [
+    {
+      "id": "pkgs",
+      "title": {
+        "en": "Conda package cache",
+        "tr": "Conda paket önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "miniconda3/pkgs",
+        "miniforge3/pkgs",
+        "anaconda3/pkgs",
+        "mambaforge/pkgs",
+        ".conda/pkgs"
+      ],
+      "description": {
+        "en": "Environments hard-link files out of pkgs: moving it to the Trash does not break them but frees little. Environments built with soft links would.",
+        "tr": "Ortamlar pkgs içinden sabit bağ kurar: Çöp'e taşımak onları bozmaz ama az yer açar. Sembolik bağla kurulan ortamlar bozulur."
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "conda downloads and unpacks a package again when an environment needs it."
+      },
+      "evidence": [
+        "https://docs.conda.io/projects/conda/en/stable/commands/clean.html",
+        "Environments hard-link files from pkgs, so files an environment still uses are freed only when it is removed too; environments created with soft links to pkgs would break."
+      ],
+      "examples": {
+        "match": [
+          "miniconda3/pkgs",
+          ".conda/pkgs"
+        ],
+        "noMatch": [
+          "miniconda3/envs",
+          "miniconda3",
+          "anaconda3/envs"
+        ]
+      }
+    }
+  ]
+}

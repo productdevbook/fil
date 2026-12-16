@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "electron-builder",
+  "name": "electron-builder",
+  "homepage": "https://www.electron.build",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Tool downloads (code signing tools, NSIS, app templates) cached by electron-builder.",
+    "tr": "electron-builder'ın önbelleğe aldığı araç indirmeleri."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "electron-builder cache",
+        "tr": "electron-builder önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/electron-builder"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "electron-builder downloads its helper tools again on the next build that needs them."
+      },
+      "evidence": [
+        "electron-builder keeps downloaded binaries (winCodeSign, nsis, dmg templates) under Library/Caches/electron-builder on macOS and re-fetches them when missing."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/electron-builder"
+        ],
+        "noMatch": [
+          "Library/Caches/electron"
+        ]
+      }
+    }
+  ]
+}

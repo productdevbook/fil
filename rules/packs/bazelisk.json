@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "bazelisk",
+  "name": "Bazelisk",
+  "homepage": "https://github.com/bazelbuild/bazelisk",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Bazel binaries that Bazelisk downloaded; it downloads the version a workspace asks for again.",
+    "tr": "Bazelisk'in indirdiği Bazel ikilileri; çalışma alanının istediği sürümü yeniden indirir."
+  },
+  "entries": [
+    {
+      "id": "bazelisk",
+      "title": {
+        "en": "Bazelisk downloads",
+        "tr": "Bazelisk indirmeleri"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/bazelisk"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Bazelisk downloads the Bazel version a workspace asks for again."
+      },
+      "evidence": [
+        "https://github.com/bazelbuild/bazelisk"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/bazelisk"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

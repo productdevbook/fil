@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "cypress",
+  "name": "Cypress",
+  "homepage": "https://www.cypress.io",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Cypress binaries; npx cypress install downloads the version a project needs again.",
+    "tr": "Cypress ikilileri; npx cypress install ihtiyaç duyulan sürümü yeniden indirir."
+  },
+  "entries": [
+    {
+      "id": "binary-cache",
+      "title": {
+        "en": "Cypress binary cache",
+        "tr": "Cypress ikili önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/Cypress"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "cypress install downloads the binary of each version again."
+      },
+      "evidence": [
+        "https://docs.cypress.io/app/references/advanced-installation#Binary-cache"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Cypress"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "bun",
+  "name": "Bun",
+  "homepage": "https://bun.sh",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Bun's global package cache; installed global packages and the bun binary are never touched.",
+    "tr": "Bun genel paket önbelleği; global paketlere ve bun ikilisine dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "install-cache",
+      "title": {
+        "en": "Bun install cache",
+        "tr": "Bun kurulum önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".bun/install/cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "bun install downloads a package again when it is missing; node_modules are linked from the cache, not stored in it."
+      },
+      "evidence": [
+        "https://bun.sh/docs/install/cache"
+      ],
+      "examples": {
+        "match": [
+          ".bun/install/cache"
+        ],
+        "noMatch": [
+          ".bun/install/global",
+          ".bun/bin"
+        ]
+      }
+    }
+  ]
+}

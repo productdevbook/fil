@@ -1,0 +1,46 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "composer",
+  "name": "Composer",
+  "homepage": "https://getcomposer.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Packages and metadata downloaded by Composer.",
+    "tr": "Composer'ın indirdiği paketler ve meta veriler."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Composer cache",
+        "tr": "Composer önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/composer",
+        ".composer/cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Composer downloads the dist archives and repository metadata again on the next install."
+      },
+      "evidence": [
+        "https://getcomposer.org/doc/03-cli.md#composer-cache-dir"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/composer",
+          ".composer/cache"
+        ],
+        "noMatch": [
+          ".composer/auth.json",
+          ".composer"
+        ]
+      }
+    }
+  ]
+}

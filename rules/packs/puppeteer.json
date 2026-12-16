@@ -1,0 +1,48 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "puppeteer",
+  "name": "Puppeteer",
+  "homepage": "https://pptr.dev",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Chrome and Firefox builds Puppeteer downloaded.",
+    "tr": "Puppeteer'ın indirdiği Chrome ve Firefox sürümleri."
+  },
+  "entries": [
+    {
+      "id": "browsers",
+      "title": {
+        "en": "Puppeteer browsers",
+        "tr": "Puppeteer tarayıcıları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cache/puppeteer/chrome",
+        ".cache/puppeteer/chrome-headless-shell",
+        ".cache/puppeteer/firefox",
+        ".cache/puppeteer/chromedriver"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Puppeteer downloads the browser again on the next install or launch that needs it."
+      },
+      "evidence": [
+        "https://pptr.dev/guides/configuration"
+      ],
+      "examples": {
+        "match": [
+          ".cache/puppeteer/chrome",
+          ".cache/puppeteer/chrome-headless-shell"
+        ],
+        "noMatch": [
+          ".cache/puppeteer",
+          ".cache"
+        ]
+      }
+    }
+  ]
+}

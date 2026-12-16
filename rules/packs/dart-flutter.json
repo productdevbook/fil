@@ -1,0 +1,73 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "dart-flutter",
+  "name": "Dart and Flutter pub",
+  "homepage": "https://dart.dev",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Packages downloaded by pub; globally activated tools in bin and global_packages are never touched.",
+    "tr": "pub'ın indirdiği paketler; global etkinleştirilmiş araçlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "hosted",
+      "title": {
+        "en": "Hosted packages",
+        "tr": "Barındırılan paketler"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".pub-cache/hosted"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "pub get downloads the packages again for every project that needs them."
+      },
+      "evidence": [
+        "https://dart.dev/tools/pub/cmd/pub-cache"
+      ],
+      "examples": {
+        "match": [
+          ".pub-cache/hosted"
+        ],
+        "noMatch": [
+          ".pub-cache/bin",
+          ".pub-cache/global_packages"
+        ]
+      }
+    },
+    {
+      "id": "git-cache",
+      "title": {
+        "en": "Git package mirrors",
+        "tr": "Git paket aynaları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".pub-cache/git/cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "pub get clones the git dependency mirror again."
+      },
+      "evidence": [
+        "https://dart.dev/tools/pub/cmd/pub-cache",
+        "pub keeps bare mirrors of git dependencies in git/cache; the checkouts next to it hold .git folders and are never listed."
+      ],
+      "examples": {
+        "match": [
+          ".pub-cache/git/cache"
+        ],
+        "noMatch": [
+          ".pub-cache/bin",
+          ".pub-cache/git"
+        ]
+      }
+    }
+  ]
+}

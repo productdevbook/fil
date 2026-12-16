@@ -1,0 +1,44 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "pnpm",
+  "name": "pnpm",
+  "homepage": "https://pnpm.io",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "pnpm's metadata and dlx caches; the content-addressable store is a built-in rule.",
+    "tr": "pnpm metadata ve dlx önbellekleri; içerik adresli depo yerleşik kuraldadır."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "pnpm cache",
+        "tr": "pnpm önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/pnpm"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "pnpm fetches package metadata and dlx packages again when a command needs them."
+      },
+      "evidence": [
+        "pnpm's cache-dir holds package metadata and dlx installs, separate from the store: https://pnpm.io/cli/store",
+        "On macOS pnpm uses Library/Caches/pnpm; not present on the test Mac, so safety stays at review."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/pnpm"
+        ],
+        "noMatch": [
+          "Library/pnpm/store"
+        ]
+      }
+    }
+  ]
+}

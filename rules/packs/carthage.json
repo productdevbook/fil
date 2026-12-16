@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "carthage",
+  "name": "Carthage",
+  "homepage": "https://github.com/Carthage/Carthage",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Carthage's cache of cloned repositories and downloaded binaries.",
+    "tr": "Carthage'in klonlanmış depo ve indirilmiş ikili önbelleği."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Carthage cache",
+        "tr": "Carthage önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/org.carthage.CarthageKit"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Carthage clones and downloads again on the next carthage update or bootstrap."
+      },
+      "evidence": [
+        "https://github.com/Carthage/Carthage/blob/master/README.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/org.carthage.CarthageKit"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

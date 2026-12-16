@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "llama-cpp",
+  "name": "llama.cpp",
+  "homepage": "https://github.com/ggml-org/llama.cpp",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Models llama.cpp downloaded from Hugging Face with -hf.",
+    "tr": "llama.cpp'nin -hf ile indirdiği modeller."
+  },
+  "entries": [
+    {
+      "id": "models",
+      "title": {
+        "en": "llama.cpp downloaded models",
+        "tr": "llama.cpp indirilmiş modeller"
+      },
+      "kind": "models",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/llama.cpp"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "llama.cpp downloads the GGUF file again the next time -hf asks for it."
+      },
+      "evidence": [
+        "https://github.com/ggml-org/llama.cpp/blob/master/common/common.cpp"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/llama.cpp"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

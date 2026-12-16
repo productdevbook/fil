@@ -1,0 +1,44 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "torch",
+  "name": "PyTorch",
+  "homepage": "https://pytorch.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Pretrained weights and hub repositories downloaded by PyTorch.",
+    "tr": "PyTorch'un indirdiği ön eğitimli ağırlıklar ve hub depoları."
+  },
+  "entries": [
+    {
+      "id": "hub",
+      "title": {
+        "en": "PyTorch hub downloads",
+        "tr": "PyTorch hub indirmeleri"
+      },
+      "kind": "models",
+      "safety": "review",
+      "paths": [
+        ".cache/torch/hub"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "torch.hub and torchvision download the weights again on the next call."
+      },
+      "evidence": [
+        "https://pytorch.org/docs/stable/hub.html",
+        "torch.hub.get_dir() defaults to ~/.cache/torch/hub (checkpoints live in its checkpoints folder)."
+      ],
+      "examples": {
+        "match": [
+          ".cache/torch/hub"
+        ],
+        "noMatch": [
+          ".cache/torch"
+        ]
+      }
+    }
+  ]
+}

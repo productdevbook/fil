@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "gradle-extras",
+  "name": "Gradle wrapper",
+  "homepage": "https://gradle.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Gradle distributions downloaded by project wrappers; each project downloads its version again. Caches, JDKs and daemon are not touched.",
+    "tr": "Proje wrapper'larının indirdiği Gradle dağıtımları; her proje kendi sürümünü yeniden indirir. JDK ve daemon'a dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "wrapper-dists",
+      "title": {
+        "en": "Gradle wrapper distributions",
+        "tr": "Gradle wrapper dağıtımları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".gradle/wrapper/dists"
+      ],
+      "description": {
+        "en": "All wrapper distributions as one item: folder names such as gradle-9.8.0-bin end in -bin, so the old-versions rule cannot keep the newest.",
+        "tr": "Tüm wrapper dağıtımları tek öğe: gradle-9.8.0-bin gibi adlar -bin ile bittiği için eski sürüm kuralı en yenisini ayıramaz."
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "gradlew downloads the distribution a project asks for again on its next run (about 130 MB each)."
+      },
+      "evidence": [
+        "https://docs.gradle.org/current/userguide/gradle_wrapper.html",
+        "https://docs.gradle.org/current/userguide/directory_layout.html"
+      ],
+      "examples": {
+        "match": [
+          ".gradle/wrapper/dists"
+        ],
+        "noMatch": [
+          ".gradle/jdks",
+          ".gradle/daemon",
+          ".gradle/wrapper",
+          ".gradle/native"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "whisper",
+  "name": "Whisper",
+  "homepage": "https://github.com/openai/whisper",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Speech model files downloaded by OpenAI Whisper.",
+    "tr": "OpenAI Whisper'ın indirdiği konuşma modeli dosyaları."
+  },
+  "entries": [
+    {
+      "id": "models",
+      "title": {
+        "en": "Whisper models",
+        "tr": "Whisper modelleri"
+      },
+      "kind": "models",
+      "safety": "review",
+      "match": "file",
+      "paths": [
+        ".cache/whisper/*.pt"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "whisper downloads the model again the first time it is loaded."
+      },
+      "evidence": [
+        "https://github.com/openai/whisper/blob/main/whisper/__init__.py",
+        "whisper.load_model downloads <name>.pt into ~/.cache/whisper (XDG_CACHE_HOME) and checks its SHA-256."
+      ],
+      "examples": {
+        "match": [
+          ".cache/whisper/large-v3.pt"
+        ],
+        "noMatch": [
+          ".cache/whisper"
+        ]
+      }
+    }
+  ]
+}
