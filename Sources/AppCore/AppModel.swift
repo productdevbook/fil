@@ -106,6 +106,16 @@ public enum TrashNotice: Sendable, Equatable {
     }
 }
 
+/// Why Empty Trash did not happen or did not finish (10 §5.2, §5.3).
+public enum EmptyTrashProblem: Sendable, Equatable {
+    /// Fil is not allowed to ask Finder (Automation).
+    case denied
+    case finderNotRunning
+    case couldNotAsk(Int32)
+    /// Finder answered with an error.
+    case finderFailed(String)
+}
+
 /// What the window shows and does. Views read it and call one method per user action (09 §3.1).
 @MainActor @Observable
 public final class AppModel {
@@ -167,6 +177,19 @@ public final class AppModel {
     /// Scan and update jobs (and what follows them) that have not ended: no Trash measurement starts meanwhile.
     @ObservationIgnored private var activeChains = 0
 
+    // Empty Trash through Finder (10 §5)
+    /// Empty Trash… was pressed and Fil's confirmation is showing; nothing has been sent.
+    public private(set) var emptyTrashRequested = false
+    /// From the confirmation until the reply has been handled: the button is off.
+    public private(set) var isEmptyingTrash = false
+    /// The event is sent and Finder has not replied: the status bar says Finder is emptying.
+    public private(set) var finderIsEmptying = false
+    /// Why emptying did not happen or did not finish; shown as an alert.
+    public var emptyTrashProblem: EmptyTrashProblem?
+    @ObservationIgnored private let emptier: any TrashEmptier
+    @ObservationIgnored private let emptyingRefresh: Duration
+    @ObservationIgnored private var emptyTask: Task<Void, Never>?
+
     /// `realpath` of the home folder: what removal is allowed inside.
     public let home: String
     @ObservationIgnored private let trasher: any Trasher
@@ -197,6 +220,7 @@ public final class AppModel {
         space: @escaping @Sendable (String) -> VolumeSpace? = VolumeSpace.available(at:),
         trashRoots: (@Sendable (String) -> [String])? = nil,
         trashMeasurer: @escaping @Sendable ([String]) -> TrashSize = TrashMeasure.measure(roots:),
+        emptier: any TrashEmptier = SystemTrashEmptier(), emptyingRefresh: Duration = .seconds(2),
         arguments: [String] = CommandLine.arguments
     ) {
         let homePath = home ?? Scope.homePath
@@ -207,6 +231,8 @@ public final class AppModel {
                     home: homePath, scannedRoot: $0, uid: getuid(), volumeOf: TrashLocations.systemVolumeOf)
             }
         self.trashMeasurer = trashMeasurer
+        self.emptier = emptier
+        self.emptyingRefresh = emptyingRefresh
         self.probe = probe
         self.lightMode = defaults.bool(forKey: "lightMode")
         self.home = homePath
@@ -275,6 +301,76 @@ public final class AppModel {
             isMeasuringTrash = false
             startTrashMeasure()
         }
+    }
+
+    // MARK: Empty Trash through Finder (10 §5)
+
+    /// Empty Trash… is offered: nothing runs and the Trash is not known to be empty.
+    public var canEmptyTrash: Bool {
+        guard !isRunning, !scanBusy, !isEmptyingTrash, !emptyTrashRequested else { return false }
+        return trashSize?.display(allocated: sizeMode == .allocated) != .empty
+    }
+
+    /// The button: Fil's confirmation comes first and nothing is sent before it is confirmed.
+    public func requestEmptyTrash() {
+        guard canEmptyTrash else { return }
+        emptyTrashRequested = true
+    }
+
+    public func cancelEmptyTrash() { emptyTrashRequested = false }
+
+    /// The confirmation was accepted: check the permission, send the event, handle the reply. Fil removes nothing
+    /// itself; Finder does (10 §5.1).
+    public func confirmEmptyTrash() {
+        guard emptyTrashRequested, !isEmptyingTrash else { return }
+        emptyTrashRequested = false
+        isEmptyingTrash = true
+        let emptier = emptier
+        emptyTask = Task { [weak self] in
+            let permission = await emptier.permission()
+            guard let self else { return }
+            switch permission {
+            case .granted:
+                finderIsEmptying = true
+                let ticker = Task { [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: self?.emptyingRefresh ?? .seconds(2))
+                        self?.refreshSpace()
+                    }
+                }
+                let result = await emptier.empty()
+                ticker.cancel()
+                finderIsEmptying = false
+                if case .failed(let why) = result { emptyTrashProblem = .finderFailed(why) }
+                finishEmptying()
+            case .denied:
+                emptyTrashProblem = .denied
+                isEmptyingTrash = false
+            case .finderNotRunning:
+                emptyTrashProblem = .finderNotRunning
+                isEmptyingTrash = false
+            case .failed(let code):
+                emptyTrashProblem = .couldNotAsk(code)
+                isEmptyingTrash = false
+            }
+        }
+    }
+
+    /// After the reply, whatever it was: free space and the Trash are read again, and the map is updated when it
+    /// shows a current tree that holds a Trash folder (10 §5.2 step 5).
+    private func finishEmptying() {
+        isEmptyingTrash = false
+        refreshSpace()
+        if case .current = state.phase, state.view != nil,
+            trashRoots(scope.root).contains(where: { Self.contains(scope.root, $0) })
+        {
+            run(session(for: scope.root), job: .afterRemoval)
+        }
+        requestTrashMeasure()
+    }
+
+    private static func contains(_ root: String, _ path: String) -> Bool {
+        root == "/" || path == root || path.hasPrefix(root + "/")
     }
 
     /// Runs `body` as one scan chain: the Trash is measured and the free space read when the last chain ends.
@@ -377,6 +473,7 @@ public final class AppModel {
         await runTask?.value
         await cleanupTask?.value
         await removalTask?.value
+        await emptyTask?.value
         await runTask?.value
         await trashTask?.value
         await trashTask?.value

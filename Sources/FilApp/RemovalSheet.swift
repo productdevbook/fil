@@ -133,6 +133,15 @@ struct RunSheet: View {
             HStack {
                 Spacer()
                 if run.isFinished {
+                    if (run.summary?.trashedItems ?? 0) > 0 {
+                        Button {
+                            model.dismissRun()
+                            model.requestEmptyTrash()
+                        } label: {
+                            Text("Empty Trash…", bundle: .module)
+                        }
+                        .disabled(!model.canEmptyTrash)
+                    }
                     Button {
                         model.dismissRun()
                     } label: {

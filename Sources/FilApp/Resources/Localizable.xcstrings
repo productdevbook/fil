@@ -497,6 +497,22 @@
         }
       }
     },
+    "Ask Finder to empty the Trash. It asks you first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask Finder to empty the Trash. It asks you first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder'dan Çöp Sepetini boşaltmasını ister. Önce size sorar."
+          }
+        }
+      }
+    },
     "Available on %@, including space macOS can free up by itself" : {
       "localizations" : {
         "en" : {
@@ -729,6 +745,22 @@
         }
       }
     },
+    "Could not ask Finder: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not ask Finder: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder'a sorulamadı: %@"
+          }
+        }
+      }
+    },
     "Could not scan: %@" : {
       "localizations" : {
         "en" : {
@@ -793,6 +825,38 @@
         }
       }
     },
+    "Empty Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepetini Boşalt"
+          }
+        }
+      }
+    },
+    "Empty Trash…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty Trash…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepetini Boşalt…"
+          }
+        }
+      }
+    },
     "Empty the Trash in Finder" : {
       "localizations" : {
         "en" : {
@@ -821,6 +885,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu alanı açmak için Finder'da Çöp Sepeti'ni boşaltın."
+          }
+        }
+      }
+    },
+    "Empty the Trash?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty the Trash?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti boşaltılsın mı?"
+          }
+        }
+      }
+    },
+    "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boşaltma, dosya sisteminin gerektirdiği kadar sürer; milyon dosya başına yaklaşık yarım dakika. Finder bunu arka planda yapar; Fil'i kullanmaya devam edebilirsiniz."
           }
         }
       }
@@ -873,6 +969,22 @@
         }
       }
     },
+    "Fil cannot see inside the Trash without Full Disk Access; Finder removes everything in it for good. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil cannot see inside the Trash without Full Disk Access; Finder removes everything in it for good. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil, Tam Disk Erişimi olmadan Çöp Sepeti'nin içini göremez; Finder içindeki her şeyi kalıcı olarak siler. Bu geri alınamaz."
+          }
+        }
+      }
+    },
     "Fil does not know this folder's identity; Refresh and try again." : {
       "localizations" : {
         "en" : {
@@ -901,6 +1013,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fil'in ana klasörünüzün güncel bir taraması yok; bu yüzden temizlenebilecekleri listeleyemiyor."
+          }
+        }
+      }
+    },
+    "Fil is not allowed to ask Finder to empty the Trash." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil is not allowed to ask Finder to empty the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil'in Finder'dan Çöp Sepetini boşaltmasını istemesine izin verilmedi."
           }
         }
       }
@@ -981,6 +1109,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu klasördeki dosyalar"
+          }
+        }
+      }
+    },
+    "Finder could not empty the Trash: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder could not empty the Trash: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder Çöp Sepetini boşaltamadı: %@"
+          }
+        }
+      }
+    },
+    "Finder is emptying the Trash…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder is emptying the Trash…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder Çöp Sepetini boşaltıyor…"
+          }
+        }
+      }
+    },
+    "Finder is not running. Open Finder and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder is not running. Open Finder and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder çalışmıyor. Finder'ı açıp yeniden deneyin."
+          }
+        }
+      }
+    },
+    "Finder removes everything in the Trash for good, %@, including items you put there yourself. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder removes everything in the Trash for good, %@, including items you put there yourself. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder, Çöp Sepeti'ndeki her şeyi (%@) kendi attığınız öğeler dahil kalıcı olarak siler. Bu geri alınamaz."
+          }
+        }
+      }
+    },
+    "Finder removes everything in the Trash for good, at least %@, including items you put there yourself. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder removes everything in the Trash for good, at least %@, including items you put there yourself. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder, Çöp Sepeti'ndeki her şeyi (en az %@) kendi attığınız öğeler dahil kalıcı olarak siler. Bu geri alınamaz."
           }
         }
       }
@@ -1389,6 +1597,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sistem Ayarları'nı Aç"
+          }
+        }
+      }
+    },
+    "Open Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ni Aç"
           }
         }
       }
@@ -2253,6 +2477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çalışıyor…"
+          }
+        }
+      }
+    },
+    "You can allow it in System Settings › Privacy & Security › Automation, under Fil, or empty the Trash in Finder yourself." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can allow it in System Settings › Privacy & Security › Automation, under Fil, or empty the Trash in Finder yourself."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları › Gizlilik ve Güvenlik › Otomasyon altında Fil için izin verebilir ya da Çöp Sepetini Finder'da kendiniz boşaltabilirsiniz."
           }
         }
       }

@@ -20,6 +20,7 @@ struct ContentView: View {
         .sheet(item: Binding(get: { model.removalRun }, set: { if $0 == nil { model.dismissRun() } })) {
             RunSheet(model: model, run: $0)
         }
+        .modifier(EmptyTrashAlerts(model: model))
         .alert(
             Text("Cannot move to the Trash", bundle: .module),
             isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
@@ -202,6 +203,9 @@ private struct SpaceItems: View {
                                 "Available on \(space.volumeName), including space macOS can free up by itself",
                                 bundle: .module))
             }
+            if model.finderIsEmptying {
+                Text("Finder is emptying the Trash…", bundle: .module)
+            }
             if let line = model.trashLine {
                 Label {
                     Text(line.text).monospacedDigit()
@@ -209,6 +213,7 @@ private struct SpaceItems: View {
                     Image(systemName: "trash")
                 }
                 .help(line.help)
+                EmptyTrashButton(model: model)
             }
         }
         .foregroundStyle(.secondary)
