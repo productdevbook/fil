@@ -195,7 +195,7 @@ else is a lint error and is never loaded.
 | `Library/Containers/<id>/Data/Library/Caches` | 6 | `Library/Containers/com.microsoft.teams2/Data/Library/Caches` | |
 | `Library/Containers/<id>/Data/Library/Application Support/<App>/<y>` | 8 | | not for `com.apple.*` containers |
 | `Library/Containers/<id>/Data/tmp` | 5 | | kind `temp` only |
-| `Library/Group Containers/<g>/<y>` | 4 | `Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Library/Cache` | Apple groups: only below `Library/Caches` or the named exceptions |
+| `Library/Group Containers/<g>/<y>` | 4 | `Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Library/Caches` | Apple groups: only below `Library/Caches` or the named exceptions |
 | `Library/Developer/<x>/<y>` | 4 | `Library/Developer/Xcode/DocumentationCache` | |
 | `Library/iTunes/<x>` | 3 | `Library/iTunes/iPhone Software Updates` | kind `installers` only |
 | `.<tool>/<y>` (a top-level hidden folder) | 2 | `.bun/install/cache` | not the hidden folders of §4.1 |
@@ -250,6 +250,10 @@ the package suffixes `Rules.excludedPackageSuffixes` **[Exists]** (`Rules.swift:
    ancestor when each of its components `fnmatch`es the corresponding component of an exclusion (or the other way
    round, for `*` in either); at run time `RuleContext.holdsExcluded` **[Exists]** (`Model.swift:273`) walks the
    match's descendants in the scan tree, extended with the pack exclusions, the denied names and `.git` folders.
+   **[Change]** (D53, 264467b) For kinds `package-cache` and `models` a denied name *below* the matched folder does
+   not refuse it: those caches hold third-party files under names their authors chose (an npm package `cookies`, a
+   crate's `extensions` folder). A denied name in the pattern or the matched path still refuses, and `.git`, `.ssh`,
+   `.gnupg` and packages below refuse every kind.
 3. **Shared locations:** no pattern equals or is an ancestor of a shared location (`Rules.sharedLocations`
    **[Exists]**, `Rules.swift:224`), home, or `Library`.
 4. **Git:** a match inside a git repository (an ancestor below home, or the match itself, has a `.git` child folder or
@@ -552,6 +556,12 @@ emulators are never touched) holds for packs without exception.
   time.
 - **D52** An Apple component (`com.apple.*` in the path) has the floor `review` in packs, as in `app-caches`; Apple
   containers allow only `Data/Library/Caches` and the named exception `Mail Downloads`.
+- **D53** (as built, 264467b) Denied names below a match are weighed by kind: for `package-cache` and `models` only
+  `.git`, `.ssh`, `.gnupg` and packages below refuse the match; every other kind keeps the full check (§4.2).
+- **D54** (as built, 0c2f2ff) The loader runs `PackValidator.validateForLoading`: every error that decides what a pack
+  may take and how safe it is, without warnings and without the example fixture. `fil rules lint`, CI and the test
+  `bundledPacksAreValid` run the full validation and are the gate; `RulePackEmbed` validates nothing at build time
+  (it would make CleanCore depend on itself).
 
 Open questions:
 
@@ -563,6 +573,17 @@ Open questions:
 5. Should `fil rules test` be able to clean (`--yes`) for authors? For now no: list only.
 6. Tool-command packs in a later schema (e.g. `conda clean`, `brew cleanup`) with a fixed allowlist of argv shapes?
    For now no (D38).
+7. Should `build-output` also skip denied names below the match, as D53 does for `package-cache` and `models`? For
+   now no.
+8. `old-versions` for bare version folder names (Blender's `Library/Application Support/Blender/4.2`): D51 strips a
+   trailing version from a product name, and a bare version has none, so the `blender` pack is not built. Allow a
+   pattern-level product name? For now left out.
+9. Unity's `Library/Unity` (Asset Store downloads, caches) is not an allowed root (§3.2). Add one? For now left out.
+10. Podcasts downloads live in its Apple group container under `Library/Cache` (singular), which D52 does not allow.
+    Add a named Apple exception (kind `offline-media`, review)? For now left out.
+11. Folders that hold `.git` (cargo `git/checkouts`, pub `git`, pre-commit) are never listed by the git check (§4.2
+    4). Allow `.git` inside `package-cache` folders of named tools? For now left out.
+12. Turkish kind label for `logs` is "Günlükler" while the built-in `logs` rule says "Kayıtlar". Pick one word.
 
 ## 13. The catalog
 
@@ -662,7 +683,57 @@ CocoaPods, Homebrew (do not add).
 
 ## As built
 
-(Filled in by the engineers: plugin or generated file (§5.2), any check that differed.)
+- **F-085 (5ac4d64, 0c2f2ff, 264467b).**
+  - §5.2: the build-tool plugin `RulePacksPlugin` runs `RulePackEmbed`, which writes every pack into a generated
+    Swift file as Base64 strings; CleanCore decodes them on first use. `RulePackEmbed` does not validate: doing so
+    would make it depend on CleanCore, which depends on its output. CI lint and the test `bundledPacksAreValid` are
+    the gate (D54).
+  - JSON is read by Fil's own strict parser (`PackJSON`), which refuses duplicate keys; Foundation's decoder takes
+    the last value silently.
+  - A match that a run-time check declines (in use, git, `minAgeDays`, `appRunning: skip`, ...) is still claimed, so
+    no generic rule (`app-caches`, `app-data-caches`, `tagged-caches`) offers the same folder instead.
+  - `com.apple.` anywhere in a component raises a `*` match to `review` (D52), not only a literal `com.apple.*` owner.
+  - Under the shared hidden folders (`.cache`, `.config`, `.local`) the owner part is one level
+    deeper: `.cache/huggingface/hub`, not `.cache/*`.
+  - Kind `old-versions` requires `keepNewest`.
+  - `appNames` refuses generic process names (`python`, `node`, `java`, `bash`, `electron`, ...).
+  - Apple group containers allow only `Library/Caches` below the group; the §3.2 example used `Library/Cache` and
+    was invalid (fixed).
+  - `CatalogTests` skip the pack rules: their text comes from the packs, not the String Catalog.
+  - Performance: 98 packs load in 7.5 ms in a release build (38 ms before 0c2f2ff), `fil rules list` in 13.5 ms;
+    `fil list --timings` rules total about 160 ms on the owner's home. The timing test measures the thread's CPU time
+    of `RulePacks.load`, best of three, so a parallel test run does not fail it. The budget of §11 holds.
+  - Denied names (264467b, D53): for `package-cache` and `models` a denied name below the matched folder no longer
+    refuses it (`~/.bun/install/cache` held an npm package `cookies`, `~/.cargo/registry/src` a crate's `extensions`
+    folder); `.git`, `.ssh`, `.gnupg` and packages below refuse every kind.
+- **F-086 (4823bb1).** `fil rules test` writes no snapshot and no tool-path cache, and checks only the given pack: it
+  does not report overlaps with other packs (`fil rules lint` with all files does). `fil clean --json` items carry
+  `pack` as `fil list --json` candidates do. A pack group's dry-run line ends `id <pack> -> trash`. Completions offer
+  `<pack>/<entry>` selectors.
+- **F-087 (02e9b29).** As specified. The Turkish kind label for `logs` is "Günlükler"; the built-in `logs` rule says
+  "Kayıtlar" (§12 question 12).
+- **F-088 (8bce099).** The schema is generated in Swift (`PackSchema.text`, enums taken from the Swift enums);
+  `rules/rule-pack.schema.json` is checked byte for byte against it by a test, and every bundled pack must point to
+  it with `$schema`.
+- **F-089 (0e649e0).** CI lints `rules/packs/*.json` with the release `fil`; `.github/PULL_REQUEST_TEMPLATE/
+  rule-pack.md` and `.github/ISSUE_TEMPLATE/rule-pack-request.yml`.
+- **F-090–F-095 (5a8f756, cf2ef7d, 9b58c0b, df5f467, 2c4de26, bfb5eb0).** 98 packs, 261 entries: browsers 14, chat
+  and Electron 14 (with `discord`), editors and IDEs 13, developer toolchains 37, creative and media 11, games, cloud
+  and system 9. Differences from §13:
+  - Not built: `blender` (bare version folders, D51; §12 question 8); `bazel` (`~/.cache/bazel` is Linux-only, the
+    macOS output base is outside home; only `bazelisk`); `pre-commit`, cargo `git/checkouts` and pub `git` (they hold
+    `.git` and are never listed; question 11); Unity's `Library/Unity` (no allowed root; question 9); Podcasts
+    episodes (group container `Library/Cache`; question 10); `pdm`, `hatch`, `google-drive`, `apple-mail`,
+    `apple-system` (not confirmed or no source).
+  - Gradle wrapper dists are one `package-cache` entry at `review`, not `old-versions`: names like
+    `gradle-9.8.0-bin` carry no trailing version (D51).
+  - `xcode-extras`: documentation cache, device logs and Xcode's cache, all `review`; `Products` dropped (Organizer
+    data). Adobe Team Projects cache dropped (may hold unshared edits). Claude's `Cache` is a symlink the scan does
+    not follow, so only `Cache.noindex` is matched. Unconfirmed paths with no source (Affinity caches, Resolve, Unity
+    Hub and Unreal logs) are `review`.
+  - Real home, read only: the packs found about 6.8 GB before 264467b; after it, also `~/.bun/install/cache`
+    (2.9 GB) and `~/.cargo/registry/src` (369 MB).
+- **F-096.** README "Rule packs" section, CHANGELOG `[Unreleased]` and CLAUDE.md describe M11.
 
 ## Glossary additions
 
