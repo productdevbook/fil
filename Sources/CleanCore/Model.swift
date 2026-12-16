@@ -27,6 +27,8 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
     case dockerEstimate
     /// A tool reported a cache folder other than its default (an environment variable or a config file moved it).
     case customCacheLocation(tool: String)
+    /// The folder name that tells whose data a generic-rule item is (chapter 04 §12.2).
+    case appData(app: String)
 
     public var description: String {
         switch self {
@@ -37,6 +39,7 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
         case .simulatorRuntime(let name): "\(name), no simulator uses it"
         case .dockerEstimate: "size reported by Docker; its disk image shrinks later"
         case .customCacheLocation(let tool): "\(tool) keeps its cache in a non-default folder"
+        case .appData(let app): app
         }
     }
 }
@@ -63,11 +66,14 @@ public struct Candidate: Sendable {
     /// Identity of the folder at scan time; nil for external candidates. A `.trash` candidate without one is
     /// never moved.
     public let fileID: FileID?
+    /// A single regular file (one link) instead of a folder; the Trash re-check expects `S_IFREG` then.
+    public let isFile: Bool
 
     public init(
         id: String, ruleId: String, path: String, bytes: Int64, safety: Safety, note: CandidateNote? = nil,
-        removal: Removal = .trash, fileID: FileID? = nil
+        removal: Removal = .trash, fileID: FileID? = nil, isFile: Bool = false
     ) {
+        self.isFile = isFile
         self.id = id
         self.ruleId = ruleId
         self.path = path
@@ -109,8 +115,14 @@ public final class RuleContext: @unchecked Sendable {
     private var claimedAncestors: Set<String> = []
     private var childIndex: [[Int32]]
     private let homeDev: dev_t
+    /// True when a process has a file, its working directory or a mapped file below the path (§12.2).
+    private let inUse: @Sendable (String) -> Bool
 
-    public init(home: String, tree: DiskTree, runningBundleIds: Set<String>, isRealHome: Bool, tools: ToolQueries) {
+    public init(
+        home: String, tree: DiskTree, runningBundleIds: Set<String>, isRealHome: Bool, tools: ToolQueries,
+        isInUse: @escaping @Sendable (String) -> Bool = RuleContext.processHasOpen
+    ) {
+        self.inUse = isInUse
         self.tools = tools
         self.home = home
         self.tree = tree
@@ -153,26 +165,65 @@ public final class RuleContext: @unchecked Sendable {
         return false
     }
 
+    /// Whether a process of this user uses anything at or below `path`: `proc_listpidspath` without the
+    /// event-only opens of Finder and FSEvents. Used by default for `isInUse`.
+    public static func processHasOpen(_ path: String) -> Bool {
+        let flags = UInt32(PROC_LISTPIDSPATH_EXCLUDE_EVTONLY)
+        // With no buffer the call returns the size of the whole process list, whatever matches; a small buffer
+        // returns the bytes of the matching pids written, so any positive result is a match.
+        var pids = [Int32](repeating: 0, count: 16)
+        return proc_listpidspath(
+            UInt32(PROC_ALL_PIDS), 0, path, flags, &pids, Int32(pids.count * MemoryLayout<Int32>.stride)) > 0
+    }
+
+    public func isInUse(_ path: String) -> Bool { inUse(path) }
+
     /// Validates and claims a directory node as a candidate. Nil when it must not be reported.
+    /// `generic` rules (chapter 04 §12.2) also skip excluded subtrees and anything a process has open.
     func make(
         rule: String, node id: Int, safety: Safety, note: CandidateNote? = nil, removal: Removal = .trash,
-        minBytes: Int64 = 1 << 20
+        minBytes: Int64 = 1 << 20, generic: Bool = false
     ) -> Candidate? {
         let path = tree.path(of: id)
         let bytes = tree.nodes[id].totalAlloc
         guard bytes >= minBytes, path.hasPrefix(home + "/"), !isClaimed(path) else { return nil }
+        if generic, Rules.isExcluded(relative: relative(path)) { return nil }
         // Info-only candidates (the Trash) may contain claimed ones; anything removable must not.
         if case .none = removal {} else if claimedAncestors.contains(path) { return nil }
         var st = stat()
         guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_dev == homeDev else { return nil }
+        if generic, inUse(path) { return nil }
+        claim(path)
+        return Candidate(
+            id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes,
+            safety: safety, note: note, removal: removal, fileID: FileID(dev: st.st_dev, ino: st.st_ino))
+    }
+
+    private func claim(_ path: String) {
         claimed.insert(path)
         var p = (path as NSString).deletingLastPathComponent
         while p.count > home.count, claimedAncestors.insert(p).inserted {
             p = (p as NSString).deletingLastPathComponent
         }
+    }
+
+    /// Validates and claims one regular file (chapter 04 §12.2): below home, not claimed, not in an excluded
+    /// subtree, `lstat` shows `S_IFREG`, one link, the home device and the recorded inode, at least 1 MiB, and
+    /// no process has it open. `bytes` and `fileID` come from the scan's large-file table.
+    func makeFile(
+        rule: String, path: String, bytes: Int64, fileID: FileID, safety: Safety, note: CandidateNote? = nil
+    ) -> Candidate? {
+        guard bytes >= 1 << 20, path.hasPrefix(home + "/"), !isClaimed(path),
+            !Rules.isExcluded(relative: relative(path))
+        else { return nil }
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_nlink == 1, st.st_dev == homeDev,
+            st.st_dev == fileID.dev, st.st_ino == fileID.ino, !inUse(path)
+        else { return nil }
+        claim(path)
         return Candidate(
-            id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes,
-            safety: safety, note: note, removal: removal, fileID: FileID(dev: st.st_dev, ino: st.st_ino))
+            id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes, safety: safety, note: note,
+            removal: .trash, fileID: fileID, isFile: true)
     }
 
     /// A candidate whose data lives outside the tree (simulator runtimes, Docker): `bytes` comes from the tool,

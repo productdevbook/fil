@@ -234,6 +234,7 @@ enum CandidateText {
             String(localized: "size reported by Docker; its disk image shrinks later", bundle: .module)
         case .customCacheLocation(let tool):
             String(localized: "\(tool) keeps its cache in a non-default folder", bundle: .module)
+        case .appData(let app): String(localized: "\(app)", bundle: .module)
         }
     }
 }

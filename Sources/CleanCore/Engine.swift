@@ -210,7 +210,7 @@ public enum Cleanup {
             case .trash:
                 // Re-check right before moving (chapter 04 §7.2). A window remains between the last check and
                 // `trashItem`, which takes a path; the check after the move (§7.2 step 6) detects a swap there.
-                guard let id = c.fileID, stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id) else {
+                guard let id = c.fileID, stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id, isFile: c.isFile) else {
                     results.append((c, .failed(.pathChanged)))
                     continue
                 }
@@ -231,8 +231,10 @@ public enum Cleanup {
 
 extension Cleanup {
     /// Opens home, then every ancestor of `path` below it without following symlinks, and compares the last
-    /// component's identity with `id`. All descriptors are closed before it returns.
-    static func stillSameItem(path: String, home: String, homeDev: dev_t, id: FileID) -> Bool {
+    /// component's identity with `id`. A file candidate must be a regular file with one link. All descriptors are closed before it returns.
+    static func stillSameItem(
+        path: String, home: String, homeDev: dev_t, id: FileID, isFile: Bool = false
+    ) -> Bool {
         guard path.hasPrefix(home + "/"), id.dev == homeDev else { return false }
         let components = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
@@ -249,7 +251,9 @@ extension Cleanup {
             fd = next
             guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return false }
         }
-        guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return false }
+        guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
+            (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
+        else { return false }
         return st.st_dev == id.dev && st.st_ino == id.ino
     }
 

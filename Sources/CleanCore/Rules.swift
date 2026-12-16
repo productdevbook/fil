@@ -113,6 +113,37 @@ public enum Rules {
         },
     ]
 
+    /// Subtrees the generic rules never touch (chapter 04 §12.2), relative to home. A component may use `*`
+    /// (`fnmatch`); VMs, emulators, Docker data and the Trash are left alone by owner decision.
+    public static let excludedSubtrees: [String] = [
+        ".Trash", ".android", ".orbstack", ".docker", ".lima", ".colima", ".vagrant.d",
+        "Library/Containers/com.utmapp.*", "Library/Group Containers/*.com.utmapp.UTM",
+        "Library/Group Containers/*.dev.orbstack", "Library/Containers/com.docker.docker",
+        "Library/Developer/CoreSimulator", "Library/Application Support/Claude/vm_bundles",
+        "Library/Parallels", "Parallels", "Virtual Machines.localized",
+    ]
+
+    /// A folder or file whose name ends with one of these (case-insensitive) is a package or bundle, and nothing
+    /// inside it is reported by a generic rule.
+    public static let excludedPackageSuffixes: [String] = [
+        ".utm", ".vmwarevm", ".pvm", ".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle",
+        ".imovielibrary", ".logicx", ".band", ".xcarchive", ".sparsebundle", ".bundle", ".framework",
+    ]
+
+    /// Whether a path relative to home is in an excluded subtree or at or below an excluded package.
+    public static func isExcluded(relative: String) -> Bool {
+        let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        for pattern in excludedSubtrees {
+            let pp = pattern.split(separator: "/").map(String.init)
+            guard parts.count >= pp.count else { continue }
+            if zip(pp, parts).allSatisfy({ fnmatch($0, $1, 0) == 0 }) { return true }
+        }
+        return parts.contains { name in
+            let lower = name.lowercased()
+            return excludedPackageSuffixes.contains { lower.hasSuffix($0) }
+        }
+    }
+
     static func childrenOf(_ ctx: RuleContext, _ rel: String) -> [Int] {
         ctx.node(rel).map { ctx.children(of: $0) } ?? []
     }
