@@ -111,9 +111,9 @@ Ctrl-C stops `fil scan`, `fil list` and the scan phase of `fil clean`: nothing i
 
 Options of `fil doctor`: `--no-open` only prints and does not open System Settings; `--no-color` gives plain output.
 
-Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json` prints machine-readable output, `--timings` prints phase and rule timings on stderr, `--no-color` gives plain output.
+Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json` prints machine-readable output, `--expand` lists every folder of a project group, `--timings` prints phase and rule timings on stderr, `--no-color` gives plain output.
 
-Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; name a careful item by its candidate id.
+Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; a project group id selects every folder of that group; name a careful item by its candidate id.
 
 `fil completion <shell>` takes `zsh`, `bash` or `fish` and prints the completion script on stdout. It completes commands, options, directories and the rule ids of `fil clean`. For zsh, write it to a file named `_fil` in a directory on your `fpath`; for bash, add `source <(fil completion bash)` to `~/.bashrc`; for fish, write it to `~/.config/fish/completions/fil.fish`. The manual page is `man/fil.1`.
 

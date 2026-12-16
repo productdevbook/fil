@@ -2,7 +2,7 @@ import CleanCore
 import Foundation
 import ScanCore
 
-// fil list [--home DIR] [--json] [--timings] [--no-color]
+// fil list [--home DIR] [--json] [--expand] [--timings] [--no-color]
 // fil clean <candidate-id|rule-id>... [--home DIR] [--yes] [--json] [--timings] [--no-color]
 func runCleanup(_ command: String, _ arguments: [String]) async throws {
     var args = CommandLineWords(arguments)
@@ -11,6 +11,7 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
     var yes = false
     var timings = false
     var noColor = false
+    var expand = false
     var selectors: [String] = []
     let isList = command == "list"
     while let word = args.next() {
@@ -19,6 +20,7 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
         case .option("--timings"): timings = true
         case .option("--no-color"): noColor = true
         case .option("--json"): json = true
+        case .option("--expand") where isList: expand = true
         case .option("--yes") where !isList: yes = true
         case .option(let a): unknownOption(a, command)
         case .operand(let a) where isList: usageError("unexpected argument '\(a)' for 'fil list'")
@@ -105,9 +107,18 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
                 [
                     "id": $0.id, "rule": $0.ruleId, "path": $0.path, "bytes": $0.bytes, "safety": $0.safety.rawValue,
                     "note": $0.note?.description as Any? ?? NSNull(), "removal": removalText($0.removal),
+                    "group": $0.group?.id as Any? ?? NSNull(),
                 ]
             }
-            try printJSON(["home": scan.home, "candidates": items])
+            let groups: [[String: Any]] = Cleanup.grouped(scan.candidates).compactMap { entry in
+                guard let g = entry.group else { return nil }
+                return [
+                    "id": g.id, "rule": "project-artifacts", "label": g.label, "kind": g.kind.rawValue,
+                    "root": g.root, "bytes": entry.members.reduce(Int64(0)) { $0 + $1.bytes },
+                    "count": entry.members.count, "daysSinceChange": g.daysSinceChange,
+                ]
+            }
+            try printJSON(["home": scan.home, "candidates": items, "groups": groups])
             return
         }
         func row(_ c: Candidate) -> String {
@@ -119,13 +130,33 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
             let items = scan.candidates.filter { $0.ruleId == rule.id }
             guard !items.isEmpty else { continue }
             let total = items.reduce(Int64(0)) { $0 + $1.bytes }
+            let entries = Cleanup.grouped(items)
+            let folders = entries.contains { $0.group != nil } ? " · \(items.count) folders" : ""
             print(
                 "\n" + UI.bold(rule.title) + "  " + UI.bold(human(total))
-                    + UI.dim("  \(items.count) item\(items.count == 1 ? "" : "s") · \(rule.id)"))
+                    + UI.dim(
+                        "  \(entries.count) item\(entries.count == 1 ? "" : "s")\(folders) · \(rule.id)"))
             print(UI.dim("  " + rule.explanation))
-            for c in items {
-                print(row(c));
-                print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))"))
+            for entry in entries {
+                if let g = entry.group {
+                    let bytes = entry.members.reduce(Int64(0)) { $0 + $1.bytes }
+                    print(
+                        "  " + UI.lpad(human(bytes), 9) + "  " + UI.safety(.review) + "  "
+                            + g.title(folders: entry.members.count)
+                            + UI.dim("  (project untouched \(g.daysSinceChange) days)"))
+                    print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(g.id) -> trash"))
+                    guard expand else { continue }
+                    for c in entry.members {
+                        print("  " + row(c))
+                        print(
+                            UI.dim(
+                                "    " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))")
+                        )
+                    }
+                } else if let c = entry.members.first {
+                    print(row(c))
+                    print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))"))
+                }
             }
         }
         for s in scan.skippedCommands { print("\n" + UI.yellow("Skipped: \(s)")) }
@@ -146,15 +177,25 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
     }
     if !yes {
         print(UI.bold("Would clean") + "  " + UI.tilde(scan.home))
-        for c in chosen {
+        func wouldRow(_ c: Candidate, indent: String) -> String {
             let target: String
             switch c.removal {
             case .trash: target = "Trash"
             case .command(let argv): target = "would run: " + argv.joined(separator: " ")
             case .none: target = "info only"
             }
-            print(
-                "  " + UI.lpad(human(c.bytes), 9) + "  " + UI.safety(c.safety) + "  " + c.id + UI.dim("  -> \(target)"))
+            return indent + UI.lpad(human(c.bytes), 9) + "  " + UI.safety(c.safety) + "  " + c.id
+                + UI.dim("  -> \(target)")
+        }
+        // Members chosen through a group (its id or its rule) come under one line (chapter 05 §6.2).
+        for entry in Cleanup.grouped(chosen) {
+            if let g = entry.group, entry.members.count >= 2 {
+                let bytes = entry.members.reduce(Int64(0)) { $0 + $1.bytes }
+                print("  " + UI.bold(g.title(folders: entry.members.count)) + "  " + human(bytes))
+                for c in entry.members { print(wouldRow(c, indent: "    ")) }
+            } else {
+                for c in entry.members { print(wouldRow(c, indent: "  ")) }
+            }
         }
         for c in leftOut where !chosen.contains(where: { $0.id == c.id }) {
             print(
@@ -217,13 +258,41 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
         }
         return
     }
+    // Members chosen together through a group print one summary line, then only their failures (chapter 05 §6.3).
+    var chosenPerGroup: [String: Int] = [:]
+    var movedPerGroup: [String: Int] = [:]
+    for c in chosen { if let g = c.group { chosenPerGroup[g.id, default: 0] += 1 } }
     for (c, outcome) in executed {
+        guard let g = c.group else { continue }
+        switch outcome {
+        case .trashed, .commandRan, .commandShared: movedPerGroup[g.id, default: 0] += 1
+        default: break
+        }
+    }
+    var summarized: Set<String> = []
+    for (c, outcome) in executed {
+        let grouped = c.group.map { (chosenPerGroup[$0.id] ?? 0) >= 2 } ?? false
+        let indent = grouped ? "    " : "  "
+        if grouped, let g = c.group, summarized.insert(g.id).inserted {
+            let k = movedPerGroup[g.id] ?? 0
+            let bytes = executed.filter { $0.0.group?.id == g.id }.reduce(Int64(0)) {
+                if case .failed = $1.1 { return $0 }
+                return $0 + $1.0.bytes
+            }
+            print(
+                "  " + (k > 0 ? UI.green("✓") : UI.red("✗")) + " " + UI.lpad(human(bytes), 9) + "  \(g.label) · "
+                    + "\(g.kind.displayName): moved \(k) of \(chosenPerGroup[g.id] ?? 0) folders")
+        }
         switch outcome {
         case .trashed(let url):
             moved += c.bytes
             movedCount += 1
             handled += 1
-            print("  " + UI.green("✓") + " " + UI.lpad(human(c.bytes), 9) + "  \(c.id)" + UI.dim("  -> \(url.path)"))
+            if !grouped {
+                print(
+                    "  " + UI.green("✓") + " " + UI.lpad(human(c.bytes), 9) + "  \(c.id)"
+                        + UI.dim("  -> \(url.path)"))
+            }
         case .commandRan:
             removed += c.bytes
             removedCount += 1
@@ -247,7 +316,7 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
         case .failed(let why):
             failures += 1
             print(
-                "  " + UI.red("✗") + " " + UI.lpad(human(c.bytes), 9) + "  \(c.id)"
+                indent + UI.red("✗") + " " + UI.lpad(human(c.bytes), 9) + "  \(c.id)"
                     + UI.red("  failed: \(why.description)"))
         }
     }
@@ -326,6 +395,7 @@ func cleanJSON(home: String, dryRun: Bool, _ items: [(Candidate, Cleanup.Outcome
         return [
             "id": c.id, "rule": c.ruleId, "path": c.path, "bytes": c.bytes, "safety": c.safety.rawValue,
             "removal": removal, "argv": argv, "outcome": name, "trashPath": trashPath, "error": error,
+            "group": c.group?.id as Any? ?? NSNull(),
         ]
     }
     // Careful items of a named rule that were not chosen, each once.

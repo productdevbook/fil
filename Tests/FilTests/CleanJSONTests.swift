@@ -11,7 +11,7 @@ import Testing
     let cli = ErrorHandlingTests()
 
     static let itemKeys: Set<String> = [
-        "id", "rule", "path", "bytes", "safety", "removal", "argv", "outcome", "trashPath", "error",
+        "id", "rule", "path", "bytes", "safety", "removal", "argv", "outcome", "trashPath", "error", "group",
     ]
     static let leftOutKeys: Set<String> = ["id", "rule", "path", "bytes", "safety"]
     static let totalsKeys: Set<String> = ["trashBytes", "commandBytes", "handled", "failed"]
