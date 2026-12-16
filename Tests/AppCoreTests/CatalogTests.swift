@@ -37,7 +37,8 @@ import Testing
 
     @Test func everyRuleHasATitleAndAnExplanation() throws {
         let strings = try catalog()
-        for rule in Rules.all {
+        // Rule packs bring their own text (chapter 11 §10); only built-in rules need catalog keys.
+        for rule in Rules.all where rule.pack == nil {
             #expect(strings["rule.\(rule.id).title"] != nil, "\(rule.id) title")
             #expect(strings["rule.\(rule.id).explanation"] != nil, "\(rule.id) explanation")
         }

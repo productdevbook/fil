@@ -1,0 +1,46 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "discord",
+  "name": "Discord",
+  "bundleIds": ["com.hnc.Discord"],
+  "homepage": "https://discord.com",
+  "maintainers": ["octocat"],
+  "summary": {
+    "en": "Caches of the Discord app; Discord downloads or rebuilds them while it runs.",
+    "tr": "Discord uygulamasının önbellekleri; Discord çalışırken bunları yeniden indirir veya oluşturur."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": { "en": "Web cache", "tr": "Web önbelleği" },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/discord/Cache",
+        "Library/Application Support/discord/Code Cache",
+        "Library/Application Support/discord/GPUCache"
+      ],
+      "when": { "appRunning": "review" },
+      "regenerates": { "by": "app", "how": "Chromium rebuilds its disk, code and GPU caches on next launch." },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Electron keeps Chromium's per-profile caches in the app's userData folder; deleting them signs nobody out."
+      ],
+      "examples": {
+        "match": ["Library/Application Support/discord/Cache", "Library/Application Support/discord/GPUCache"],
+        "noMatch": ["Library/Application Support/discord/Local Storage", "Library/Application Support/discord"]
+      }
+    },
+    {
+      "id": "update-downloads",
+      "title": { "en": "Downloaded updates", "tr": "İndirilmiş güncellemeler" },
+      "kind": "update-downloads",
+      "safety": "safe",
+      "paths": ["Library/Caches/com.hnc.Discord.ShipIt"],
+      "regenerates": { "by": "app", "how": "Squirrel.Mac downloads the next update again when one is available." },
+      "evidence": ["https://github.com/Squirrel/Squirrel.Mac"],
+      "examples": { "match": ["Library/Caches/com.hnc.Discord.ShipIt"] }
+    }
+  ]
+}

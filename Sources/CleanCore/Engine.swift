@@ -195,7 +195,7 @@ public enum Cleanup {
     }
 
     /// Turns command-line selectors into candidates. A candidate id selects that candidate (careful ones
-    /// included); a project group id selects its members, a rule id its safe and review candidates only. Throws `NoMatch` for an unknown selector.
+    /// included); a project group id selects its members, a rule id (or `<pack>/<entry>`) its safe and review candidates only. Throws `NoMatch` for an unknown selector.
     public static func resolve(_ selectors: [String], in candidates: [Candidate]) throws -> Resolution {
         var chosen: [Candidate] = []
         var leftOut: [Candidate] = []
@@ -205,6 +205,14 @@ public enum Cleanup {
                 let ofGroup = candidates.filter { $0.group?.id == s }
                 m = ofGroup.filter { $0.safety != .careful }
                 leftOut += ofGroup.filter { $0.safety == .careful }
+            }
+            // `<pack id>/<entry id>`: that entry's candidates minus careful ones (chapter 11 §7.1).
+            if m.isEmpty, !s.contains(":"), candidates.contains(where: { $0.pack?.selector == s }) {
+                let ofEntry = candidates.filter { $0.pack?.selector == s }
+                m = ofEntry.filter { $0.safety != .careful }
+                leftOut += ofEntry.filter { $0.safety == .careful }
+                for c in m where !chosen.contains(where: { $0.id == c.id }) { chosen.append(c) }
+                continue
             }
             if m.isEmpty, !candidates.contains(where: { $0.group?.id == s }) {
                 let ofRule = candidates.filter { $0.ruleId == s }

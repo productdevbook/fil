@@ -23,7 +23,12 @@ let package = Package(
             dependencies: [
                 "ScanCore",
                 .product(name: "Subprocess", package: "swift-subprocess"),
-            ]),
+            ],
+            // Rule packs (`rules/packs/*.json`) compiled into the library; nothing is read from disk at run time.
+            plugins: ["RulePacksPlugin"]),
+        // Build tool of RulePacksPlugin: writes the bundled packs as a Swift file (docs/design/11-rule-packs.md §5.2).
+        .executableTarget(name: "RulePackEmbed"),
+        .plugin(name: "RulePacksPlugin", capability: .buildTool(), dependencies: ["RulePackEmbed"]),
         .executableTarget(name: "fil", dependencies: ["CleanCore", "ScanCore"]),
         // Disk Map geometry: squarified treemap and the two-level layout. No UI.
         .target(name: "MapCore", dependencies: ["CleanCore"]),
