@@ -375,7 +375,33 @@ chapter 09 (no cancellation) is replaced by D13–D15 and D21.
 
 ## As built
 
-(Filled in by the orchestrator as F-061…F-067 land: what differs from this chapter and why.)
+Filled in as F-061…F-067 land.
+
+- **F-061 (79bd0ac, fe38cbd).** `cancelAfterDirs` (the test hook) counts directories with its own counter per
+  `walk` / `readDirectories` call, not `ScanProgress.dirs`. In `Incremental.update`, `.cancelled` wins over
+  `historyUntrusted` and over timeouts, so a stopped update never falls back to a full scan. The FSEvents wait
+  runs in 100 ms slices only when a token is passed; without one it is the single wait it was. A debug-only
+  `HistoryFaults.barrierRoot` puts an update's barrier folder in a folder the test owns, so the HistoryDone cancel
+  test no longer depends on other suites' `Fil-fsevents.*` folders.
+- **F-062 (e054e1a).** The first Ctrl-C cancels the token and the CLI prints `fil: interrupted; no snapshot was
+  saved` on stderr, leaves stdout empty and exits 130. The handler restores the default action, so a second
+  Ctrl-C ends the process at once. It is removed after the scan phase (a Ctrl-C during `clean --yes` is the
+  default action, not a handled stop). `exitInterrupted` runs inside `withPath`'s closure. Debug builds accept the
+  fault `sigint-after <n>` in `FIL_TEST_FAULTS`. `ReadmeParityTests` now checks multi-digit exit codes.
+- **F-063 (4cfd7e0).** Cmd-. is bound to the Stop button only, not to a menu item. After a Stop, the Move to
+  Trash notice still says "Wait until the scan has finished": the spec gives no text for it. **[Change]**
+  follow-up, not built: while a stop is still in flight, say "Wait until the scan has stopped".
+- **F-064 (ee511eb).** Readings the engineer chose where the chapter was open: the Trash is never measured while
+  `activeChains > 0` (any scan, update or stop in flight), and a request made then is run once the last chain
+  ends. `TrashSize` is exact, `.atLeast(n)` (a root opened but some folder below it unreadable) or `.unknown`
+  (a root could not be opened), matching the table in 4.3. "Same volume" for 4.1 means the scanned root's mount
+  root or its device equals the home volume's (`VolumeIdentity`: `volumeURLKey` and `lstat`'s `st_dev`); only
+  otherwise is `.Trashes/<uid>` added.
+- **F-065 (ca236be).** `Fil.entitlements` carries only `com.apple.security.automation.apple-events`; it signs the
+  app, not the CLI helper, ad hoc and with an identity alike. Turkish usage text is in `tr.lproj`.
+- **F-066.** Pending: whether Finder's reply arrives when emptying is finished or at once is known only after a
+  hand test.
+- **F-067.** README `## App` and `## Usage`, CHANGELOG `[Unreleased]` and CLAUDE.md describe M9.
 
 ## Glossary additions
 

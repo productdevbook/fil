@@ -58,6 +58,8 @@ Fil.app shows where your disk space went, in the same sizes as `fil scan`.
 - **Cleanup tab:** the same rules as `fil clean`. A confirmation sheet lists exactly what goes before anything is touched.
 - **Trash first:** the app moves files to the Trash. A few cleanup rules (simulators, Go caches, Docker, Homebrew) run the tool's own removal command instead; that is permanent, and the confirmation says so before anything runs. Protected folders, cloud-sync folders and app data containers are refused.
 - **Full Disk Access:** give it to Fil.app (not to your terminal) in System Settings → Privacy & Security → Full Disk Access, then quit and reopen Fil. The app shows a banner when it is missing.
+- **Stop:** a button (or ⌘.) stops a running scan or update. A stopped run saves nothing and is never shown as current.
+- **Free space and the Trash:** the status bar shows the free space of the scanned volume and the size of the Trash, which Move to Trash does not free. Empty Trash… asks Finder to empty it, after a confirmation; Fil never removes those files itself, Finder does. The first time, macOS asks for the Automation permission.
 - **Light mode:** scans slower in the background so other apps stay fast.
 - Languages: English and Turkish. The app follows the system appearance.
 
@@ -102,6 +104,8 @@ Options of `fil scan [DIR]`:
 | `-q`, `--quiet` | no warning about folders that could not be read |
 | `-v`, `--verbose` | timing details and skipped-entry counts |
 | `--no-color` | plain output |
+
+Ctrl-C stops `fil scan`, `fil list` and the scan phase of `fil clean`: nothing is saved, stdout stays empty, and the exit status is 130. A second Ctrl-C ends the process at once.
 
 `--` ends option parsing: every later argument is a directory.
 
