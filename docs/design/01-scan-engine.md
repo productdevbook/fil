@@ -231,6 +231,43 @@ same batch, each under **one** lock acquisition, then adds the claimed entries t
 already uses (deferral), so `DirReader` loses its claim parameter. Acceptance: no change in any total; on a tree
 of 200k hard links, `-j 8` full scan not slower than today.
 
+### 4.5 Cancellation
+
+**[New]** (F-061; replaces "no cancellation", 09 §5.4 / D6). Why and how the app and the CLI use it: chapter 10 §2.
+
+- **Token.** `public final class CancelToken: Sendable` in `Sources/ScanCore/Scanner.swift`: one
+  `Atomic<Bool>`; `public init()`, `public func cancel()` (stores `true`; idempotent; safe from any thread, a signal
+  source handler or the main actor included), `public var isCancelled: Bool` (`.relaxed` load: no other memory is
+  published through the flag, the outcome is decided only by what a check point reads). Single use: never reset.
+- **Entry.** `Scanner.scan(_:options:progress:cancel: CancelToken? = nil)`. `nil` (the default) costs one nil
+  check per directory and behaves exactly as today. `rescanSubtrees` and `ParallelScan` take the same token (the
+  update passes it through, chapter 03 §7.3).
+- **Check points** (and only these):
+  1. `Scanner.scan`, before `lstat`: set → throw `CancellationError()` at once.
+  2. Worker loop (`Scanner.swift:246-371`): under `cond`, before popping a `WorkItem`, a worker that reads the token
+     set empties `queue` (`removeAll()`). The existing exit rule then ends every worker: directories already being
+     read finish and are recorded, nothing new is taken, and the last worker to go idle sees `queue.isEmpty &&
+     active == 0`, counts itself finished and broadcasts, so waiting workers wake and exit too. No read is cut
+     short; no thread is killed; `run()` returns as it does today. Nodes that were queued but never read stay in
+     `nodes` with zero sizes: the tree is now partial.
+  3. `Scanner.scan`, after `rescanSubtrees` returns and before `compact`: set → throw `CancellationError()`. The
+     partial tree is a local of `scan` and is released; it is never returned.
+  After check point 3 the scan completes normally; a `cancel()` that comes later has no effect on that call.
+- **Outcome.** All or nothing: a returned `DiskTree` is complete and correct whether or not `cancel()` was called;
+  a cancelled call throws `CancellationError` (Swift's, so `catch is CancellationError` works in callers) and
+  nothing else. ScanCore never saves a snapshot itself, so nothing is written either way.
+- **Latency.** At most one directory read per worker (a directory of 100,000 entries is the worst case seen, well
+  under a second) after `cancel()`, plus `compact` is skipped.
+- **Threads.** Who may call what: `cancel()` and `isCancelled` from any thread; the scan from one thread at a time
+  per tree as before (section 5.6). One token may be passed to several calls in a row (an update, then the full scan
+  that follows its failure): once set, each of them ends cancelled at its first check point.
+- **Debug fault.** `DirFaults.cancelAfterDirs: Int?` (debug builds only): once `ScanProgress.dirs` (or, without a
+  progress object, an internal count) reaches N, the worker that read the Nth directory calls `cancel()` on the
+  run's token. Tests use it to stop a walk at a known point. With N and `threads` workers, at most N + `threads`
+  directories are read.
+- **Budget.** Per directory one relaxed atomic load under the lock already held; section 12 is unchanged and
+  `scripts/bench.sh` must stay within it.
+
 ## 5. `DiskTree`
 
 ### 5.1 `DirNode` layout
@@ -528,7 +565,7 @@ Budget **[New]**, checked by `scan-tester` before any engine change is merged:
 | `fil scan / --full -j 8` | <= 60 s |
 | Throughput floor | >= 190k files/s on a warm cache tree of >= 1 M files |
 | Per-file cost | no syscall, lock or heap allocation per file, except per multiply-linked file (one registry claim, batched per directory after #18) and `vet` during updates |
-| Per-directory cost | one `open`, one `close`, `getattrlistbulk` calls, one `cond` round-trip, <= 1 `CloneRegistry` lock, <= 1 `HardlinkRegistry` lock (after #18); plus one `fstat` for incremental reads (#4) |
+| Per-directory cost | one `open`, one `close`, `getattrlistbulk` calls, one `cond` round-trip, <= 1 `CloneRegistry` lock, <= 1 `HardlinkRegistry` lock (after #18); plus one `fstat` for incremental reads (#4); one relaxed load of the cancel token (F-061, section 4.5) |
 | Memory | 104 bytes per directory (`DirNode` stride, 96 before #49) + names > 15 bytes + registries; 256 KB buffer per worker |
 | `--private` | allowed to exceed the budget (opt-in) |
 
@@ -542,7 +579,11 @@ corrupt-snapshot rejection. `scripts/verify.sh`: incremental vs full scan vs `du
 Mount/Unmount (with #4); invalid UTF-8 names (with #6); `getattrlistbulk` errors and partial reads (with #7);
 concurrent access to the hard-link and clone registries (many threads claiming the same inodes and families:
 totals equal a single-thread scan); `-j 0` rejected (section 4.3); a directory removed during a full scan
-(section 9.1). Update-side gaps (`historyUntrusted`, `historyTimeout`, `barrierTimeout`, `volumeChanged`,
+(section 9.1). **[New]** (F-061) Cancellation (section 4.5): a token set before the call throws
+`CancellationError` without reading the root; `cancelAfterDirs` on a fixture of at least 2,000 folders, with 1 and 8
+workers, throws `CancellationError` with `progress.dirs` at most N + workers; every worker thread has exited when
+`scan` returns (the test finishes; no hang); a scan with a token that is never set equals one without a token.
+Update-side gaps (`historyUntrusted`, `historyTimeout`, `barrierTimeout`, `volumeChanged`,
 `rootUnreadable`, snapshot rejection on `privateSize` or version, non-ASCII and case-only renames) belong to chapter 03.
 
 ## As built

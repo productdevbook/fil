@@ -5,7 +5,7 @@ Milestones in build order. Each ships on its own and leaves the released `fil` b
 
 Order of need: numbers people can trust, then cleaning that cannot hurt, then releases that cannot ship a broken
 build, then a CLI scripts can rely on, then speed at scale, then the map library, then finishing touches, then the
-app built on all of them.
+app built on all of them, then getting the space back in the app.
 
 ## M1 · Trustworthy numbers
 
@@ -75,6 +75,21 @@ Turkish) in parallel, they touch different files; F-056 (bundle) can start after
 all three; F-058 (README, sponsor) last. F-059 collects the owner's confirmations and can be answered at any time
 before the tag.
 
+## M9 · Space back
+
+**Goal:** a running scan or update can be stopped without anything half-done being saved or shown, and the app
+shows the free space and what sits in the Trash and empties the Trash through Finder, so the user sees the space
+come back. Fil itself still never removes anything for good. Spec: [10-space-back.md](10-space-back.md).
+
+Items: F-061, F-062, F-063, F-064, F-065, F-066, F-067, F-068. Not used: F-060 (pull request #60).
+
+Order: F-061 (engine cancellation, concurrency: `model: opus`, reviewed with `/code-review` before commit) first;
+then F-062 (CLI) and F-063 (app Stop) in parallel, they touch different targets; F-064 (free space, Trash size,
+summary) after F-063, both change `AppModel` and `StatusBar`; F-065 (usage text and entitlement, release-engineer)
+can run at any time; F-066 (Empty Trash) needs F-064 and F-065; F-067 (README, CHANGELOG, CLAUDE.md) last. F-068
+collects the owner's confirmations and can be answered at any time before the tag. M9 builds on M8 (PR #60): it
+starts once that branch is merged or stacks on it.
+
 ## Orders that cannot change
 
 - F-022 (tests before release) and F-039 (checksum file) merge before the next tag, or the next release can ship
@@ -90,6 +105,9 @@ before the tag.
 - F-057 (release and cask) merges before the v0.4.0 tag: the cask template it brings needs the app zip, and a tag
   without it would publish a CLI-only release under the app's cask.
 - F-055 moves `Permissions` and `FullDiskAccess` from the CLI to ScanCore; F-054 must not copy them in the meantime.
+- F-061 (cancel token in ScanCore) before F-062 and F-063: both pass the token in.
+- F-065 (`NSAppleEventsUsageDescription`, entitlement) before F-066 is checked by hand: without the key macOS refuses
+  the event without asking, and a release build without the entitlement cannot send it.
 
 ## Releases
 
@@ -98,6 +116,7 @@ before the tag.
 | v0.2.0 | M1, M2, M3 | Snapshot format 6 and safety fixes; M3 gates the tag itself. Released 2026-10-18. |
 | v0.3.0 | M4, M5, M6, M7 | Exit codes and option validation, faster updates, the clone-aware MapCore API change, completions and man page. Planned as three releases; shipped together 2026-10-19 (CHANGELOG `[0.3.0]`). |
 | v0.4.0 | M8 | Fil.app with the CLI inside: a new release asset (`Fil-X.Y.Z-arm64.zip`), the cask installs the app and links `fil`, the CLI's signing identifier changes, `ScanOptions` gains `workerQoS` and the access checks move to ScanCore (public API additions). The CLI tarball stays. |
+| v0.5.0 | M9 | Stop a scan (app button, Ctrl-C in the CLI), free space and Trash size in the app, Empty Trash through Finder. Public API additions in ScanCore: `CancelToken`, a `cancel:` parameter on `Scanner.scan` and `Incremental.update`, and the case `UpdateFailure.cancelled` (an exhaustive `switch` outside ScanCore must handle it). CLI: exit status 130 for an interrupted scan (added to the table; no code changes meaning). The app gets its first entitlement (Apple Events) and asks for the Automation permission the first time Empty Trash is used. |
 
 ## Role agents
 
@@ -124,4 +143,5 @@ Every agent file gets `disallowedTools: Agent` and only that: no list of unrelat
 | M6 · Map | 1 | F-019 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | M7 · Finishing touches | 3 | F-027, F-045, F-050 | 0 | 1 | 1 | 0 | 0 | 1 | 0 |
 | M8 · App | 7 (+1 not used) | F-053–F-059 | 0 | 0 | 0 | 0 | 3 | 3 | 1 |
-| **Total** | **56 (+1 withdrawn, 2 not used)** | F-001–F-059 | 20 | 7 | 10 | 1 | 3 | 12 | 3 |
+| M9 · Space back | 8 (+1 not used) | F-061–F-068 | 1 | 0 | 1 | 0 | 3 | 2 | 1 |
+| **Total** | **64 (+1 withdrawn, 3 not used)** | F-001–F-068 | 21 | 7 | 11 | 1 | 6 | 14 | 4 |

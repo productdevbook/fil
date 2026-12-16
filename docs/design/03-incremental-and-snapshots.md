@@ -530,6 +530,7 @@ add it to the `snapshot load` line. `nil`-returning behaviour is otherwise uncha
 
 **[Exists]** `UpdateFailure` (`Incremental.swift:20-53`). Every case leads to a full scan in all commands; the
 partly updated tree is dropped and never saved.
+**[Change]** (F-061) except `cancelled`, which ends the run without a full scan (section 7.3).
 
 | Case | Raised when | `description` |
 |---|---|---|
@@ -543,6 +544,7 @@ partly updated tree is dropped and never saved.
 | `unattributedHardLink(paths:)` | strict mode, section 5.7 | `unattributed hard link: <first 5 paths> (+N more)` |
 | `firmlinksChanged` | `aliases(for: root)` ≠ stored aliases | `firmlinks changed` |
 | `dataVolumeRoot` (#5) | root lies on the data volume and holds a firmlink target below it (checked first) | `incremental updates are not supported for a data-volume root that holds firmlinked folders` |
+| `cancelled` (**[New]**, F-061) | the caller's `CancelToken` was set at a check point (section 7.3) | `cancelled` |
 
 ### 7.2 What the user sees
 
@@ -565,6 +567,37 @@ As built (#1): the message is `fil: <path>: <strerror>` (chapter 05 §1.1), not 
 **[New]** `historyTimeout` costs 30 s before a full scan starts. `scan -v` prints
 `incremental not usable: history replay timed out after 30 s` (as today); no change to the limit, but section 11
 asks for a test.
+
+### 7.3 Cancelled updates
+
+**[New]** (F-061). The token and the scan side are in chapter 01 §4.5; the app and CLI side in chapter 10 §2.
+
+- **Entry.** `Incremental.update(_:options:cancel: CancelToken? = nil)`; `nil` behaves exactly as today. The
+  `ScanEngine` seam of the app gains the parameter (chapter 10 §2.5).
+- **Check points**, in the order of section 3:
+  1. After `tree.acquire` and before step 1: set → `.failure(.cancelled)`; nothing was changed yet, but callers do
+     not rely on that.
+  2. `EventHistory.fetch` and `run` (`Incremental.swift:816-929`): the waits for `HistoryDone` and for the barrier
+     event wait in slices of at most 100 ms and check the token between slices, so the 30 s and 2 s limits still
+     hold; the confirming replay loop checks it on every turn. Set → the stream is stopped, invalidated and
+     released and its queue drained as on every other exit, the barrier directory removed (the existing `defer`),
+     and `fetch` returns `.cancelled`.
+  3. After `fetch`, before `applyTracked`.
+  4. `readDirectories` (`Incremental.swift:599-636`): a worker checks the token before taking the next index and
+     stops taking indices when it is set. Right after `readDirectories` returns, `apply` checks the token and
+     returns `.cancelled` **before any outcome is applied**: the outcomes of directories never read are empty
+     `DirOutcome()`s and would zero those folders.
+  5. `Scanner.rescanSubtrees` in step 4 of `apply` (`Incremental.swift:434`) takes the token (chapter 01 §4.5,
+     check point 2); after it returns, `apply` checks and returns `.cancelled` before steps 5–7.
+  After check point 5 the update completes normally; a later `cancel()` has no effect on that call.
+- **The tree.** After `.cancelled` the tree is partly updated, as after any failure: neither current nor last-known
+  (section 9 rule 1). `applyTracked`'s `defer` still ends the registries' update mode, and `update`'s `defer`
+  releases the tree. The caller drops it, never saves or advances it, and shows only a copy made before the update.
+  The snapshot file on disk is unchanged, so the next load starts from it again.
+- **No full scan.** `cancelled` is the one `UpdateFailure` after which callers do not run a full scan: the user
+  asked to stop. `fil scan`, `list` and `clean` exit 130 (chapter 05 §1.5); the app shows the last-known copy as
+  "stopped" (chapter 10 §2.4).
+- **Latency.** At most 100 ms in the FSEvents phase, one directory read per worker in the apply phase.
 
 ## 8. Clone, hard-link and firmlink invariants across updates
 
@@ -646,6 +679,12 @@ own update succeeds, prints its sizes as exact: `--porcelain` omits `uncertain=`
   Test: snapshot, add files to an existing folder, update with the fault → `historyGap`; with the pre-marker
   requirement removed locally the same test gets a successful update whose file count differs from `--full`.
   Without the fault, the existing incremental tests still pass.
+- **[New]** (F-061) Cancellation (section 7.3), on fixtures: a token set before the call → `.cancelled`; a debug
+  `HistoryFaults.cancelOnHistoryWait` (cancels the token when the wait for HistoryDone starts) together with
+  `dropHistoryDone` → `.cancelled` in under 2 s (not the 30 s limit), and no `Fil-fsevents.*` folder is left in the
+  temporary folder; `cancelAfterDirs` during re-reads (50 changed folders) and during a new 500-folder subtree →
+  `.cancelled`; afterwards the snapshot file is byte-for-byte unchanged, and a fresh load plus update of it
+  succeeds and equals `--full`.
 
 ## As built
 

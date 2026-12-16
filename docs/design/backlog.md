@@ -618,3 +618,129 @@ Spec: [09-app.md](09-app.md). F-052 is not used (Dependabot pull request #52).
     `productdevbook`, add `docs/images/fil-app.png` and replace the README comment with it after the first build,
     hand-check the first v0.4.0 install (`brew install --cask productdevbook/tap/fil`, open Fil.app, `fil --version`).
   - Closed when the owner has confirmed, reverted or done each; a reverted decision changes chapter 09 first.
+
+## M9 · Space back
+
+Spec: [10-space-back.md](10-space-back.md). F-060 is not used (#60 is the M8 pull request).
+
+### F-060 · not used
+
+- Number taken by pull request #60 (M8, Fil.app).
+
+### F-061 · ScanCore: stop a running scan or update (cancel token)
+
+- **Area** scan · **Owner** macos-engineer (opus: concurrency) · **Priority** P0 · **Depends on** — · **Chapters**
+  01 §4.5, §12, §13; 03 §7.1, §7.3, §11; 10 §2.2
+- **Acceptance**
+  - `public final class CancelToken: Sendable` (`cancel()`, `isCancelled`) in ScanCore;
+    `Scanner.scan(_:options:progress:cancel:)` and `Incremental.update(_:options:cancel:)` take `CancelToken? = nil`;
+    `UpdateFailure.cancelled` with description `cancelled`. Check points exactly those of 01 §4.5 and 03 §7.3; no
+    other caller changes behaviour when no token is passed (`swift test` passes unchanged).
+  - A cancelled scan throws `CancellationError`; a cancelled update returns `.failure(.cancelled)`; in
+    `Incremental.apply` no `DirOutcome` is applied after `readDirectories` returned with the token set (code review
+    of the diff checks it).
+  - `swift test --filter ScanCoreTests` passes with the tests of 01 §13 and 03 §11 for F-061: token set before the
+    call; `cancelAfterDirs` with 1 and 8 workers (`progress.dirs` ≤ N + workers); `cancelOnHistoryWait` with
+    `dropHistoryDone` ends in under 2 s and leaves no `Fil-fsevents.*` folder; cancel during re-reads and during a
+    subtree walk; the snapshot file is byte-for-byte unchanged afterwards and a fresh update of it equals `--full`.
+  - `scripts/bench.sh` (scan-tester): full scan within the 01 §12 budget, no token passed.
+  - Reviewed in a fresh context with `/code-review` before commit (CLAUDE.md: concurrency).
+
+### F-062 · `fil`: Ctrl-C stops a scan cleanly, exit status 130
+
+- **Area** cli · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-061 · **Chapters** 05 §1.5, §2.2,
+  §3.2, §6.5, §7; 10 §2.3
+- **Acceptance**
+  - `fil scan`, `fil list` and the scan phase of `fil clean` handle SIGINT as in 05 §1.5: stderr
+    `fil: interrupted; no snapshot was saved`, nothing on stdout, exit 130; a second Ctrl-C ends the process at once.
+  - `Tests/FilTests` runs the built binary with `FIL_TEST_FAULTS='sigint-after 20'` on a fixture of at least 500
+    folders for `scan`, `scan --porcelain`, `list --json --home <fixture>` and `clean <rule> --home <fixture>`: exit
+    130, the stderr line, empty stdout; with no snapshot before, `FIL_SNAPSHOT_DIR` stays empty; with one before, its
+    bytes are unchanged.
+  - Main help, `scan`, `list` and `clean` help, README "Exit status" and `man/fil.1` list 130 (05 §2.2, §3.2, §6.5);
+    `swift test --filter FilTests` passes (`ReadmeParityTests`, `CompletionTests`).
+  - By hand: `fil scan / --full`, Ctrl-C after 2 s: prompt back within 1 s, no spinner left on the line, `echo $?`
+    prints 130.
+
+### F-063 · App: Stop button for a running scan or update
+
+- **Area** app · **Owner** macos-engineer (opus: concurrency) · **Priority** P0 · **Depends on** F-061 ·
+  **Chapters** 10 §2.4, §2.5, §6, §7; 09 §5.4
+- **Acceptance**
+  - The threading contract of 10 §2.5: one `CancelToken` per job, `AppModel.stop()` cancels without awaiting a
+    session, `ScanEngine.update` and `scan` take the token, a cancelled update or scan publishes `.stopped` with the
+    views of the table in 10 §2.4 and never runs a full scan or a save afterwards.
+  - `swift test --filter AppCoreTests` passes with the F-063 tests of 10 §7 (first scan, update, Rescan, update after
+    a removal, Refresh after Stop, light mode restored, `StatusLine` texts, one `SystemEngine` run).
+  - `Localizable.xcstrings` has `tr` for every new string (test 13 of 09 §16.2 passes).
+  - Reviewed in a fresh context with `/code-review` before commit.
+  - By hand on `dist/Fil.app`: Macintosh HD, Stop (and ⌘.) during the scan: "Stopping…", then within 1 s the empty
+    state "The scan was stopped. Nothing was saved."; Home with a snapshot, Stop during "updating…": the map stays
+    with "Results from HH:mm · stopped" and Move to Trash is disabled; Refresh then works normally.
+
+### F-064 · App: free space, Trash size and what moved to the Trash
+
+- **Area** app · **Owner** macos-engineer · **Priority** P0 · **Depends on** F-063 · **Chapters** 10 §3, §4, §6, §7
+- **Acceptance**
+  - `VolumeSpace`, `TrashLocations`, `TrashMeasure`/`TrashSize` and `RemovalRun.summary` in AppCore as in 10 §3–§4;
+    `grep -nE "FileManager|enumerator" Sources/AppCore/Trash*.swift` finds nothing (ScanCore measures).
+  - The status bar shows free space and the Trash item with the texts of 10 §4.3, refreshed at the moments of 10 §3;
+    a Trash measurement never starts while a scan or update runs.
+  - The run sheet shows the summary of 10 §4.4 when a run is finished.
+  - `swift test --filter AppCoreTests` passes with the F-064 tests of 10 §7; no test reads the real home or Trash
+    (`grep -rn '\.Trash' Tests/AppCoreTests` shows only fixture paths); `tr` for every new string.
+  - By hand: the free space matches Finder's "Get Info" of the volume (same rounding); move a 1 GB scratch folder
+    under `~/fil-test` to the Trash: the sheet says "Moved 1 GB to the Trash (1 item). The space comes back when the
+    Trash is emptied.", the Trash item grows by 1 GB, the free space does not change.
+
+### F-065 · Bundle: Apple Events usage text and entitlement
+
+- **Area** ops · **Owner** release-engineer · **Priority** P0 · **Depends on** — · **Chapters** 10 §5.4; 09 §13.2,
+  §13.5
+- **Acceptance**
+  - `plutil -extract NSAppleEventsUsageDescription raw dist/Fil.app/Contents/Info.plist` prints the text of 10 §5.4;
+    `dist/Fil.app/Contents/Resources/tr.lproj/InfoPlist.strings` has its Turkish translation.
+  - `packaging/app/Fil.entitlements` holds only `com.apple.security.automation.apple-events` = true;
+    `codesign -d --entitlements - dist/Fil.app` lists it; `codesign -d --entitlements - dist/Fil.app/Contents/Helpers/fil`
+    lists none.
+  - `scripts/build-app.sh` signs the app with it, ad hoc and with an identity; `codesign --verify --strict
+    dist/Fil.app` passes; the CI app step of 09 §14.4 is green.
+
+### F-066 · App: Empty Trash through Finder
+
+- **Area** app · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-064, F-065 · **Chapters** 10 §5, §7
+- **Acceptance**
+  - The flow of 10 §5.2 (button places, Fil's confirmation, permission check, `fndr`/`empt` event with
+    `kAEWaitReply`/`kNoTimeOut` off the main actor, emptying state, measure, refresh and update after the reply) and
+    the denied alert of 10 §5.3, behind the `TrashEmptier` seam.
+  - `grep -rnE "removeItem|unlink|removefile|rmdir" Sources/AppCore Sources/FilApp` finds nothing.
+  - `swift test --filter AppCoreTests` passes with the F-066 tests of 10 §7 (fake `TrashEmptier`); `tr` for every new
+    string.
+  - By hand on `dist/Fil.app` (after `tccutil reset AppleEvents com.productdevbook.fil`): Empty Trash… shows Fil's
+    sheet, then macOS's Automation prompt with Fil's text; Allow: Finder empties, the free space rises while it
+    works, the Trash item reads "Trash empty", the map no longer shows the emptied folders. Reset again, Don't Allow:
+    the denied alert; Open System Settings opens the Automation pane. As built in chapter 10 records whether Finder's
+    reply came after emptying or at once.
+
+### F-067 · README, CHANGELOG and CLAUDE.md for M9
+
+- **Area** ops · **Owner** release-engineer · **Priority** P2 · **Depends on** F-062, F-063, F-066 · **Chapters**
+  10; 05 §7
+- **Acceptance**
+  - `README.md` `## App` mentions Stop, free space, the Trash size and Empty Trash through Finder (Fil never removes
+    files itself; Finder does, after a confirmation); `## Usage` Ctrl-C and exit status 130; `swift test --filter
+    ReadmeParityTests` passes.
+  - `CLAUDE.md`: the line "A scan cannot be cancelled …" becomes "A scan or update stops through a `CancelToken`
+    (chapter 01 §4.5); a stopped run is never saved or shown as current."; the app rules add "Emptying the Trash is
+    Finder's, asked by an Apple Event after a confirmation (10 §5)"; milestones M1–M9; `docs/design/10-space-back.md`
+    named with the specs. `grep -n "cannot be cancelled" CLAUDE.md` finds nothing.
+  - `CHANGELOG.md` `[Unreleased]` lists the M9 additions.
+
+### F-068 · Owner decisions for M9
+
+- **Area** design · **Owner** owner (issue written by designer) · **Priority** P1 · **Depends on** — · **Chapters**
+  10 §9, §10
+- **Acceptance**
+  - One issue lists decisions D13–D21 of 10 §9 (D16 with its alternative) and the open questions of 10 §10, each
+    with the choice made for now and "Confirm or revert".
+  - Closed when the owner has confirmed or reverted each; a reverted decision changes chapter 10 first.
