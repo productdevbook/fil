@@ -127,6 +127,20 @@ public enum Rules {
             await dockerCandidates(ctx)
         },
         Rule(
+            id: "old-installers", title: "Old installers in Downloads",
+            explanation:
+                "Disk images, installer packages and archives you downloaded a while ago; download them again if you need them."
+        ) { ctx in
+            oldInstallers(ctx)
+        },
+        Rule(
+            id: "large-old-files", title: "Large files you have not touched in a while",
+            explanation:
+                "Big files that were not changed, added or opened for months. Check each one before you move it."
+        ) { ctx in
+            largeOldFiles(ctx)
+        },
+        Rule(
             id: "trash", title: "Trash",
             explanation: "Items you already deleted that still take space until the Trash is emptied."
         ) { ctx in

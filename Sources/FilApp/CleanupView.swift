@@ -297,6 +297,8 @@ enum CandidateText {
         case .customCacheLocation(let tool):
             String(localized: "\(tool) keeps its cache in a non-default folder", bundle: .module)
         case .appData(let app): String(localized: "\(app)", bundle: .module)
+        case .installer(let days): String(localized: "downloaded \(days) days ago", bundle: .module)
+        case .largeOld(let days): String(localized: "untouched about \(days) days", bundle: .module)
         }
     }
 }

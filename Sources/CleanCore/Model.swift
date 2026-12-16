@@ -31,6 +31,11 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
     case customCacheLocation(tool: String)
     /// The folder name that tells whose data a generic-rule item is (chapter 04 §12.2).
     case appData(app: String)
+    /// A file in Downloads that arrived `daysSinceAdded` days ago (chapter 04 §12.7).
+    case installer(daysSinceAdded: Int)
+    /// A large file that no timestamp shows as touched for about `daysUntouched` days (chapter 04 §12.7). The
+    /// number is approximate: the access time is lazy and a read leaves no file-system event.
+    case largeOld(daysUntouched: Int)
 
     public var description: String {
         switch self {
@@ -43,6 +48,8 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
         case .dockerEstimate: "size reported by Docker; its disk image shrinks later"
         case .customCacheLocation(let tool): "\(tool) keeps its cache in a non-default folder"
         case .appData(let app): app
+        case .installer(let days): "downloaded \(days) days ago"
+        case .largeOld(let days): "untouched about \(days) days"
         }
     }
 }

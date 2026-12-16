@@ -3344,6 +3344,150 @@
           }
         }
       }
+    },
+    "rule.old-installers.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Old installers in Downloads"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndirilenler'deki eski yükleyiciler"
+          }
+        }
+      }
+    },
+    "rule.old-installers.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk images, installer packages and archives you downloaded a while ago; download them again if you need them."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir süre önce indirdiğiniz disk imajları, yükleyici paketleri ve arşivler; gerekirse yeniden indirebilirsiniz."
+          }
+        }
+      }
+    },
+    "rule.large-old-files.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Large files you have not touched in a while"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir süredir dokunmadığınız büyük dosyalar"
+          }
+        }
+      }
+    },
+    "rule.large-old-files.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Big files that were not changed, added or opened for months. Check each one before you move it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aylardır değiştirilmemiş, eklenmemiş veya açılmamış büyük dosyalar. Taşımadan önce her birini kontrol edin."
+          }
+        }
+      }
+    },
+    "downloaded %lld days ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "downloaded %lld day ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "downloaded %lld days ago"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gün önce indirildi"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gün önce indirildi"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "untouched about %lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "untouched about %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "untouched about %lld days"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "yaklaşık %lld gündür dokunulmadı"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "yaklaşık %lld gündür dokunulmadı"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

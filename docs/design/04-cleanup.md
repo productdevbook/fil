@@ -120,7 +120,7 @@ re-check, and `group.root` is never moved.
 | **[Change]** (#2) `customCacheLocation(tool:)` | `<tool> keeps its cache in a non-default folder` | `homebrew-cache`, `pkg-caches` |
 | **[New]** (F-072) `appData(app:)` | `<app>` | `app-data-caches`, `tagged-caches` |
 | **[New]** (F-077) `installer(daysSinceAdded:)` | `downloaded <n> days ago` | `old-installers` |
-| **[New]** (F-077) `largeOld(daysUntouched:)` | `untouched <n> days` | `large-old-files` |
+| **[New]** (F-077) `largeOld(daysUntouched:)` | `untouched about <n> days` | `large-old-files` |
 | **[New]** (F-078) `androidSystemImage(name:)` | `<name>, no emulator uses it` | `android-system-images` |
 
 Spec said the project note is "untouched 143 days" and the Docker note "the Docker disk image shrinks later". Before
@@ -1014,7 +1014,7 @@ never preselected, Trash.
   `max(modified, added, accessed)` is more than 180 days ago (D28). Skipped: `links > 1` (moving one link frees
   nothing), `sharesAllBlocks` (an APFS clone frees nothing), VM and disk-image extensions `.qcow2`, `.vmdk`, `.vdi`,
   `.vhd`, `.vhdx`, `.utm`, `.hdd`, in use, and anything claimed by an earlier rule. At most the 200 largest. Note
-  `largeOld(daysUntouched:)`, text `untouched <n> days`.
+  `largeOld(daysUntouched:)`, text `untouched about <n> days` (approximate: the access time may be stale after an incremental update).
 - Caveat stated in the chapter, not in the UI: macOS updates the access time lazily (only when it is older than the
   modification time), so a file read often but last changed long ago can look older than it is. That is why the rule
   is `review`, says "untouched", and never "unused".
