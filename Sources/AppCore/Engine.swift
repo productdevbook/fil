@@ -2,11 +2,12 @@ import Foundation
 import ScanCore
 
 /// The five ScanCore calls a session makes. The default calls ScanCore; tests inject failures (docs/design/09-app.md
-/// §16.2).
+/// §16.2). `update` and `scan` take the job's cancel token (10 §2.5): a cancelled update returns
+/// `.failure(.cancelled)`, a cancelled scan throws `CancellationError`.
 public protocol ScanEngine: Sendable {
     func load(rootPath: String, options: ScanOptions) -> Result<DiskTree, Snapshot.LoadFailure>
-    func update(_ tree: DiskTree, options: ScanOptions) -> Result<UpdateReport, UpdateFailure>
-    func scan(rootPath: String, options: ScanOptions, progress: ScanProgress) throws -> DiskTree
+    func update(_ tree: DiskTree, options: ScanOptions, cancel: CancelToken) -> Result<UpdateReport, UpdateFailure>
+    func scan(rootPath: String, options: ScanOptions, progress: ScanProgress, cancel: CancelToken) throws -> DiskTree
     /// Moves a loaded, unchanged tree's event id and scan start in its snapshot; false when a full save is needed.
     func advance(_ tree: DiskTree) -> Bool
     func save(_ tree: DiskTree) throws
@@ -22,12 +23,16 @@ public struct SystemEngine: ScanEngine {
         Snapshot.load(rootPath: rootPath, options: options, in: snapshotDirectory)
     }
 
-    public func update(_ tree: DiskTree, options: ScanOptions) -> Result<UpdateReport, UpdateFailure> {
-        Incremental.update(tree, options: options)
+    public func update(_ tree: DiskTree, options: ScanOptions, cancel: CancelToken)
+        -> Result<UpdateReport, UpdateFailure>
+    {
+        Incremental.update(tree, options: options, cancel: cancel)
     }
 
-    public func scan(rootPath: String, options: ScanOptions, progress: ScanProgress) throws -> DiskTree {
-        try Scanner.scan(rootPath, options: options, progress: progress)
+    public func scan(rootPath: String, options: ScanOptions, progress: ScanProgress, cancel: CancelToken) throws
+        -> DiskTree
+    {
+        try Scanner.scan(rootPath, options: options, progress: progress, cancel: cancel)
     }
 
     public func advance(_ tree: DiskTree) -> Bool { Snapshot.advance(tree, in: snapshotDirectory) }

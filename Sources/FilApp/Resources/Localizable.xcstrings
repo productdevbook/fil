@@ -1409,6 +1409,22 @@
         }
       }
     },
+    "Results from %@ · stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results from %@ · stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tarihli sonuçlar · durduruldu"
+          }
+        }
+      }
+    },
     "Results from %@ · updating…" : {
       "localizations" : {
         "en" : {
@@ -1505,6 +1521,22 @@
         }
       }
     },
+    "Scan Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan Again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Tara"
+          }
+        }
+      }
+    },
     "Scan everything again" : {
       "localizations" : {
         "en" : {
@@ -1533,6 +1565,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diğer uygulamalar hızlı kalsın diye taramayı arka planda daha yavaş yap"
+          }
+        }
+      }
+    },
+    "Scan stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama durduruldu"
           }
         }
       }
@@ -1697,6 +1745,22 @@
         }
       }
     },
+    "Stop the scan. Nothing is saved; the last results stay, marked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the scan. Nothing is saved; the last results stay, marked."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taramayı durdur. Hiçbir şey kaydedilmez; son sonuçlar işaretli olarak kalır."
+          }
+        }
+      }
+    },
     "Stopped after %lld s" : {
       "localizations" : {
         "en" : {
@@ -1725,6 +1789,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Durduruldu; kalan öğelere dokunulmadı."
+          }
+        }
+      }
+    },
+    "Stopping…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruluyor…"
+          }
+        }
+      }
+    },
+    "The scan was stopped. Nothing was saved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scan was stopped. Nothing was saved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama durduruldu. Hiçbir şey kaydedilmedi."
           }
         }
       }

@@ -112,6 +112,12 @@ public final class AppModel {
     private var removedPaths: Set<String> = []
     private var removalBusy = false
     private var cleanupBusy = false
+    /// A scan or update runs in some session (the shown scope's or the home session's): Stop is offered (10 §2.4).
+    public private(set) var canStop = false
+    /// Stop was pressed and the run has not ended yet: the button reads "Stopping…" and is disabled.
+    public private(set) var isStopping = false
+    /// One token per running scan or update job (10 §2.5); each is used once.
+    @ObservationIgnored private var runningTokens: [CancelToken] = []
 
     /// `realpath` of the home folder: what removal is allowed inside.
     public let home: String
@@ -236,6 +242,28 @@ public final class AppModel {
         tools = Cleanup.startToolQueries(home: home)
     }
 
+    /// Stop (⌘.): cancels every running job's token directly. Never awaits a session: its queue is blocked inside the
+    /// engine until the engine sees the token (10 §2.5).
+    public func stop() {
+        guard !runningTokens.isEmpty else { return }
+        for token in runningTokens { token.cancel() }
+        isStopping = true
+    }
+
+    /// A fresh token for a job that starts now; Stop reaches it until `endJob` is called.
+    private func beginJob() -> CancelToken {
+        let token = CancelToken()
+        runningTokens.append(token)
+        canStop = true
+        return token
+    }
+
+    private func endJob(_ token: CancelToken) {
+        runningTokens.removeAll { $0 === token }
+        canStop = !runningTokens.isEmpty
+        isStopping = runningTokens.contains { $0.isCancelled }
+    }
+
     /// Waits for the running scan, cleanup scan and removal to finish (tests).
     public func finished() async {
         await runTask?.value
@@ -262,6 +290,7 @@ public final class AppModel {
         let live = ScanProgress()
         let light = lightMode
         runIsLight = light
+        let token = beginJob()
         let (stream, continuation) = AsyncStream.makeStream(of: SessionState.self)
         // The first state is "running" at once, so Refresh and the scope menu are off before the session starts.
         state.phase = .scanning(reason: nil)
@@ -270,11 +299,13 @@ public final class AppModel {
             let worker = Task.detached {
                 switch job {
                 case .open(let forceFull):
-                    await session.open(forceFull: forceFull, lightMode: light, progress: live) {
+                    await session.open(forceFull: forceFull, lightMode: light, progress: live, cancel: token) {
                         continuation.yield($0)
                     }
                 case .afterRemoval:
-                    await session.refreshAfterRemoval(lightMode: light, progress: live) { continuation.yield($0) }
+                    await session.refreshAfterRemoval(lightMode: light, progress: live, cancel: token) {
+                        continuation.yield($0)
+                    }
                 }
                 continuation.finish()
             }
@@ -288,12 +319,14 @@ public final class AppModel {
             ticker.cancel()
             await worker.value
             self?.progress = ProgressSnapshot(live)
+            self?.endJob(token)
             await self?.finishJob(job, session: session)
         }
     }
 
     /// After a scan or an update: forget the removed marks once the run is over, then bring the Cleanup tab up to
-    /// date, in whatever scope the run was (09 §9.5). The tab never keeps old candidates as current.
+    /// date, in whatever scope the run was (09 §9.5). The tab never keeps old candidates as current. A stopped run
+    /// (`.stopped`) has no current result, like a failed one.
     private func finishJob(_ job: Job, session: ScanSession) async {
         guard case .current = state.phase else {
             // No new view: the removed folders are still in the last-known one, but the marks were for the update.
@@ -355,12 +388,14 @@ public final class AppModel {
         let light = lightMode
         let hs = session(for: home)
         if scope.root != home, let homeJob {
+            let token = beginJob()
             await Task.detached {
                 switch homeJob {
-                case .open(let full): _ = await hs.open(forceFull: full, lightMode: light) { _ in }
-                case .afterRemoval: _ = await hs.refreshAfterRemoval(lightMode: light) { _ in }
+                case .open(let full): _ = await hs.open(forceFull: full, lightMode: light, cancel: token) { _ in }
+                case .afterRemoval: _ = await hs.refreshAfterRemoval(lightMode: light, cancel: token) { _ in }
                 }
             }.value
+            endJob(token)
         }
         if tools == nil { tools = Cleanup.startToolQueries(home: home) }
         guard let tools, let scan = await hs.cleanupScan(home: home, tools: tools) else {

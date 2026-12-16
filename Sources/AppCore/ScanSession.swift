@@ -28,6 +28,8 @@ public enum SessionPhase: Sendable, Equatable {
     case current(ScanSummary)
     /// The scan or update failed; `view` (if any) stays on screen as last-known.
     case failed(message: String)
+    /// The user stopped the scan or update (10 §2.4); `view` (if any) is the last-known one. Nothing was saved.
+    case stopped
 }
 
 /// An unreadable or incomplete folder of the current tree, for the banner (09 §6, §10).
@@ -95,11 +97,12 @@ public actor ScanSession {
     }
 
     /// Steps 1 to 4 of 09 §5.1; `forceFull` is Rescan (step 4 only). Every change of what to show is passed to
-    /// `onChange`, in order, from this session's queue; the last one is also returned.
+    /// `onChange`, in order, from this session's queue; the last one is also returned. When `cancel` is set the job
+    /// ends with `.stopped`: no further engine call starts, nothing is saved and no full scan follows (10 §2.5).
     @discardableResult
     public func open(
         forceFull: Bool = false, lightMode: Bool = false, progress: ScanProgress = ScanProgress(),
-        onChange: @Sendable (SessionState) -> Void
+        cancel: CancelToken = CancelToken(), onChange: @Sendable (SessionState) -> Void
     ) -> SessionState {
         let policy = begin(light: lightMode)
         defer { policy?.end() }
@@ -112,9 +115,16 @@ public actor ScanSession {
             displayed = view
             onChange(state)
         }
+        /// The tree is dropped; `view` (the one on screen, labelled) stays.
+        func stopped(_ view: TreeView?) -> SessionState {
+            current = nil
+            publish(view, .stopped)
+            return state
+        }
         var reason: String?
         var announcedScan = false
 
+        if cancel.isCancelled { return stopped(displayed?.with(currency: .lastKnown)) }
         if !forceFull {
             var loaded: DiskTree?
             switch engine.load(rootPath: rootPath, options: options) {
@@ -133,7 +143,8 @@ public actor ScanSession {
                 // changed, and nothing made from it is ever shown.
                 let lastKnown = TreeView(tree: tree, currency: .lastKnown)
                 publish(lastKnown, .updating)
-                switch engine.update(tree, options: options) {
+                if cancel.isCancelled { return stopped(lastKnown) }
+                switch engine.update(tree, options: options, cancel: cancel) {
                 case .success(let report):
                     let unchanged = !report.treeChanged
                     var saveFailed = false
@@ -147,6 +158,9 @@ public actor ScanSession {
                                 kind: unchanged ? .upToDate : .updated(changes: changes),
                                 duration: clock.now - start, saveFailed: saveFailed)))
                     return state
+                case .failure(.cancelled):
+                    // The tree is partly changed (chapter 03 §9 rule 1); the copy made before the update is shown.
+                    return stopped(lastKnown)
                 case .failure(let why):
                     publish(lastKnown, .scanning(reason: "\(why)"))
                     announcedScan = true
@@ -156,13 +170,16 @@ public actor ScanSession {
 
         // A view from an earlier open stays on screen, labelled, while the full scan runs.
         if !announcedScan { publish(displayed?.with(currency: .lastKnown), .scanning(reason: reason)) }
+        if cancel.isCancelled { return stopped(displayed) }
         do {
-            let tree = try engine.scan(rootPath: rootPath, options: options, progress: progress)
+            let tree = try engine.scan(rootPath: rootPath, options: options, progress: progress, cancel: cancel)
             let saveFailed = !save(tree)
             current = tree
             publish(
                 TreeView(tree: tree, currency: .current).colouring(candidates),
                 .current(ScanSummary(kind: .fullScan, duration: clock.now - start, saveFailed: saveFailed)))
+        } catch is CancellationError {
+            return stopped(displayed)
         } catch {
             publish(displayed, .failed(message: errorText(error)))
         }
@@ -170,14 +187,15 @@ public actor ScanSession {
     }
 
     /// After a removal: the same tree is brought up to date from FSEvents (the moves are events like any other),
-    /// the old numbers shown as last-known meanwhile (09 §9.5). When the update is refused, a full scan follows.
+    /// the old numbers shown as last-known meanwhile (09 §9.5). When the update is refused, a full scan follows;
+    /// when it was stopped (`cancel`), the job ends with `.stopped` and no full scan (10 §2.5).
     @discardableResult
     public func refreshAfterRemoval(
-        lightMode: Bool = false, progress: ScanProgress = ScanProgress(),
+        lightMode: Bool = false, progress: ScanProgress = ScanProgress(), cancel: CancelToken = CancelToken(),
         onChange: @Sendable (SessionState) -> Void
     ) -> SessionState {
         guard let tree = current, let shown = displayed else {
-            return open(forceFull: false, lightMode: lightMode, progress: progress, onChange: onChange)
+            return open(forceFull: false, lightMode: lightMode, progress: progress, cancel: cancel, onChange: onChange)
         }
         let policy = begin(light: lightMode)
         defer { policy?.end() }
@@ -187,7 +205,13 @@ public actor ScanSession {
         let lastKnown = shown.with(currency: .lastKnown)
         displayed = lastKnown
         onChange(SessionState(view: lastKnown, phase: .updating))
-        switch engine.update(tree, options: options) {
+        func stopped() -> SessionState {
+            let state = SessionState(view: lastKnown, phase: .stopped)
+            onChange(state)
+            return state
+        }
+        if cancel.isCancelled { return stopped() }
+        switch engine.update(tree, options: options, cancel: cancel) {
         case .success(let report):
             let unchanged = !report.treeChanged
             var saveFailed = false
@@ -203,10 +227,13 @@ public actor ScanSession {
                         duration: clock.now - start, saveFailed: saveFailed)))
             onChange(state)
             return state
+        case .failure(.cancelled):
+            // The tree is partly changed and stays dropped (`current` is nil); no full scan, no save.
+            return stopped()
         case .failure:
             // The policy is restored first; `open` sets its own.
             policy?.end()
-            return open(forceFull: true, lightMode: lightMode, progress: progress, onChange: onChange)
+            return open(forceFull: true, lightMode: lightMode, progress: progress, cancel: cancel, onChange: onChange)
         }
     }
 

@@ -105,6 +105,24 @@ struct ContentView: View {
                 FolderList(model: model)
                     .frame(minWidth: 280, idealWidth: 340, maxWidth: 420)
             }
+        } else if model.state.phase == .stopped {
+            VStack(spacing: 12) {
+                Text("The scan was stopped. Nothing was saved.", bundle: .module).foregroundStyle(.secondary)
+                HStack {
+                    Button {
+                        model.refresh()
+                    } label: {
+                        Text("Scan Again", bundle: .module)
+                    }
+                    Button {
+                        chooseFolder(model)
+                    } label: {
+                        Text("Choose Folder…", bundle: .module)
+                    }
+                }
+                .disabled(model.isRunning)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if case .failed(let message) = model.state.phase {
             VStack(spacing: 12) {
                 Text(message).foregroundStyle(.secondary)
@@ -153,6 +171,7 @@ struct StatusBar: View {
                 Text(statusText(line)).monospacedDigit().lineLimit(1).truncationMode(.middle)
                 if let shared = line.sharedText { Text(shared).foregroundStyle(.secondary).font(.caption) }
             }
+            if model.canStop { StopButton(model: model) }
             Spacer()
         }
         .padding(.horizontal, 12)
@@ -163,6 +182,28 @@ struct StatusBar: View {
     private func statusText(_ line: StatusLine) -> String {
         guard model.runIsLight, model.state.isRunning else { return line.text }
         return String(localized: "\(line.text) · light mode", bundle: .module)
+    }
+}
+
+/// Stop for a running scan or update (10 §2.4), ⌘. as everywhere on macOS. Shown only while one runs, so it is
+/// never offered during a removal or while only the cleanup rules run.
+private struct StopButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button {
+            model.stop()
+        } label: {
+            if model.isStopping {
+                Text("Stopping…", bundle: .module)
+            } else {
+                Text("Stop", bundle: .module)
+            }
+        }
+        .controlSize(.small)
+        .keyboardShortcut(".", modifiers: .command)
+        .disabled(model.isStopping)
+        .help(Text("Stop the scan. Nothing is saved; the last results stay, marked.", bundle: .module))
     }
 }
 
