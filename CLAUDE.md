@@ -10,6 +10,7 @@ built on FileManager and its sizes must match `du` exactly.
   `Sources/AppCore` (the app's logic without UI: scan session, tree view, view model, guards) and
   `Sources/FilApp` (the SwiftUI app; spec: `docs/design/09-app.md`). Stop, free space, the Trash and
   Empty Trash: `docs/design/10-space-back.md`.
+- Rule packs (declarative, Trash-only cleanup knowledge per app in `rules/packs/*.json`): `docs/design/11-rule-packs.md`.
 - External commands (`xcrun`, `brew`) run through swift-subprocess, never a shell string.
 - Build: `swift build -c release`. Verify: `.build/release/fil scan <dir> --full --top 0` vs `du -skx <dir>`.
 - App: `scripts/build-app.sh` builds an ad-hoc signed `dist/Fil.app` (bundle layout: 09 §13). The release ships the app

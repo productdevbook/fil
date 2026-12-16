@@ -914,3 +914,143 @@ M9 pull request). Owner decision: virtual machines and emulators are left alone 
     `jq '(.candidates|map(select(.rule=="project-artifacts"))|.[0]) as $c | if $c.group then (.groups[]|select(.id==$c.group).bytes) else $c.bytes end >= 104857600' /tmp/l.json`
     prints `true`; `fil clean <a group id>` (dry run) lists all its members, and after `--yes` the group root still
     exists (`test -d`).
+
+---
+
+## M11 · Rule packs
+
+Spec: [11-rule-packs.md](11-rule-packs.md). Not used: F-084 (pull request #84).
+
+### F-085 · CleanCore: rule pack format, loader, validation and run-time checks
+
+- **Area** clean · **Owner** macos-engineer (`model: opus`, `/code-review` before commit: it decides what may be moved
+  to the Trash) · **Priority** P0 · **Depends on** — (M10 merged or stacked) · **Chapters** 11 §2–§6, §8, §11
+- **Acceptance**
+  - `RulePack`, `PackEntry`, `PackKind` (12 kinds, floors of 11 §2.6), `PackSource`; `Candidate.pack: PackSource?`
+    (init default nil); `PackValidator` with every error and warning of 11 §8.2 (examples checked on a temporary
+    fixture), each finding with its JSON path.
+  - Patterns of 11 §3 on the scan tree only; `Rules.packExcludedSubtrees`, denied names, `Rules.builtinClaims`;
+    exclusions both ways at lint and run time, git check by tree, checks of 11 §4.4 in that order; `keepNewest`.
+  - Build-tool plugin `RulePacksPlugin` + `RulePackEmbed` (or the fallback of 11 §5.2, recorded in "As built");
+    `RulePacks.bundled`; `Rules.all` in the order of 11 §6; a pack is one `Rule` with its id.
+  - `rules/packs/discord.json` (the example of 11 §2.2, verified) is the first bundled pack.
+  - `swift test` passes with the `RulePackTests` of 11 §11 (`CatalogTests`, `CompletionTests` included).
+  - `swift build -c release && .build/release/fil list --home <fixture> --json | jq '[.candidates[]|select(.rule=="discord")]|length'`
+    on a fixture with Discord's layout prints `2` (after F-086 adds the JSON key, also `.pack.id == "discord"`).
+  - On the owner's home (orchestrator): `fil list --timings` with and without packs differ by under 50 ms.
+
+### F-086 · CLI: `fil rules list|lint|test|schema`, pack attribution in `list` and `clean`
+
+- **Area** cli · **Owner** macos-engineer · **Priority** P0 · **Depends on** F-085 · **Chapters** 11 §7; 05 §5, §6,
+  §8
+- **Acceptance**
+  - `fil rules list [--long] [--json]`, `fil rules lint <file>...` (exit 0/1/2, line format of 11 §7.2),
+    `fil rules test <file> [--home DIR] [--json]` (candidates and not-listed reasons, never moves anything),
+    `fil rules schema` (bytes equal `rules/rule-pack.schema.json`).
+  - `fil list` header line `… <pack id> · rule pack by @<maintainers>`, entry title as the note; `--json` adds
+    `candidates[].pack` (`null` for built-in rules); `fil clean <pack>/<entry>` selects that entry.
+  - Help text, zsh/bash/fish completions and the man page list `rules` and its subcommands.
+  - `swift test` passes with the CLI cases of 11 §11;
+    `.build/release/fil rules lint rules/packs/*.json; echo $?` prints `0`;
+    `.build/release/fil list --json | jq '[.candidates[]|select(has("pack")|not)]|length'` prints `0`.
+
+### F-087 · App: rule pack groups with attribution, kind labels in English and Turkish
+
+- **Area** app · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-085 · **Chapters** 11 §10; 09 §9, §12
+- **Acceptance**
+  - Pack groups show the pack name, the caption `Rule pack by %@` (tr `%@ tarafından kural paketi`) and the localized
+    summary; rows show the localized entry title and the kind label; hover help "Rule by <pack>".
+  - `pack.kind.<kind>` for all 12 kinds with `tr` in `Localizable.xcstrings`; `CatalogTests` changed as in 11 §10.
+  - `swift test` passes; `scripts/build-app.sh` builds; by hand (orchestrator): with the app in Turkish, the Discord
+    group shows Turkish text.
+
+### F-088 · Contributor kit: JSON Schema, `rules/README.md`, CONTRIBUTING section
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-085 · **Chapters** 11 §9.1, §9.3,
+  §9.6
+- **Acceptance**
+  - `rules/rule-pack.schema.json` (draft 2020-12, `additionalProperties: false`); a test checks its enums against the
+    Swift enums; `discord.json` points to it with `$schema`.
+  - `rules/README.md` covers the points of 11 §9.1 with the example, the kinds table and the never-accepted list (D49).
+  - `CONTRIBUTING.md` section "Rule packs" (11 §9.6); `grep -c 'rules/README.md' CONTRIBUTING.md README.md` finds it in
+    both.
+
+### F-089 · CI lint job, rule pack PR template, request issue template
+
+- **Area** ops · **Owner** release-engineer · **Priority** P1 · **Depends on** F-086 · **Chapters** 11 §9.2, §9.4
+- **Acceptance**
+  - `.github/workflows/ci.yml` runs `.build/release/fil rules lint rules/packs/*.json` after the release build;
+    a pull request with a pack that fails lint fails CI (checked once with a throw-away branch).
+  - `.github/PULL_REQUEST_TEMPLATE/rule-pack.md` with the points of 11 §9.2; `.github/ISSUE_TEMPLATE/rule-pack-request.yml`;
+    label `rule-pack` exists (`gh label list | grep rule-pack`).
+  - `actionlint` (or the existing workflow check) passes; actions stay SHA-pinned.
+
+### F-090 · Catalog: browser packs
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-085, F-086 · **Chapters** 11 §13.1
+- **Acceptance**
+  - Packs of 11 §13.1 for every browser whose paths can be confirmed; every entry has `evidence` and `examples`; no
+    path under a browser profile's sign-in or site data (lint enforces).
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes.
+  - The pull request shows `fil rules test` output for each pack on a real Mac (orchestrator: owner's Mac), and
+    `fil list --json | jq '[.candidates[]|select(.path|test("Local Storage|IndexedDB|Cookies"))]|length'` prints `0`.
+
+### F-091 · Catalog: chat and Electron app packs
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-085, F-086 · **Chapters** 11 §13.2
+- **Acceptance**
+  - Packs of 11 §13.2, caches only, never message data or attachments; `evidence` and `examples` per entry.
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes; `fil rules test` output in the pull request;
+    `fil list --json | jq '[.candidates[]|select(.path|test("attachments|postbox|Message/Media|vm_bundles"))]|length'`
+    prints `0`.
+
+### F-092 · Catalog: editor and IDE packs
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-085, F-086 · **Chapters** 11 §13.3
+- **Acceptance**
+  - Packs of 11 §13.3; JetBrains and Android Studio old versions with `keepNewest`; no `User`, `extensions`, settings
+    or simulator preview devices.
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes; `fil rules test` output in the pull request.
+
+### F-093 · Catalog: developer toolchain packs
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-085, F-086 · **Chapters** 11 §13.4
+- **Acceptance**
+  - Packs of 11 §13.4; none at a built-in claim (lint enforces); Maven, Ollama and LM Studio `careful`; conda evidence
+    names the hard links.
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes; `fil rules test` output in the pull request;
+    `fil list --json | jq '[.candidates[]|select(.pack!=null and (.path|test("/(toolchains|virtualenvs|bin)(/|$)")))]|length'`
+    prints `0`.
+
+### F-094 · Catalog: creative and media app packs
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P2 · **Depends on** F-085, F-086 · **Chapters** 11 §13.5
+- **Acceptance**
+  - Packs of 11 §13.5 that can be confirmed; offline media is `review`; old Blender versions `careful`.
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes; `fil rules test` output in the pull request.
+
+### F-095 · Catalog: games, cloud apps and system item packs
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P2 · **Depends on** F-085, F-086 · **Chapters** 11 §13.6
+- **Acceptance**
+  - Packs of 11 §13.6; cloud apps only their own caches and logs, never sync content; `.ipsw` as file candidates.
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes; `fil rules test` output in the pull request;
+    `fil list --json | jq '[.candidates[]|select(.path|test("DriveFS|CloudStorage|MobileSync"))]|length'` prints `0`.
+
+### F-096 · README, CHANGELOG and CLAUDE.md for M11
+
+- **Area** ops · **Owner** release-engineer · **Priority** P2 · **Depends on** F-085–F-089 · **Chapters** 11
+- **Acceptance**
+  - `README.md`: "Rule packs" section (what, Trash-only, how to contribute, link to `rules/README.md`), the safety
+    model line for packs; `fil rules` in the command list; `swift test --filter ReadmeParityTests` passes.
+  - `CLAUDE.md`: milestones M1–M11; `rules/` named with its owner (macos-engineer).
+  - `CHANGELOG.md` `[Unreleased]`: rule packs, `fil rules`, the JSON `pack` key, the packs shipped.
+
+### F-097 · Owner decisions for M11
+
+- **Area** design · **Owner** owner (issue written by designer) · **Priority** P1 · **Depends on** — · **Chapters**
+  11 §12
+- **Acceptance**
+  - One issue lists D37–D52 and the open questions of 11 §12, each with the choice made for now and "Confirm or
+    revert"; it repeats that virtual machines and emulators are never touched (D22).
+  - Closed when the owner has confirmed or reverted each; a reverted decision changes 11 §12 first.
