@@ -52,6 +52,32 @@ struct UserCachesTests {
         return Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
     }
 
+    /// #74: the location E query scans a cache while the rules run, so Fil's own process may hold descriptors
+    /// below it when the in-use snapshot is read. Those are Fil's reads, not a use by the owning app: the cache
+    /// is reported whatever the timing.
+    @Test("E: Fil's own open descriptors below a cache do not make it in use")
+    func ownDescriptorsDoNotCount() async throws {
+        try await Fixture.withAsync("usercache") { f in
+            let l = try layout(f)
+            try f.mk("cache/C/org.example.app/com.apple.gpuarchiver/a/f", bytes: 60 * Self.mb)
+            try age(f, "cache/C", days: 30)
+            let gpu = l.c + "/org.example.app/com.apple.gpuarchiver"
+            // This process holds a folder and a file below the cache open, as the query's scan does.
+            let dir = open(gpu + "/a", O_RDONLY | O_DIRECTORY)
+            let file = open(gpu + "/a/f", O_RDONLY)
+            try #require(dir >= 0 && file >= 0)
+            defer {
+                close(dir)
+                close(file)
+            }
+            // The descriptors are visible when this process is read: the check below is not vacuous.
+            #expect(OpenPaths.snapshot(ownPid: -1).contains(gpu))
+            #expect(!OpenPaths.snapshot().contains(gpu))
+            let got = try await run(l, root: l.c, inUse: RuleContext.defaultInUse())
+            #expect(got["app-data-caches:C/org.example.app/com.apple.gpuarchiver"]?.safety == .safe)
+        }
+    }
+
     @Test("E: Metal caches of C/<id> are candidates; other folders of <id>, T and X never")
     func metalCaches() async throws {
         try await Fixture.withAsync("usercache") { f in

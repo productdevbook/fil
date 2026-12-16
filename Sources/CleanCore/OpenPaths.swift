@@ -9,8 +9,10 @@ import Foundation
 /// what is below it.
 ///
 /// Processes of other users, and any process we are denied (EPERM), are skipped: an app of the same user is
-/// what matters, and a denied process cannot be inspected at all. When the process list itself cannot be read
-/// the snapshot is `unreadable` and everything counts as in use (fail safe).
+/// what matters, and a denied process cannot be inspected at all. Fil's own process is skipped too: what it has
+/// open are its own reads (the location E tool query scans a cache folder while the rules run), never a use
+/// by the app that owns a candidate. When the process list itself cannot be read the snapshot is `unreadable`
+/// and everything counts as in use (fail safe).
 struct OpenPaths: Sendable {
     /// Sorted, deduplicated real paths.
     private(set) var paths: [String] = []
@@ -22,13 +24,14 @@ struct OpenPaths: Sendable {
         self.unreadable = unreadable
     }
 
-    /// Reads every inspectable process. Costs one pass over the process table (a few hundred ms at most).
-    static func snapshot() -> OpenPaths {
+    /// Reads every inspectable process except `ownPid`. Costs one pass over the process table (a few hundred ms
+    /// at most).
+    static func snapshot(ownPid: pid_t = getpid()) -> OpenPaths {
         var pids = [pid_t](repeating: 0, count: 4096)
         let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
         guard n > 0 else { return OpenPaths(paths: [], unreadable: true) }
         var found = Set<String>()
-        for pid in pids.prefix(Int(n)) where pid > 0 { collect(pid, into: &found) }
+        for pid in pids.prefix(Int(n)) where pid > 0 && pid != ownPid { collect(pid, into: &found) }
         return OpenPaths(paths: Array(found))
     }
 
