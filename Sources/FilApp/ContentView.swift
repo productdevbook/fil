@@ -5,7 +5,7 @@ import SwiftUI
 /// The window: toolbar, status line, then the Disk Map with its list. The Cleanup tab and the banners of 09 §6 slot
 /// in between the status line and the content.
 struct ContentView: View {
-    let model: AppModel
+    @Bindable var model: AppModel
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,8 +13,34 @@ struct ContentView: View {
             Divider()
             content
         }
+        .sheet(item: Binding(get: { model.removalRequest }, set: { if $0 == nil { model.cancelRequest() } })) {
+            ConfirmSheet(model: model, request: $0)
+        }
+        .sheet(item: Binding(get: { model.removalRun }, set: { if $0 == nil { model.dismissRun() } })) {
+            RunSheet(model: model, run: $0)
+        }
+        .alert(
+            Text("Cannot move to the Trash", bundle: .module),
+            isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
+        ) {
+            Button {
+            } label: {
+                Text("OK", bundle: .module)
+            }
+        } message: {
+            Text(model.notice ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) { ScopeMenu(model: model) }
+            ToolbarItem(placement: .principal) {
+                Picker(selection: $model.tab) {
+                    Text("Disk Map", bundle: .module).tag(AppTab.diskMap)
+                    Text(cleanupLabel).tag(AppTab.cleanup)
+                } label: {
+                    Text("View", bundle: .module)
+                }
+                .pickerStyle(.segmented)
+            }
             ToolbarItemGroup {
                 Button {
                     model.refresh()
@@ -50,12 +76,19 @@ struct ContentView: View {
         .background { KeyShortcuts(model: model) }
     }
 
+    private var cleanupLabel: String {
+        guard let total = model.cleanupTotal, total > 0 else { return String(localized: "Cleanup", bundle: .module) }
+        return String(localized: "Cleanup · \(Format.bytes(total))", bundle: .module)
+    }
+
     private var sizeMode: Binding<SizeChoice> {
         Binding(get: { SizeChoice(model.sizeMode) }, set: { model.setSizeMode($0.mode) })
     }
 
     @ViewBuilder private var content: some View {
-        if model.view != nil {
+        if model.tab == .cleanup {
+            CleanupView(model: model)
+        } else if model.view != nil {
             HSplitView {
                 DiskMapView(model: model)
                     .frame(minWidth: 420)
@@ -90,6 +123,8 @@ private struct KeyShortcuts: View {
         ZStack {
             Button("") { model.zoomIntoSelection() }.keyboardShortcut(.return, modifiers: [])
             Button("") { model.zoomOut() }.keyboardShortcut(.escape, modifiers: [])
+            Button("") { if model.tab == .diskMap { model.requestTrash(model.selection) } }
+                .keyboardShortcut(.delete, modifiers: .command)
         }
         .opacity(0)
         .frame(width: 0, height: 0)

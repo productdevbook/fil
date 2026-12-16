@@ -32,6 +32,15 @@ struct FolderList: View {
                 } label: {
                     Text("Copy Path", bundle: .module)
                 }
+                Divider()
+                let refusal = model.trashRefusal(for: Set(folders))
+                Button {
+                    model.requestTrash(Set(folders))
+                } label: {
+                    Text("Move to Trash…", bundle: .module)
+                }
+                .disabled(refusal != nil)
+                .help(refusal ?? "")
             }
         } primaryAction: { ids in
             if ids.count == 1, let id = ids.first, id >= 0 { model.zoom(into: id) }
@@ -61,6 +70,8 @@ private struct FolderRowView: View {
             ShareBar(share: row.share).frame(width: 44, height: 6)
             Text(Format.bytes(row.bytes)).monospacedDigit().frame(minWidth: 62, alignment: .trailing)
         }
+        .opacity(row.removed ? 0.4 : 1)
+        .help(row.removed ? String(localized: "Moved to Trash", bundle: .module) : "")
         .padding(.vertical, 1)
     }
 }

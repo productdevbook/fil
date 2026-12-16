@@ -19,6 +19,39 @@ public struct FolderRow: Identifiable, Sendable, Equatable {
     /// Share of the shown folder, 0 to 1.
     public let share: Double
     public let safety: Safety?
+    /// Moved to the Trash or removed, until the update after it publishes a new view (09 §9.5).
+    public let removed: Bool
+}
+
+/// The window's two tabs (09 §6).
+public enum AppTab: Sendable, Equatable {
+    case diskMap
+    case cleanup
+}
+
+public enum CleanupPhase: Sendable, Equatable {
+    /// No current home tree yet.
+    case scanning
+    case ready
+}
+
+/// A removal waiting for the user's "Move to Trash" or "Clean" (09 §8.3, §9.3).
+public struct RemovalRequest: Sendable, Identifiable {
+    public enum Origin: Sendable { case map, cleanup }
+    public let id = UUID()
+    public let origin: Origin
+    public let plan: RemovalPlan
+}
+
+/// A removal that runs or has run: one outcome per item, filled when `executeReporting` returns.
+public struct RemovalRun: Sendable, Identifiable {
+    public let id = UUID()
+    public let origin: RemovalRequest.Origin
+    public let plan: RemovalPlan
+    public var outcomes: [String: Cleanup.Outcome] = [:]
+    public var isFinished = false
+    /// Cancelled: the remaining items were not touched.
+    public var stoppedEarly = false
 }
 
 /// What the window shows and does. Views read it and call one method per user action (09 §3.1).
@@ -31,6 +64,30 @@ public final class AppModel {
     public private(set) var shown: Int32 = 0
     public var selection: Set<Int32> = []
     public private(set) var sizeMode: MapSizeMode
+    public var tab: AppTab = .diskMap {
+        didSet { if tab == .cleanup { loadCleanupIfNeeded() } }
+    }
+
+    // Cleanup tab (09 §9)
+    public private(set) var candidates: [Candidate] = []
+    public private(set) var skippedCommands: [String] = []
+    public private(set) var cleanupPhase = CleanupPhase.scanning
+    public var cleanupSelection = CleanupSelection()
+    // Removal (09 §8, §9)
+    public private(set) var removalRequest: RemovalRequest?
+    public private(set) var removalRun: RemovalRun?
+    /// Text for an alert: a refusal, or why nothing happened.
+    public var notice: String?
+    private var removedPaths: Set<String> = []
+    private var removalBusy = false
+    private var cleanupBusy = false
+
+    /// `realpath` of the home folder: what removal is allowed inside.
+    public let home: String
+    @ObservationIgnored private let trasher: any Trasher
+    @ObservationIgnored private var tools: ToolQueries?
+    @ObservationIgnored private var removalTask: Task<Void, Never>?
+    @ObservationIgnored private var cleanupTask: Task<Void, Never>?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let engine: any ScanEngine
@@ -48,18 +105,24 @@ public final class AppModel {
     }
 
     public init(
-        scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard
+        scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard,
+        home: String? = nil, trasher: any Trasher = SystemTrasher()
     ) {
+        self.home = home ?? Scope.homePath
+        self.trasher = trasher
         self.scope = scope
         self.engine = engine
         self.defaults = defaults
         self.sizeMode = defaults.string(forKey: "sizeMode") == "allocated" ? .allocated : .cloneAware
+        // `-FilTab cleanup` opens the Cleanup tab (a way to look at it without clicking, like `-FilHome`).
+        if defaults.string(forKey: "FilTab") == "cleanup" { self.tab = .cleanup }
     }
 
     // MARK: State the views read
 
     public var view: TreeView? { state.view }
-    public var isRunning: Bool { state.isRunning }
+    /// A scan, an update, a cleanup scan or a removal is in progress: scopes, Refresh and removal are off.
+    public var isRunning: Bool { state.isRunning || cleanupBusy || removalBusy }
     public var scopeTitle: String { scope.title }
     public var statusLine: StatusLine {
         StatusLine.make(state: state, progress: progress, allocated: sizeMode == .allocated)
@@ -83,6 +146,7 @@ public final class AppModel {
     public func start() {
         guard !started else { return }
         started = true
+        tools = Cleanup.startToolQueries(home: home)
         open(.home)
     }
 
@@ -102,24 +166,42 @@ public final class AppModel {
             selection = []
             layoutKey = nil
         }
-        let session =
-            sessions[newScope.root]
-            ?? {
-                let s = ScanSession(rootPath: newScope.root, engine: engine)
-                sessions[newScope.root] = s
-                return s
-            }()
-        run(session, forceFull: forceFull)
+        run(session(for: newScope.root), forceFull: forceFull)
     }
 
     /// Refresh (step 1 to 5 again) and Rescan (full scan only) of the current scope.
-    public func refresh() { open(scope) }
-    public func rescan() { open(scope, forceFull: true) }
+    public func refresh() { restartTools(); open(scope) }
+    public func rescan() { restartTools(); open(scope, forceFull: true) }
 
-    /// Waits for the running scan to finish (tests).
-    public func finished() async { await runTask?.value }
+    /// Tool queries start again on Refresh (09 §9.1).
+    private func restartTools() {
+        guard !isRunning, scope.root == home else { return }
+        tools = Cleanup.startToolQueries(home: home)
+    }
 
-    private func run(_ session: ScanSession, forceFull: Bool) {
+    /// Waits for the running scan, cleanup scan and removal to finish (tests).
+    public func finished() async {
+        await runTask?.value
+        await cleanupTask?.value
+        await removalTask?.value
+        await runTask?.value
+    }
+
+    private enum Job: Equatable {
+        case open(forceFull: Bool)
+        case afterRemoval
+    }
+
+    private func session(for root: String) -> ScanSession {
+        if let s = sessions[root] { return s }
+        let s = ScanSession(rootPath: root, engine: engine)
+        sessions[root] = s
+        return s
+    }
+
+    private func run(_ session: ScanSession, forceFull: Bool) { run(session, job: .open(forceFull: forceFull)) }
+
+    private func run(_ session: ScanSession, job: Job) {
         let live = ScanProgress()
         let (stream, continuation) = AsyncStream.makeStream(of: SessionState.self)
         // The first state is "running" at once, so Refresh and the scope menu are off before the session starts.
@@ -127,7 +209,12 @@ public final class AppModel {
         if state.view != nil { state.phase = .updating }
         runTask = Task { [weak self] in
             let worker = Task.detached {
-                await session.open(forceFull: forceFull, progress: live) { continuation.yield($0) }
+                switch job {
+                case .open(let forceFull):
+                    await session.open(forceFull: forceFull, progress: live) { continuation.yield($0) }
+                case .afterRemoval:
+                    await session.refreshAfterRemoval(progress: live) { continuation.yield($0) }
+                }
                 continuation.finish()
             }
             let ticker = Task { [weak self] in
@@ -140,6 +227,57 @@ public final class AppModel {
             ticker.cancel()
             await worker.value
             self?.progress = ProgressSnapshot(live)
+            await self?.finishJob(job, session: session)
+        }
+    }
+
+    /// After a scan or an update: forget the removed marks once a new view is published, then rerun the cleanup
+    /// rules (09 §9.5).
+    private func finishJob(_ job: Job, session: ScanSession) async {
+        if job == .afterRemoval, case .current = state.phase { removedPaths = [] }
+        guard case .current = state.phase, session.rootPath == home else {
+            // A removal outside the home folder's scope updates the home session too.
+            if job == .afterRemoval, cleanupPhase == .ready {
+                await refreshCleanup(homeJob: .afterRemoval)
+            } else if tab == .cleanup, cleanupPhase == .scanning, case .current = state.phase {
+                await refreshCleanup(homeJob: .open(forceFull: false))
+            }
+            return
+        }
+        await refreshCleanup(homeJob: nil)
+    }
+
+    private func loadCleanupIfNeeded() {
+        guard scope.root != home, cleanupPhase == .scanning, !cleanupBusy, !state.isRunning, view != nil else {
+            return
+        }
+        cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+    }
+
+    /// Runs `Cleanup.scan` on the home session, which has to hold a current tree: the map's own session in the
+    /// Home scope, a second one otherwise (09 §9.1, D3). `homeJob` first brings that second session up to date.
+    private func refreshCleanup(homeJob: Job?) async {
+        cleanupBusy = true
+        defer { cleanupBusy = false }
+        let home = home
+        let hs = session(for: home)
+        if scope.root != home, let homeJob {
+            await Task.detached {
+                switch homeJob {
+                case .open(let full): _ = await hs.open(forceFull: full) { _ in }
+                case .afterRemoval: _ = await hs.refreshAfterRemoval { _ in }
+                }
+            }.value
+        }
+        if tools == nil { tools = Cleanup.startToolQueries(home: home) }
+        guard let tools, let scan = await hs.cleanupScan(home: home, tools: tools) else { return }
+        candidates = scan.candidates
+        skippedCommands = scan.skippedCommands
+        cleanupSelection.update(candidates: scan.candidates)
+        cleanupPhase = .ready
+        // The map colours its folders wherever a candidate's path is one of them.
+        if let coloured = await session(for: scope.root).colour(scan.candidates) {
+            apply(SessionState(view: coloured, phase: state.phase))
         }
     }
 
@@ -216,17 +354,20 @@ public final class AppModel {
     public var rows: [FolderRow] {
         guard let v = view else { return [] }
         let total = max(v.total(of: shown, mode: sizeMode), 1)
+        let gone = removedNodes
         var out: [FolderRow] = v.children(of: shown).map { c in
             let b = v.total(of: c, mode: sizeMode)
             return FolderRow(
                 id: c, kind: .folder, name: v.name(of: c), bytes: b, share: Double(b) / Double(total),
-                safety: v.safety(of: c))
+                safety: v.safety(of: c), removed: gone.contains(c))
         }
         out.sort { $0.bytes > $1.bytes }
         let own = v.own(of: shown, mode: sizeMode)
         if own > 0 {
             out.append(
-                FolderRow(id: -1, kind: .files, name: "", bytes: own, share: Double(own) / Double(total), safety: nil))
+                FolderRow(
+                    id: -1, kind: .files, name: "", bytes: own, share: Double(own) / Double(total), safety: nil,
+                    removed: false))
         }
         return out
     }
@@ -238,5 +379,106 @@ extension ProgressSnapshot {
         dirs = p.dirs.load(ordering: .relaxed)
         files = p.files.load(ordering: .relaxed)
         bytes = p.bytes.load(ordering: .relaxed)
+    }
+}
+
+// MARK: Removal (09 §8, §9)
+
+extension AppModel {
+    /// Folders of the shown tree whose removal went through and whose update has not been published yet.
+    public var removedNodes: Set<Int32> {
+        guard !removedPaths.isEmpty, let v = view else { return [] }
+        return Set(removedPaths.compactMap { v.node(at: $0) })
+    }
+
+    /// Why the selected folders cannot go to the Trash; nil when they can. An empty selection is refused too.
+    public func trashRefusal(for ids: Set<Int32>) -> String? {
+        let ids = ids.filter { $0 >= 0 }
+        guard let v = view, !ids.isEmpty else { return "Select a folder first." }
+        if isRunning || isLastKnown {
+            return "Wait until the scan has finished; Fil never moves items on numbers that may be out of date."
+        }
+        guard let (path, why) = MapRemoval.refusal(of: ids, in: v, shown: shown, home: home) else { return nil }
+        return ids.count > 1 ? "\(Scope.tilde(path, home: home)): \(why.reason)" : why.reason
+    }
+
+    /// Move to Trash… for the selection (⌘⌫, the menus): the confirmation sheet, or the reason as a notice.
+    public func requestTrash(_ ids: Set<Int32>) {
+        let ids = ids.filter { $0 >= 0 }
+        if let why = trashRefusal(for: ids) {
+            notice = why
+            return
+        }
+        guard let v = view else { return }
+        let items = MapRemoval.candidates(for: ids, in: v, home: home, mode: sizeMode)
+        removalRequest = RemovalRequest(origin: .map, plan: RemovalPlan(selected: items))
+    }
+
+    /// Clean… for the Cleanup tab's checked rows.
+    public func requestCleanup() {
+        guard !isRunning else { return }
+        let plan = RemovalPlan(selected: cleanupSelection.selected(in: candidates))
+        guard !plan.isEmpty else { return }
+        removalRequest = RemovalRequest(origin: .cleanup, plan: plan)
+    }
+
+    public func cancelRequest() { removalRequest = nil }
+
+    /// Cleanup tab: the bytes of the checked rows.
+    public var selectedBytes: Int64 { cleanupSelection.totalBytes(in: candidates) }
+    public var selectedCount: Int { cleanupSelection.selected(in: candidates).count }
+    /// Everything the tab could clean, for its label.
+    public var cleanupTotal: Int64? {
+        cleanupPhase == .ready ? candidates.filter(\.isActionable).reduce(0) { $0 + $1.bytes } : nil
+    }
+
+    /// Clean or Move to Trash was pressed: only `Cleanup.executeReporting` removes anything (09 §9.4).
+    public func confirmRemoval() {
+        guard let request = removalRequest, !removalBusy else { return }
+        removalRequest = nil
+        removalRun = RemovalRun(origin: request.origin, plan: request.plan)
+        removalBusy = true
+        let (items, home, trasher) = (request.plan.items, home, trasher)
+        removalTask = Task { [weak self] in
+            let report = await Cleanup.executeReporting(items, home: home, trasher: trasher)
+            self?.finishRemoval(report.results, stoppedEarly: report.stoppedEarly)
+        }
+    }
+
+    /// Stop: the running command is stopped and nothing further is touched.
+    public func stopRemoval() { removalTask?.cancel() }
+
+    public func dismissRun() {
+        guard removalRun?.isFinished == true else { return }
+        removalRun = nil
+    }
+
+    private func finishRemoval(_ results: [(Candidate, Cleanup.Outcome)], stoppedEarly: Bool) {
+        removalRun?.outcomes = Dictionary(results.map { ($0.0.id, $0.1) }, uniquingKeysWith: { a, _ in a })
+        removalRun?.stoppedEarly = stoppedEarly
+        removalRun?.isFinished = true
+        removalBusy = false
+        var changed = false
+        for (c, outcome) in results {
+            switch outcome {
+            case .trashed, .commandRan, .commandShared:
+                removedPaths.insert(c.path)
+                changed = true
+            case .failed(let why):
+                if why != .pathChanged { changed = true }
+            case .nothingToDo: break
+            }
+        }
+        selection = []
+        // The update comes next; until it publishes a new view the removed folders are drawn as removed.
+        if changed { run(session(for: scope.root), job: .afterRemoval) }
+    }
+
+    /// Show in Disk Map: the node's parent is shown, the node selected.
+    public func showInDiskMap(path: String) {
+        guard let v = view, let node = v.node(at: path), let parent = v.parent(of: node) else { return }
+        tab = .diskMap
+        shown = parent
+        selection = [node]
     }
 }

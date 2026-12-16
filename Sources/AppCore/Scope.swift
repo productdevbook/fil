@@ -36,6 +36,12 @@ public enum Scope: Sendable, Equatable {
         }
     }
 
+    /// The path with `home` written as `~`.
+    public static func tilde(_ path: String, home: String) -> String {
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+
     /// `realpath` of an existing directory; nil for anything else.
     public static func resolved(_ path: String) -> String? {
         guard let r = realpath(path, nil) else { return nil }

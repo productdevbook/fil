@@ -78,6 +78,27 @@ public struct TreeView: Sendable, MapSource {
             currency: currency, safety: safetyByNode)
     }
 
+    /// The same nodes with these safeties on their nodes (a new identity).
+    public func with(safety: [Int32: Safety]) -> TreeView {
+        TreeView(
+            rootPath: rootPath, rootDev: rootDev, scanStart: scanStart, fullScanStart: fullScanStart, nodes: nodes,
+            currency: currency, safety: safety)
+    }
+
+    /// The same nodes coloured by the candidates whose paths are folders of this view; the most careful safety wins
+    /// where several candidates root the same folder. Candidates nobody can act on are not coloured.
+    public func colouring(_ candidates: [Candidate]) -> TreeView {
+        var map: [Int32: Safety] = [:]
+        for c in candidates where c.isActionable {
+            guard let n = node(at: c.path), n != 0 else { continue }
+            map[n] = max(map[n] ?? c.safety, c.safety)
+        }
+        return with(safety: map)
+    }
+
+    /// `ATTR_CMN_FILEID` of the folder; 0 when its identity is unknown (09 §8.1).
+    public func fileID(of id: Int32) -> UInt64 { nodes[Int(id)].fileID }
+
     /// `id` is a live folder of this view.
     public func contains(_ id: Int32) -> Bool {
         id == 0 || (id > 0 && Int(id) < nodes.count && nodes[Int(id)].parent >= 0)

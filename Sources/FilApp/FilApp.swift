@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-/// Menus beyond the standard ones (09 §6). The Cleanup entries of the View menu come with the Cleanup tab.
+/// Menus beyond the standard ones (09 §6).
 struct FilCommands: Commands {
     let model: AppModel
 
@@ -51,6 +51,19 @@ struct FilCommands: Commands {
             .disabled(model.isRunning)
         }
         CommandGroup(after: .toolbar) {
+            Button {
+                model.tab = .diskMap
+            } label: {
+                Text("Disk Map", bundle: .module)
+            }
+            .keyboardShortcut("1")
+            Button {
+                model.tab = .cleanup
+            } label: {
+                Text("Cleanup", bundle: .module)
+            }
+            .keyboardShortcut("2")
+            Divider()
             Picker(selection: sizeMode) {
                 Text("On Disk", bundle: .module).tag(SizeChoice.onDisk)
                 Text("Allocated", bundle: .module).tag(SizeChoice.allocated)

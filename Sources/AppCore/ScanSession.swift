@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import CleanCore
 import ScanCore
 
 /// How a current result came about (the end of the status line, 09 §5.3).
@@ -58,6 +59,10 @@ public actor ScanSession {
     private let options: ScanOptions
     /// What is on screen; kept between opens so a failed rescan can label it.
     private var displayed: TreeView?
+    /// The tree behind a current `displayed`; nil while an update or scan runs or after one failed (09 §3.1).
+    private var current: DiskTree?
+    /// What the last cleanup scan found; colours every current view the session makes.
+    private var candidates: [Candidate] = []
 
     public init(rootPath: String, engine: any ScanEngine = SystemEngine(), options: ScanOptions = ScanOptions()) {
         self.rootPath = rootPath
@@ -74,6 +79,7 @@ public actor ScanSession {
     ) -> SessionState {
         let clock = ContinuousClock()
         let start = clock.now
+        current = nil
         var state = SessionState(view: displayed)
         func publish(_ view: TreeView?, _ phase: SessionPhase) {
             state = SessionState(view: view, phase: phase)
@@ -107,8 +113,9 @@ public actor ScanSession {
                     var saveFailed = false
                     if !(unchanged && engine.advance(tree)) { saveFailed = !save(tree) }
                     let changes = report.events + report.mountChanges
+                    current = tree
                     publish(
-                        TreeView(tree: tree, currency: .current),
+                        TreeView(tree: tree, currency: .current).colouring(candidates),
                         .current(
                             ScanSummary(
                                 kind: unchanged ? .upToDate : .updated(changes: changes),
@@ -126,13 +133,67 @@ public actor ScanSession {
         do {
             let tree = try engine.scan(rootPath: rootPath, options: options, progress: progress)
             let saveFailed = !save(tree)
+            current = tree
             publish(
-                TreeView(tree: tree, currency: .current),
+                TreeView(tree: tree, currency: .current).colouring(candidates),
                 .current(ScanSummary(kind: .fullScan, duration: clock.now - start, saveFailed: saveFailed)))
         } catch {
             publish(displayed, .failed(message: errorText(error)))
         }
         return state
+    }
+
+    /// After a removal: the same tree is brought up to date from FSEvents (the moves are events like any other),
+    /// the old numbers shown as last-known meanwhile (09 §9.5). When the update is refused, a full scan follows.
+    @discardableResult
+    public func refreshAfterRemoval(
+        progress: ScanProgress = ScanProgress(), onChange: @Sendable (SessionState) -> Void
+    ) -> SessionState {
+        guard let tree = current, let shown = displayed else {
+            return open(forceFull: false, progress: progress, onChange: onChange)
+        }
+        let clock = ContinuousClock()
+        let start = clock.now
+        current = nil
+        let lastKnown = shown.with(currency: .lastKnown)
+        displayed = lastKnown
+        onChange(SessionState(view: lastKnown, phase: .updating))
+        switch engine.update(tree, options: options) {
+        case .success(let report):
+            let unchanged = !report.treeChanged
+            var saveFailed = false
+            if !(unchanged && engine.advance(tree)) { saveFailed = !save(tree) }
+            current = tree
+            let view = TreeView(tree: tree, currency: .current).colouring(candidates)
+            displayed = view
+            let state = SessionState(
+                view: view,
+                phase: .current(
+                    ScanSummary(
+                        kind: unchanged ? .upToDate : .updated(changes: report.events + report.mountChanges),
+                        duration: clock.now - start, saveFailed: saveFailed)))
+            onChange(state)
+            return state
+        case .failure:
+            return open(forceFull: true, progress: progress, onChange: onChange)
+        }
+    }
+
+    /// The cleanup rules over the current tree; nil while there is none. Colours the session's views afterwards.
+    public func cleanupScan(home: String, tools: ToolQueries) async -> Cleanup.Scan? {
+        guard let tree = current else { return nil }
+        let scan = await Cleanup.scan(home: home, tree: tree, tools: tools)
+        candidates = scan.candidates
+        return scan
+    }
+
+    /// The displayed view coloured by `candidates` (a new view of the same nodes); nil when nothing is displayed.
+    public func colour(_ found: [Candidate]) -> TreeView? {
+        candidates = found
+        guard let view = displayed else { return nil }
+        let coloured = view.colouring(found)
+        displayed = coloured
+        return coloured
     }
 
     private func save(_ tree: DiskTree) -> Bool {

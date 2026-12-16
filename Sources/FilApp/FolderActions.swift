@@ -10,6 +10,10 @@ enum FolderActions {
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
+    static func reveal(path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
     static func copyPath(_ ids: some Sequence<Int32>, in view: TreeView) {
         let text = ids.map { view.path(of: $0) }.joined(separator: "\n")
         guard !text.isEmpty else { return }

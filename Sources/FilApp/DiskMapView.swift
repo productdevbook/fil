@@ -19,10 +19,12 @@ struct DiskMapView: View {
                 let layout = model.layout(size: geo.size)
                 let selection = model.selection
                 let hover = hovered
+                let removed = model.removedNodes
                 let dark = scheme == .dark
                 ZStack(alignment: .bottomLeading) {
                     Canvas { ctx, _ in
-                        MapPainter.paint(layout, selection: selection, hovered: hover, dark: dark, into: &ctx)
+                        MapPainter.paint(
+                            layout, selection: selection, hovered: hover, removed: removed, dark: dark, into: &ctx)
                     }
                     .background(Palette.background(dark: dark))
                     .onContinuousHover { phase in
@@ -97,6 +99,16 @@ struct DiskMapView: View {
             } label: {
                 Text("Copy Path", bundle: .module)
             }
+            Divider()
+            let targets = model.selection.contains(folder) ? model.selection : [folder]
+            let refusal = model.trashRefusal(for: targets)
+            Button {
+                model.requestTrash(targets)
+            } label: {
+                Text("Move to Trash…", bundle: .module)
+            }
+            .disabled(refusal != nil)
+            .help(refusal ?? "")
         }
     }
 }
@@ -188,7 +200,8 @@ private struct HoverBar: View {
 /// Draws a layout in one pass, in layout order: a depth-0 tile first, its children over its body (09 §7.2).
 enum MapPainter {
     static func paint(
-        _ layout: MapLayout, selection: Set<Int32>, hovered: Int?, dark: Bool, into ctx: inout GraphicsContext
+        _ layout: MapLayout, selection: Set<Int32>, hovered: Int?, removed: Set<Int32>, dark: Bool,
+        into ctx: inout GraphicsContext
     ) {
         var hue = -1
         let ink = Palette.text(dark: dark)
@@ -199,6 +212,7 @@ enum MapPainter {
             ctx.fill(Path(r), with: .color(color(tile, hue: hue, dark: dark)))
             ctx.stroke(Path(r), with: .color(.black.opacity(dark ? 0.55 : 0.25)), lineWidth: 1)
             label(tile, in: r, ink: ink, into: &ctx)
+            if let f = tile.folder, removed.contains(f) { hatch(r, ink: ink, into: &ctx) }
         }
         // Outlines last, so a neighbour never paints over them.
         for tile in layout.tiles {
@@ -206,6 +220,28 @@ enum MapPainter {
                 ctx.stroke(Path(tile.rect.insetBy(dx: 1.5, dy: 1.5)), with: .color(.accentColor), lineWidth: 2)
             } else if tile.id == hovered {
                 ctx.stroke(Path(tile.rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1)
+            }
+        }
+    }
+
+    /// A removed folder: dimmed, with diagonal lines and a label, until the update publishes a new view (09 §9.5).
+    private static func hatch(_ r: CGRect, ink: Color, into ctx: inout GraphicsContext) {
+        clipped(&ctx, r) { layer in
+            layer.fill(Path(r), with: .color(.gray.opacity(0.65)))
+            var lines = Path()
+            var x = r.minX - r.height
+            while x < r.maxX {
+                lines.move(to: CGPoint(x: x, y: r.maxY))
+                lines.addLine(to: CGPoint(x: x + r.height, y: r.minY))
+                x += 8
+            }
+            layer.stroke(lines, with: .color(ink.opacity(0.35)), lineWidth: 1)
+            if r.width >= 60, r.height >= 16 {
+                layer.draw(
+                    layer.resolve(
+                        Text("Moved to Trash", bundle: .module).font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(ink)),
+                    at: CGPoint(x: r.midX, y: r.midY))
             }
         }
     }
