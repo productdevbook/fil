@@ -142,8 +142,8 @@ public enum RulePacks {
         var seenPaths: Set<String> = []
         matches = matches.filter { seenPaths.insert($0.path).inserted }
 
-        var subtree: [Int: (newest: UInt32, holds: String?)] = [:]
-        func facts(_ node: Int) -> (newest: UInt32, holds: String?) {
+        var subtree: [Int: SubtreeFacts] = [:]
+        func facts(_ node: Int) -> SubtreeFacts {
             if let f = subtree[node] { return f }
             let f = descendantFacts(ctx, node)
             subtree[node] = f
@@ -193,7 +193,9 @@ public enum RulePacks {
                 miss(.excluded(why), reserve: true)
                 continue
             }
-            if m.file == nil, let why = facts(m.node).holds {
+            if m.file == nil,
+                let why = facts(m.node).holds ?? (entry.kind.refusesDeniedNamesBelow ? facts(m.node).deniedName : nil)
+            {
                 miss(why == ".git" ? .insideGitRepository : .excluded(why), reserve: true)
                 continue
             }
@@ -276,27 +278,42 @@ public enum RulePacks {
         return level
     }
 
-    /// The newest modification time in the subtree, and the first thing below the node a pack may not take: a denied
-    /// folder name, a package, or a `.git` folder or file (chapter 11 §4.2 2).
-    static func descendantFacts(_ ctx: RuleContext, _ node: Int) -> (newest: UInt32, holds: String?) {
-        var newest = ctx.tree.nodes[node].newestModified
-        var holds: String? = nil
-        if DirMarker(rawValue: ctx.tree.nodes[node].markers).contains(.gitFile) { holds = ".git" }
+    /// What a walk of a matched folder's subtree finds (chapter 11 §4.2 2, §2.7).
+    struct SubtreeFacts {
+        /// The newest modification time in the subtree.
+        var newest: UInt32
+        /// The first thing below that refuses the folder for every kind: a `.git` folder or file, `.ssh`, `.gnupg`,
+        /// or a package.
+        var holds: String?
+        /// The first other denied folder name below (`Cookies`, `Extensions`, …); it refuses only kinds with
+        /// `refusesDeniedNamesBelow`.
+        var deniedName: String?
+    }
+
+    /// Denied names that refuse a folder holding them whatever its kind: a repository and secrets.
+    static let foldedAlwaysDeniedBelow: Set<String> = [".git", ".ssh", ".gnupg"]
+
+    /// Walks the subtree of `node` once: its newest modification time and the first things below a pack may not take.
+    static func descendantFacts(_ ctx: RuleContext, _ node: Int) -> SubtreeFacts {
+        var f = SubtreeFacts(newest: ctx.tree.nodes[node].newestModified)
+        if DirMarker(rawValue: ctx.tree.nodes[node].markers).contains(.gitFile) { f.holds = ".git" }
         var stack = ctx.children(of: node)
         while let n = stack.popLast() {
             let d = ctx.tree.nodes[n]
-            newest = max(newest, d.newestModified)
-            if holds == nil {
+            f.newest = max(f.newest, d.newestModified)
+            if f.holds == nil {
                 let key = PackPattern.foldKey(d.name)
                 if key == ".git" || DirMarker(rawValue: d.markers).contains(.gitFile) {
-                    holds = ".git"
-                } else if Rules.foldedDeniedNames.contains(key) || Rules.hasPackageSuffixFolded(d.name) {
-                    holds = d.name
+                    f.holds = ".git"
+                } else if foldedAlwaysDeniedBelow.contains(key) || Rules.hasPackageSuffixFolded(d.name) {
+                    f.holds = d.name
+                } else if f.deniedName == nil, Rules.foldedDeniedNames.contains(key) {
+                    f.deniedName = d.name
                 }
             }
             stack += ctx.children(of: n)
         }
-        return (newest, holds)
+        return f
     }
 
     /// Whether `node` or an ancestor below home has a `.git` folder or file (chapter 11 §4.2 4). No git runs.

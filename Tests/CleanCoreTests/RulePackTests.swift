@@ -313,6 +313,54 @@ struct RulePackTests {
         }
     }
 
+    @Test("a package or model cache lists with a package named like a denied folder inside; a browser cache does not")
+    func deniedNamesBelowByKind() throws {
+        try Fixture.with("home") { f in
+            try f.mk(".demo/install/cache/cookies@1.0.0/index.js", bytes: 2 * Self.mb)
+            try f.mk(".demo/registry/src/crate-1.0/Extensions/lib.rs", bytes: 2 * Self.mb)
+            try f.mk(".demo/models/hub/Network/weights.bin", bytes: 2 * Self.mb)
+            try f.mk(".demo/secret/cache/.ssh/id", bytes: 2 * Self.mb)
+            try f.mk(".demo/repo/cache/.git/HEAD", bytes: 2 * Self.mb)
+            try f.mk(".demo/bundle/cache/Thing.app/f", bytes: 2 * Self.mb)
+            try f.mk("Library/Application Support/Demo/Cache/Cookies/f", bytes: 2 * Self.mb)
+            try f.mk("Library/Application Support/Demo/Logs/Local Storage/f", bytes: 2 * Self.mb)
+            func entry(_ id: String, _ kind: String, _ paths: [String]) -> [String: Any] {
+                [
+                    "id": id, "title": ["en": "Entry \(id)"], "kind": kind, "safety": "review", "paths": paths,
+                    "regenerates": ["by": "tool", "how": "The tool fetches it again."],
+                    "evidence": ["https://example.com/docs"], "examples": ["match": [paths[0]]],
+                ]
+            }
+            let p = try Self.pack(
+                Self.packJSON(entries: [
+                    entry(
+                        "packages", "package-cache",
+                        [
+                            ".demo/install/cache", ".demo/registry/src", ".demo/secret/cache", ".demo/repo/cache",
+                            ".demo/bundle/cache",
+                        ]),
+                    entry("models", "models", [".demo/models/hub"]),
+                    entry("cache", "cache", ["Library/Application Support/Demo/Cache"]),
+                    entry("logs", "logs", ["Library/Application Support/Demo/Logs"]),
+                ]))
+            let r = try Self.runPack(f, p)
+            #expect(
+                Set(r.candidates.map { Self.rel(f, $0) }) == [
+                    ".demo/install/cache", ".demo/registry/src", ".demo/models/hub",
+                ])
+            let reasons = Dictionary(
+                uniqueKeysWithValues: r.misses.map { (String($0.path.dropFirst(f.root.count + 1)), $0.reason) })
+            #expect(reasons[".demo/secret/cache"] == .excluded(".ssh"))
+            #expect(reasons[".demo/repo/cache"] == .insideGitRepository)
+            #expect(reasons[".demo/bundle/cache"] == .excluded("Thing.app"))
+            #expect(reasons["Library/Application Support/Demo/Cache"] == .excluded("Cookies"))
+            #expect(reasons["Library/Application Support/Demo/Logs"] == .excluded("Local Storage"))
+        }
+        // A denied name in the matched path or the pattern still refuses a package cache.
+        #expect(!Self.patternErrors([".demo/Cookies/cache"], kind: "package-cache", safety: "review").isEmpty)
+        #expect(Rules.packExclusion(relative: [".demo", "Extensions", "cache"]) == "Extensions")
+    }
+
     @Test("a pack-excluded match is still claimed: no generic rule offers it instead")
     func excludedMatchIsReserved() async throws {
         try await Fixture.withAsync("home") { f in

@@ -40,6 +40,13 @@ public enum PackKind: String, Sendable, CaseIterable {
         }
     }
 
+    /// Whether a denied folder name (`Rules.deniedComponentNames`) below a matched folder refuses it (chapter 11
+    /// §4.2 2). Package and model caches hold third-party files under names their authors chose (an npm package
+    /// `cookies`, a crate's `extensions` folder); sign-ins and profile data do not hide in them, so only the matched
+    /// path itself and the pattern are held to the names. `.git`, `.ssh`, `.gnupg` and packages below refuse every
+    /// kind.
+    var refusesDeniedNamesBelow: Bool { self != .packageCache && self != .models }
+
     /// Kinds whose pattern may end in a component that is only `*` (chapter 11 §3.1).
     var allowsBareStar: Bool { self == .logs || self == .crashReports || self == .oldVersions }
     /// Kinds an entry with `match: file` may have (chapter 11 §2.4).
