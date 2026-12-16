@@ -11,6 +11,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             StatusBar(model: model)
             Divider()
+            Banners(model: model)
             content
         }
         .sheet(item: Binding(get: { model.removalRequest }, set: { if $0 == nil { model.cancelRequest() } })) {
@@ -28,7 +29,7 @@ struct ContentView: View {
                 Text("OK", bundle: .module)
             }
         } message: {
-            Text(model.notice ?? "")
+            Text(model.notice.map(Words.text) ?? "")
         }
         .toolbar {
             ToolbarItem(placement: .navigation) { ScopeMenu(model: model) }
@@ -71,6 +72,15 @@ struct ContentView: View {
                     Text("Size", bundle: .module)
                 }
                 .pickerStyle(.segmented)
+                Toggle(isOn: $model.lightMode) {
+                    Label {
+                        Text("Light Mode", bundle: .module)
+                    } icon: {
+                        Image(systemName: "leaf")
+                    }
+                }
+                .toggleStyle(.button)
+                .help(Text("Scan slower in the background so other apps stay fast", bundle: .module))
             }
         }
         .background { KeyShortcuts(model: model) }
@@ -140,13 +150,19 @@ struct StatusBar: View {
         HStack(spacing: 8) {
             if model.isRunning { ProgressView().controlSize(.small) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(line.text).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                Text(statusText(line)).monospacedDigit().lineLimit(1).truncationMode(.middle)
                 if let shared = line.sharedText { Text(shared).foregroundStyle(.secondary).font(.caption) }
             }
             Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+
+    /// While a run started in light mode is going, the line says so (09 §11).
+    private func statusText(_ line: StatusLine) -> String {
+        guard model.runIsLight, model.state.isRunning else { return line.text }
+        return String(localized: "\(line.text) · light mode", bundle: .module)
     }
 }
 

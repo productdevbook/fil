@@ -54,6 +54,23 @@ public struct RemovalRun: Sendable, Identifiable {
     public var stoppedEarly = false
 }
 
+/// Why Move to Trash is not offered, in typed form so the app can translate it; `english` is the source text.
+public enum TrashNotice: Sendable, Equatable {
+    case selectFolder
+    case waitForScan
+    /// `path` (with `~`) is set when several folders were selected, to name the one that was refused.
+    case refused(TrashGuard.Refusal, path: String?)
+
+    public var english: String {
+        switch self {
+        case .selectFolder: "Select a folder first."
+        case .waitForScan:
+            "Wait until the scan has finished; Fil never moves items on numbers that may be out of date."
+        case .refused(let why, let path): path.map { "\($0): \(why.reason)" } ?? why.reason
+        }
+    }
+}
+
 /// What the window shows and does. Views read it and call one method per user action (09 §3.1).
 @MainActor @Observable
 public final class AppModel {
@@ -77,7 +94,19 @@ public final class AppModel {
     public private(set) var removalRequest: RemovalRequest?
     public private(set) var removalRun: RemovalRun?
     /// Text for an alert: a refusal, or why nothing happened.
-    public var notice: String?
+    public var notice: TrashNotice?
+    /// Light mode (09 §11): the next scans run slowly in the background. Kept in `UserDefaults` key `lightMode`.
+    public var lightMode: Bool {
+        didSet { defaults.set(lightMode, forKey: "lightMode") }
+    }
+    /// The run in progress started with light mode on (the status line says so).
+    public private(set) var runIsLight = false
+    /// Full Disk Access of this app (09 §10); `unknown` shows no banner.
+    public private(set) var fullDiskAccess = FullDiskAccess.Status.unknown
+    /// Unreadable and incomplete folders of the current tree, privacy-protected first.
+    public private(set) var unreadable: [UnreadableFolder] = []
+    public var accessBannerDismissed = false
+    public var unreadableBannerDismissed = false
     private var removedPaths: Set<String> = []
     private var removalBusy = false
     private var cleanupBusy = false
@@ -85,6 +114,7 @@ public final class AppModel {
     /// `realpath` of the home folder: what removal is allowed inside.
     public let home: String
     @ObservationIgnored private let trasher: any Trasher
+    @ObservationIgnored private let probe: @Sendable () -> FullDiskAccess.Status
     @ObservationIgnored private var tools: ToolQueries?
     @ObservationIgnored private var removalTask: Task<Void, Never>?
     @ObservationIgnored private var cleanupTask: Task<Void, Never>?
@@ -106,8 +136,11 @@ public final class AppModel {
 
     public init(
         scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard,
-        home: String? = nil, trasher: any Trasher = SystemTrasher()
+        home: String? = nil, trasher: any Trasher = SystemTrasher(),
+        probe: @escaping @Sendable () -> FullDiskAccess.Status = AppModel.systemProbe
     ) {
+        self.probe = probe
+        self.lightMode = defaults.bool(forKey: "lightMode")
         self.home = home ?? Scope.homePath
         self.trasher = trasher
         self.scope = scope
@@ -117,6 +150,25 @@ public final class AppModel {
         // `-FilTab cleanup` opens the Cleanup tab (a way to look at it without clicking, like `-FilHome`).
         if defaults.string(forKey: "FilTab") == "cleanup" { self.tab = .cleanup }
     }
+
+    /// The probe of 09 §10. It asks about this app, so it looks at the real home folder, not `-FilHome`.
+    /// `-FilFullDiskAccess denied|granted` stands in for it, to look at the banner without taking the permission away.
+    public static let systemProbe: @Sendable () -> FullDiskAccess.Status = {
+        switch UserDefaults.standard.string(forKey: "FilFullDiskAccess") {
+        case "denied": return .denied
+        case "granted": return .granted
+        default: return FullDiskAccess.probe()
+        }
+    }
+
+    /// At launch and whenever the app becomes active (09 §10).
+    public func checkAccess() {
+        let status = probe()
+        if status != fullDiskAccess { fullDiskAccess = status }
+    }
+
+    public var showsAccessBanner: Bool { fullDiskAccess == .denied && !accessBannerDismissed }
+    public var showsUnreadableBanner: Bool { !unreadable.isEmpty && !unreadableBannerDismissed && !isRunning }
 
     // MARK: State the views read
 
@@ -146,6 +198,7 @@ public final class AppModel {
     public func start() {
         guard !started else { return }
         started = true
+        checkAccess()
         tools = Cleanup.startToolQueries(home: home)
         open(.home)
     }
@@ -203,6 +256,8 @@ public final class AppModel {
 
     private func run(_ session: ScanSession, job: Job) {
         let live = ScanProgress()
+        let light = lightMode
+        runIsLight = light
         let (stream, continuation) = AsyncStream.makeStream(of: SessionState.self)
         // The first state is "running" at once, so Refresh and the scope menu are off before the session starts.
         state.phase = .scanning(reason: nil)
@@ -211,9 +266,11 @@ public final class AppModel {
             let worker = Task.detached {
                 switch job {
                 case .open(let forceFull):
-                    await session.open(forceFull: forceFull, progress: live) { continuation.yield($0) }
+                    await session.open(forceFull: forceFull, lightMode: light, progress: live) {
+                        continuation.yield($0)
+                    }
                 case .afterRemoval:
-                    await session.refreshAfterRemoval(progress: live) { continuation.yield($0) }
+                    await session.refreshAfterRemoval(lightMode: light, progress: live) { continuation.yield($0) }
                 }
                 continuation.finish()
             }
@@ -235,6 +292,10 @@ public final class AppModel {
     /// rules (09 §9.5).
     private func finishJob(_ job: Job, session: ScanSession) async {
         if job == .afterRemoval, case .current = state.phase { removedPaths = [] }
+        if case .current = state.phase {
+            unreadable = await session.unreadableFolders(home: home)
+            unreadableBannerDismissed = false
+        }
         guard case .current = state.phase, session.rootPath == home else {
             // A removal outside the home folder's scope updates the home session too.
             if job == .afterRemoval, cleanupPhase == .ready {
@@ -260,12 +321,13 @@ public final class AppModel {
         cleanupBusy = true
         defer { cleanupBusy = false }
         let home = home
+        let light = lightMode
         let hs = session(for: home)
         if scope.root != home, let homeJob {
             await Task.detached {
                 switch homeJob {
-                case .open(let full): _ = await hs.open(forceFull: full) { _ in }
-                case .afterRemoval: _ = await hs.refreshAfterRemoval { _ in }
+                case .open(let full): _ = await hs.open(forceFull: full, lightMode: light) { _ in }
+                case .afterRemoval: _ = await hs.refreshAfterRemoval(lightMode: light) { _ in }
                 }
             }.value
         }
@@ -392,20 +454,21 @@ extension AppModel {
     }
 
     /// Why the selected folders cannot go to the Trash; nil when they can. An empty selection is refused too.
-    public func trashRefusal(for ids: Set<Int32>) -> String? {
+    public func trashNotice(for ids: Set<Int32>) -> TrashNotice? {
         let ids = ids.filter { $0 >= 0 }
-        guard let v = view, !ids.isEmpty else { return "Select a folder first." }
-        if isRunning || isLastKnown {
-            return "Wait until the scan has finished; Fil never moves items on numbers that may be out of date."
-        }
+        guard let v = view, !ids.isEmpty else { return .selectFolder }
+        if isRunning || isLastKnown { return .waitForScan }
         guard let (path, why) = MapRemoval.refusal(of: ids, in: v, shown: shown, home: home) else { return nil }
-        return ids.count > 1 ? "\(Scope.tilde(path, home: home)): \(why.reason)" : why.reason
+        return .refused(why, path: ids.count > 1 ? Scope.tilde(path, home: home) : nil)
     }
+
+    /// `trashNotice` in English.
+    public func trashRefusal(for ids: Set<Int32>) -> String? { trashNotice(for: ids)?.english }
 
     /// Move to Trash… for the selection (⌘⌫, the menus): the confirmation sheet, or the reason as a notice.
     public func requestTrash(_ ids: Set<Int32>) {
         let ids = ids.filter { $0 >= 0 }
-        if let why = trashRefusal(for: ids) {
+        if let why = trashNotice(for: ids) {
             notice = why
             return
         }

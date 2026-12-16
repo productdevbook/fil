@@ -101,14 +101,14 @@ struct DiskMapView: View {
             }
             Divider()
             let targets = model.selection.contains(folder) ? model.selection : [folder]
-            let refusal = model.trashRefusal(for: targets)
+            let refusal = model.trashNotice(for: targets)
             Button {
                 model.requestTrash(targets)
             } label: {
                 Text("Move to Trash…", bundle: .module)
             }
             .disabled(refusal != nil)
-            .help(refusal ?? "")
+            .help(refusal.map(Words.text) ?? "")
         }
     }
 }

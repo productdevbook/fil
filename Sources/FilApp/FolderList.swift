@@ -33,14 +33,14 @@ struct FolderList: View {
                     Text("Copy Path", bundle: .module)
                 }
                 Divider()
-                let refusal = model.trashRefusal(for: Set(folders))
+                let refusal = model.trashNotice(for: Set(folders))
                 Button {
                     model.requestTrash(Set(folders))
                 } label: {
                     Text("Move to Trash…", bundle: .module)
                 }
                 .disabled(refusal != nil)
-                .help(refusal ?? "")
+                .help(refusal.map(Words.text) ?? "")
             }
         } primaryAction: { ids in
             if ids.count == 1, let id = ids.first, id >= 0 { model.zoom(into: id) }

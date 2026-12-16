@@ -12,6 +12,9 @@ struct FilApp: App {
             ContentView(model: model)
                 .frame(minWidth: 960, minHeight: 600)
                 .task { model.start() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    model.checkAccess()
+                }
         }
         .defaultSize(width: 1180, height: 760)
         .commands { FilCommands(model: model) }

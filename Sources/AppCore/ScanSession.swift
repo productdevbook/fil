@@ -30,6 +30,13 @@ public enum SessionPhase: Sendable, Equatable {
     case failed(message: String)
 }
 
+/// An unreadable or incomplete folder of the current tree, for the banner (09 §6, §10).
+public struct UnreadableFolder: Sendable, Equatable, Identifiable {
+    public let path: String
+    public let kind: UnreadableKind
+    public var id: String { path }
+}
+
 /// A snapshot of the session for the model: what to draw and what to say about it. Never holds a tree.
 public struct SessionState: Sendable {
     public var view: TreeView?
@@ -56,7 +63,9 @@ public actor ScanSession {
 
     public nonisolated let rootPath: String
     private let engine: any ScanEngine
-    private let options: ScanOptions
+    private let baseOptions: ScanOptions
+    /// Options of the run in progress: light mode lowers the workers' priority (09 §11).
+    private var options: ScanOptions
     /// What is on screen; kept between opens so a failed rescan can label it.
     private var displayed: TreeView?
     /// The tree behind a current `displayed`; nil while an update or scan runs or after one failed (09 §3.1).
@@ -67,16 +76,33 @@ public actor ScanSession {
     public init(rootPath: String, engine: any ScanEngine = SystemEngine(), options: ScanOptions = ScanOptions()) {
         self.rootPath = rootPath
         self.engine = engine
+        self.baseOptions = options
         self.options = options
+    }
+
+    /// Light mode for one run: background workers and a throttled disk policy, restored when the run ends.
+    private func begin(light: Bool) -> IOPolicy? {
+        options = baseOptions
+        guard light else { return nil }
+        options.workerQoS = .background
+        return IOPolicy.begin()
+    }
+
+    /// The unreadable and incomplete folders of the current tree (09 §10); empty while there is none.
+    public func unreadableFolders(home: String) -> [UnreadableFolder] {
+        guard let tree = current else { return [] }
+        return Permissions.unreadable(in: tree, home: home).map { UnreadableFolder(path: $0.path, kind: $0.kind) }
     }
 
     /// Steps 1 to 4 of 09 §5.1; `forceFull` is Rescan (step 4 only). Every change of what to show is passed to
     /// `onChange`, in order, from this session's queue; the last one is also returned.
     @discardableResult
     public func open(
-        forceFull: Bool = false, progress: ScanProgress = ScanProgress(),
+        forceFull: Bool = false, lightMode: Bool = false, progress: ScanProgress = ScanProgress(),
         onChange: @Sendable (SessionState) -> Void
     ) -> SessionState {
+        let policy = begin(light: lightMode)
+        defer { policy?.end() }
         let clock = ContinuousClock()
         let start = clock.now
         current = nil
@@ -147,11 +173,14 @@ public actor ScanSession {
     /// the old numbers shown as last-known meanwhile (09 §9.5). When the update is refused, a full scan follows.
     @discardableResult
     public func refreshAfterRemoval(
-        progress: ScanProgress = ScanProgress(), onChange: @Sendable (SessionState) -> Void
+        lightMode: Bool = false, progress: ScanProgress = ScanProgress(),
+        onChange: @Sendable (SessionState) -> Void
     ) -> SessionState {
         guard let tree = current, let shown = displayed else {
-            return open(forceFull: false, progress: progress, onChange: onChange)
+            return open(forceFull: false, lightMode: lightMode, progress: progress, onChange: onChange)
         }
+        let policy = begin(light: lightMode)
+        defer { policy?.end() }
         let clock = ContinuousClock()
         let start = clock.now
         current = nil
@@ -175,7 +204,9 @@ public actor ScanSession {
             onChange(state)
             return state
         case .failure:
-            return open(forceFull: true, progress: progress, onChange: onChange)
+            // The policy is restored first; `open` sets its own.
+            policy?.end()
+            return open(forceFull: true, lightMode: lightMode, progress: progress, onChange: onChange)
         }
     }
 

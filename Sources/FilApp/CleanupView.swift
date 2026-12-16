@@ -117,13 +117,13 @@ private struct GroupRow: View {
             .toggleStyle(MixedCheckbox(mixed: state == .mixed))
             .disabled(state == .unavailable)
             VStack(alignment: .leading, spacing: 1) {
-                Text(group.title).fontWeight(.semibold)
+                Text(Words.ruleTitle(group)).fontWeight(.semibold)
                 Text("\(group.items.count) items", bundle: .module).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Text(Format.bytes(group.bytes)).monospacedDigit()
         }
-        .help(group.explanation)
+        .help(Words.ruleExplanation(group))
     }
 }
 
@@ -207,7 +207,7 @@ enum CandidateText {
         case .macOSComponent: String(localized: "macOS component", bundle: .module)
         case .emptyTrashInFinder: String(localized: "Empty the Trash in Finder", bundle: .module)
         case .projectArtifact(let kind, let days):
-            String(localized: "\(kind), manifest untouched \(String(days)) days", bundle: .module)
+            String(localized: "\(kind), manifest untouched \(days) days", bundle: .module)
         case .simulatorRuntime(let name):
             String(localized: "\(name), no simulator uses it", bundle: .module)
         case .dockerEstimate:

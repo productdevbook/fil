@@ -72,10 +72,7 @@ struct ConfirmSheet: View {
 
     private func title(_ plan: RemovalPlan) -> String {
         if request.origin == .map {
-            let n = plan.trash.count
-            return n == 1
-                ? String(localized: "Move 1 folder to the Trash?", bundle: .module)
-                : String(localized: "Move \(n) folders to the Trash?", bundle: .module)
+            return String(localized: "Move \(plan.trash.count) folders to the Trash?", bundle: .module)
         }
         return String(localized: "Clean \(plan.items.count) items?", bundle: .module)
     }
