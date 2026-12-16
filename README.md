@@ -131,7 +131,7 @@ The first line of `fil scan` shows the clone-aware size (each APFS clone family 
 | 1 | error: `DIR` or `--home` missing or not a directory, `clean` matches nothing, or `fil doctor` finds Full Disk Access missing or unknown |
 | 2 | usage error: unknown command or option, missing or invalid value, more than one `DIR`, `--naive` with `--porcelain`, a `fil completion` shell that is not `zsh`, `bash` or `fish` |
 | 3 | `clean --yes`: one or more items failed (others may have succeeded) |
-| 130 | `clean --yes` interrupted with Ctrl-C; the remaining items were not touched |
+| 130 | interrupted with Ctrl-C: `scan`, `list` and the scan phase of `clean` save no snapshot and print nothing on stdout; during `clean --yes` the remaining items were not touched |
 
 ### Full Disk Access
 

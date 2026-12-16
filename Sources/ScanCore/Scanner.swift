@@ -321,8 +321,10 @@ private final class ParallelScan: @unchecked Sendable {
             }
             progress?.add(files: out.files, bytes: out.cloneAware)
             #if DEBUG
-                if let n = options.faults.cancelAfterDirs, debugDirs.wrappingAdd(1, ordering: .relaxed).newValue == n {
-                    cancel?.cancel()
+                if options.faults.cancelAfterDirs != nil || options.faults.sigintAfterDirs != nil {
+                    let n = debugDirs.wrappingAdd(1, ordering: .relaxed).newValue
+                    if n == options.faults.cancelAfterDirs { cancel?.cancel() }
+                    if n == options.faults.sigintAfterDirs { kill(getpid(), SIGINT) }
                 }
             #endif
             // Gone between its parent's listing and its own open. If the parent's path is gone too (renamed or removed
@@ -862,9 +864,11 @@ struct DirReader {
         /// The worker that reads the Nth directory of a walk (`ParallelScan`) or of an update's re-reads
         /// (`Incremental.readDirectories`), each counted on its own, cancels the run's token.
         var cancelAfterDirs: Int?
+        /// As `cancelAfterDirs`, but the process sends itself SIGINT (`FIL_TEST_FAULTS` line `sigint-after <n>`).
+        var sigintAfterDirs: Int?
 
         /// From `FIL_TEST_FAULTS` (debug builds only, for tests of the `fil` binary): one fault per line,
-        /// `bulk <errno>[,<errno>...] <path>`, `entry <path>` or `remove <path>`.
+        /// `bulk <errno>[,<errno>...] <path>`, `entry <path>`, `remove <path>` or `sigint-after <n>`.
         static let environment: DirFaults = {
             var f = DirFaults()
             guard let spec = ProcessInfo.processInfo.environment["FIL_TEST_FAULTS"] else { return f }
@@ -878,6 +882,7 @@ struct DirReader {
                     f.bulk[String(rest[1])] = rest[0].split(separator: ",").compactMap { Int32($0) }
                 case "entry": f.entryError.insert(String(parts[1]))
                 case "remove": f.removeBeforeOpen.insert(String(parts[1]))
+                case "sigint-after": f.sigintAfterDirs = Int(parts[1])
                 default: continue
                 }
             }

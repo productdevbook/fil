@@ -650,10 +650,10 @@ public enum Incremental {
                         out[k].deferredLinks = links.links.map { ($0.inode, $0.alloc, $0.logical, $0.cloneAware) }
                     }
                     #if DEBUG
-                        if let n = options.faults.cancelAfterDirs,
-                            debugDirs.wrappingAdd(1, ordering: .relaxed).newValue == n
-                        {
-                            cancel?.cancel()
+                        if options.faults.cancelAfterDirs != nil || options.faults.sigintAfterDirs != nil {
+                            let n = debugDirs.wrappingAdd(1, ordering: .relaxed).newValue
+                            if n == options.faults.cancelAfterDirs { cancel?.cancel() }
+                            if n == options.faults.sigintAfterDirs { kill(getpid(), SIGINT) }
                         }
                     #endif
                     if let mark = t0?.mark, ContinuousClock.now - mark > .milliseconds(20) {

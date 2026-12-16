@@ -18,6 +18,7 @@ let mainHelp = """
       1  error (doctor: Full Disk Access missing or unknown)
       2  usage error
       3  clean --yes: one or more items failed
+      130  interrupted (Ctrl-C)
 
     Run 'fil help <command>' for details.
     """
@@ -45,7 +46,7 @@ let scanHelp = """
     could not be read (permission denied). If some were privacy-protected, scan points to `fil doctor` (Full Disk
     Access for the terminal app).
 
-    Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error.
+    Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error, 130 interrupted.
     """
 
 let listHelp = """
@@ -56,7 +57,7 @@ let listHelp = """
       --timings    phase and rule timings on stderr
       --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
 
-    Exit status: 0 success, 1 error, 2 usage error.
+    Exit status: 0 success, 1 error, 2 usage error, 130 interrupted.
     """
 
 let cleanHelp = """
@@ -71,7 +72,7 @@ let cleanHelp = """
     A rule id selects its safe and review items; name a careful item by its candidate id. Most items move to
     the Trash; some rules run the tool's own removal command, which is permanent (shown as "would run:").
 
-    Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed.
+    Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.
     """
 
 let completionHelp = """

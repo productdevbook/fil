@@ -67,6 +67,7 @@ func runScan(_ arguments: [String]) throws {
         return
     }
 
+    let interrupt = ScanInterrupt()
     let clock = ContinuousClock()
     let start = clock.now
     var mode = "full scan"
@@ -94,7 +95,7 @@ func runScan(_ arguments: [String]) throws {
             mode = "full scan (snapshot has uncertain bytes)"
         } else if let cached = loaded {
             let loadTime = clock.now - loadStart
-            switch Incremental.update(cached, options: options) {
+            switch Incremental.update(cached, options: options, cancel: interrupt.token) {
             case .success(let report):
                 tree = cached
                 usedIncremental = true
@@ -111,6 +112,8 @@ func runScan(_ arguments: [String]) throws {
                     + (report.mountChanges > 0 ? "\(report.mountChanges) mount changes, " : "")
                     + "apply \(ms(report.applyTime)) (\(report.dirsRead) dirs re-read, "
                     + "\(report.subtreesScanned) subtrees walked, \(report.dirsRemoved) removed)"
+            case .failure(.cancelled):
+                exitInterrupted(spinner)
             case .failure(let why):
                 mode = "full scan (incremental not usable: \(why))"
                 // Not with --porcelain, whose output must stay one line.
@@ -120,13 +123,19 @@ func runScan(_ arguments: [String]) throws {
     }
     let scanned: DiskTree
     do {
-        scanned = try tree ?? withPath(path) { try Scanner.scan(path, options: options, progress: liveProgress) }
+        scanned =
+            try tree
+            ?? withPath(path) {
+                try scanOrExit(
+                    path, options: options, progress: liveProgress, cancel: interrupt.token, spinner: spinner)
+            }
     } catch {
         spinner.finish()
         throw error
     }
     let scanTime = clock.now - start
     spinner.finish()
+    interrupt.finish()
     let saveStart = clock.now
     // An incremental update with no events left the tree untouched: only the event id moves.
     if !(unchanged && Snapshot.advance(scanned)) { saveSnapshot(scanned) }

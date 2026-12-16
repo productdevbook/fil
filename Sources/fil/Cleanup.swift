@@ -48,12 +48,13 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
     var tree: DiskTree?
     var unchanged = false
     var t = clock.now
+    let scanInterrupt = ScanInterrupt()
     let loaded = Snapshot.load(rootPath: home, privateSize: options.privateSize)
     if case .failure(let why) = loaded { phase("snapshot load", t, "  (not used: \(why); full scan)") }
     if case .success(let cached) = loaded {
         phase("snapshot load", t)
         t = clock.now
-        switch Incremental.update(cached, options: options) {
+        switch Incremental.update(cached, options: options, cancel: scanInterrupt.token) {
         case .success(let report):
             tree = cached
             unchanged = !report.treeChanged
@@ -61,12 +62,15 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
                 "incremental update", t,
                 "  (\(report.events) events"
                     + (report.uncertainBytes > 0 ? ", \(report.uncertainBytes) uncertain bytes" : "") + ")")
+        case .failure(.cancelled):
+            exitInterrupted()
         case .failure(let why):
             phase("incremental update", t, "  (not usable: \(why); full scan)")
         }
     }
     t = clock.now
-    let scanned = try tree ?? withPath(home) { try Scanner.scan(home, options: options) }
+    let scanned = try tree ?? withPath(home) { try scanOrExit(home, options: options, cancel: scanInterrupt.token) }
+    scanInterrupt.finish()
     if tree == nil { phase("full scan", t) }
     t = clock.now
     if !dryRun, !(unchanged && Snapshot.advance(scanned)) { saveSnapshot(scanned) }
