@@ -1,7 +1,7 @@
 import Foundation
 import ScanCore
 
-let version = "0.4.0"
+let version = "0.7.0"
 
 let mainHelp = """
     Usage: fil <command> [options]

@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+The first release with Fil.app (0.4.0 to 0.6.0 were never tagged; their changes are here).
+
 ### Added
 
 - Stop a scan or update: `CancelToken` in ScanCore (`Scanner.scan`, `Incremental.update`, `UpdateFailure.cancelled`),
@@ -43,18 +47,6 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   "Rule pack by @...", the summary and a kind label per row, in English and Turkish (#86, #87).
 - `rules/README.md` (how to write a pack), a rule pack pull request template and request form, and a CI job that
   lints every pack (#88, #89).
-
-### Changed
-
-- An exhaustive `switch` over `UpdateFailure` outside ScanCore must handle `.cancelled`.
-- Packs run between `project-artifacts` and the generic rules, so some folders `app-caches` or `app-data-caches`
-  listed now come from a pack rule, with a new candidate id (`<pack>:<path>`) and maybe a stricter safety (#85).
-- Loading the 98 bundled packs takes about 7.5 ms in a release build; `fil rules list` about 14 ms (#85).
-
-## [0.4.0] - 2026-12-16
-
-### Added
-
 - Fil.app: a macOS app with a Disk Map, a Cleanup tab, Move to Trash from the map, a Full Disk Access banner, light
   mode, English and Turkish. The Homebrew cask installs the app and the `fil` command; the release has the app zip
   next to the CLI tarball (#53-#58).
@@ -63,6 +55,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- An exhaustive `switch` over `UpdateFailure` outside ScanCore must handle `.cancelled`.
+- Packs run between `project-artifacts` and the generic rules, so some folders `app-caches` or `app-data-caches`
+  listed now come from a pack rule, with a new candidate id (`<pack>:<path>`) and maybe a stricter safety (#85).
+- Loading the 98 bundled packs takes about 7.5 ms in a release build; `fil rules list` about 14 ms (#85).
 - Fil.app is part of this GPL-3.0 repository; `TRADEMARK.md` and `CONTRIBUTING.md` say so.
 - A scan option sets the worker priority, used by the app's light mode; sizes are unchanged (#55).
 
@@ -164,8 +160,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - `scripts/release.sh` to build, sign with a Developer ID and notarize the arm64 tarball.
 - Homebrew install instructions.
 
-[Unreleased]: https://github.com/productdevbook/fil/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/productdevbook/fil/compare/v0.3.0...v0.4.0
+[Unreleased]: https://github.com/productdevbook/fil/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/productdevbook/fil/compare/v0.3.0...v0.7.0
 [0.3.0]: https://github.com/productdevbook/fil/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/productdevbook/fil/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/productdevbook/fil/compare/v0.1.0...v0.1.1
