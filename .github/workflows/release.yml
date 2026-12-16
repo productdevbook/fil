@@ -253,6 +253,8 @@ jobs:
           # The tap is public: clone it over HTTPS. Homebrew runs git with a filtered environment, so
           # GIT_SSH_COMMAND would not reach it; the key is used only by the plain `git push` below.
           brew tap productdevbook/tap https://github.com/productdevbook/homebrew-tap.git
+          # Homebrew refuses casks from taps it has not been told to trust.
+          brew trust productdevbook/tap
           echo "TAP=$(brew --repository productdevbook/tap)" >> "$GITHUB_ENV"
 
       - name: Write the cask
