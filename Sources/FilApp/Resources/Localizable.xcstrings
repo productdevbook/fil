@@ -249,6 +249,22 @@
         }
       }
     },
+    "%@, no emulator uses it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, no emulator uses it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, hiçbir emülatör kullanmıyor"
+          }
+        }
+      }
+    },
     "%@: %@" : {
       "localizations" : {
         "en" : {
@@ -2673,6 +2689,38 @@
         }
       }
     },
+    "rule.android-system-images.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android versions for emulators that no emulator uses; Android Studio downloads them again when needed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir emülatörün kullanmadığı emülatör Android sürümleri; Android Studio gerektiğinde yeniden indirir."
+          }
+        }
+      }
+    },
+    "rule.android-system-images.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unused Android system images"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılmayan Android sistem imajları"
+          }
+        }
+      }
+    },
     "rule.app-caches.explanation" : {
       "localizations" : {
         "en" : {
@@ -3053,6 +3101,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xcode arşivleri"
+          }
+        }
+      }
+    },
+    "x" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "x"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "x"
           }
         }
       }

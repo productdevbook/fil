@@ -21,6 +21,8 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
     /// Build output or dependencies of a project (`kind` is the directory name); the project's sources (everything
     /// but the build folders and `.git`) were last changed `daysSinceManifest` days ago (chapter 04 §12.6).
     case projectArtifact(kind: String, daysSinceManifest: Int)
+    /// An Android system image (`name` like "android-37.0 android-wear-signed arm64-v8a") that no emulator uses.
+    case androidSystemImage(name: String)
     /// A simulator runtime (`name` like "tvOS 27.0 (24J360)") that no simulator uses.
     case simulatorRuntime(name: String)
     /// The size is Docker's own figure for data inside its virtual disk.
@@ -36,6 +38,7 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
         case .macOSComponent: "macOS component"
         case .emptyTrashInFinder: "Empty the Trash in Finder"
         case .projectArtifact(let kind, let days): "\(kind), project untouched \(days) days"
+        case .androidSystemImage(let name): "\(name), no emulator uses it"
         case .simulatorRuntime(let name): "\(name), no simulator uses it"
         case .dockerEstimate: "size reported by Docker; its disk image shrinks later"
         case .customCacheLocation(let tool): "\(tool) keeps its cache in a non-default folder"

@@ -228,6 +228,8 @@ enum CandidateText {
         case .emptyTrashInFinder: String(localized: "Empty the Trash in Finder", bundle: .module)
         case .projectArtifact(let kind, let days):
             String(localized: "\(kind), project untouched \(days) days", bundle: .module)
+        case .androidSystemImage(let name):
+            String(localized: "\(name), no emulator uses it", bundle: .module)
         case .simulatorRuntime(let name):
             String(localized: "\(name), no simulator uses it", bundle: .module)
         case .dockerEstimate:

@@ -43,6 +43,13 @@ public enum Rules {
             }
         },
         Rule(
+            id: "android-system-images", title: "Unused Android system images",
+            explanation:
+                "Android versions for emulators that no emulator uses; Android Studio downloads them again when needed."
+        ) { ctx in
+            androidSystemImages(ctx)
+        },
+        Rule(
             id: "homebrew-cache", title: "Homebrew downloads",
             explanation: "Installer files Homebrew downloaded earlier; they download again if needed."
         ) { ctx in
