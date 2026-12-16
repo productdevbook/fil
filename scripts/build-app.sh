@@ -27,6 +27,7 @@ VERSION="$(sed -n 's/^let version = "\(.*\)"$/\1/p' Sources/fil/main.swift)"
 
 # 1. Build
 swift build -c release --arch arm64 --product FilApp
+CLI_GIVEN="$CLI"
 [[ -n "$CLI" ]] || swift build -c release --arch arm64 --product fil
 BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 [[ -n "$CLI" ]] || CLI="$BIN/fil"
@@ -75,7 +76,8 @@ else
   echo "no identity given: signing ad hoc (local use only)" >&2
   SIGN=(--force --sign -)
 fi
-codesign "${SIGN[@]}" --identifier com.productdevbook.fil.cli "$C/Helpers/fil"
+# A CLI given with --cli is already signed (release.sh): re-signing would change its bytes.
+[[ -n "$CLI_GIVEN" ]] || codesign "${SIGN[@]}" --identifier com.productdevbook.fil.cli "$C/Helpers/fil"
 codesign "${SIGN[@]}" "$APP"
 
 # 4. Checks
