@@ -112,6 +112,13 @@ request; directory records then end after them. `DirOutcome` carries each child 
 a missing `ALLOCSIZE` (file or directory) is replaced by the data length rounded up to the allocation unit
 (chapter 02 §1.1). Cost: two fields per directory record, no syscall.
 
+**[Change] (F-070, F-071)** For cleanup (chapter 04 §12.1), three common attributes join every request, in bit
+order: `ATTR_CMN_MODTIME` (0x00000400, 16 bytes, `timespec`) after `OBJTYPE`, `ATTR_CMN_ACCTIME` (0x00001000, 16
+bytes) after it, and `ATTR_CMN_ADDEDTIME` (0x10000000, 16 bytes) after `FILEID`. Directory records carry them too
+and they are ignored there. No syscall is added; the records grow by 48 bytes, so a 256 KB buffer holds fewer
+entries per call. Measured against the budget of section 12 before merge; if over, `ACCTIME` is dropped first
+(chapter 04 D24). Incremental re-reads use the same request (they must produce the same facts as a full scan).
+
 ### 3.3 Read loop
 
 **[Exists]** `while true { count = getattrlistbulk(fd, &al, buf, bufSize, opts) }`: `count == 0` ends the
@@ -150,6 +157,20 @@ silently (the directory still has `opened == true`; a dropped child directory is
 
 "file" means any non-directory object: regular files, symlinks, sockets, FIFOs, devices. Only `VREG` takes part
 in hard-link and clone deduplication.
+
+**[Change] (F-070)** For every non-directory entry that is not dropped (dataless files included: their name and
+time are known without downloading), the reader also:
+
+- sets the `DirMarker` bit (chapter 04 §12.1) when the name equals a marker name, compared on the raw bytes with a
+  switch on the length first (no `String` is made, no allocation);
+- keeps `newestModified = max(newestModified, MODTIME.tv_sec)` (clamped to `0…UInt32.max`).
+
+Both go into `DirOutcome` (`markers: UInt32`, `newestModified: UInt32`) and from there into the directory's node.
+
+**[Change] (F-071)** A counted regular file (`VREG`, not dataless) with `alloc >= options.largeFileMin` is appended
+to `DirOutcome.largeFiles` as a `LargeFile` (name, `alloc`, `logical`, `fileID`, `cloneID`, `sharesAllBlocks`,
+`links`, `modified`, `accessed`, `added`). Only these files make a `String`; at 50 MiB they are a few thousand in a
+home folder. A multiply-linked file is recorded in each directory it is listed in (cleanup skips `links > 1`).
 
 **[Exists], limitation** A multiply-linked non-regular object (a hard-linked symlink or FIFO, which APFS
 allows) is counted once per link. `du` counts it once. The difference is a few bytes per such object and has
@@ -298,6 +319,10 @@ directory. `MemoryLayout<DirNode>.stride == 104` bytes (96 before #49); names of
 update can tell a recreated folder from the old one (chapter 03 §5.2). Stride 96 → 104 bytes (+8 MB per million
 folders); no padding is left for it.
 
+**[Change] (F-070)** Add `markers: UInt32` at offset 104 and `newestModified: UInt32` (seconds since 1970, 0 = no
+files) at offset 108. Stride 104 → 112 bytes (+8 MB per million folders). Set by every listing of the directory (full
+scan, shallow re-read, rescan); a node not yet listed has 0 in both.
+
 ### 5.2 `DiskTree` fields
 
 **[Exists]** (`DiskTree.swift:283`), a `final class`.
@@ -316,6 +341,10 @@ folders); no padding is left for it.
 | `aliases` | Firmlink aliases (chapter 02); `exclusions` is derived from them. |
 | `hardlinks`, `clones` | `HardlinkRegistry`, `CloneRegistry`. |
 | `links` | `ChildLinks`: first-child / next-sibling arrays. |
+| **[New]** (F-071) `largeFiles` | `[LargeFile]`, each with `dir` (node id); records of one directory are replaced when it is listed again; `compact` drops records of dead nodes and remaps ids. Empty when `ScanOptions.largeFileMin` is nil. |
+
+**[New]** (F-071) `ScanOptions.largeFileMin: Int64?`, default `50 << 20`. The CLI and the app use the default for
+every scan, so snapshots of the same root agree (chapter 03 §6.5).
 
 ### 5.3 Invariants
 
@@ -566,7 +595,7 @@ Budget **[New]**, checked by `scan-tester` before any engine change is merged:
 | Throughput floor | >= 190k files/s on a warm cache tree of >= 1 M files |
 | Per-file cost | no syscall, lock or heap allocation per file, except per multiply-linked file (one registry claim, batched per directory after #18) and `vet` during updates |
 | Per-directory cost | one `open`, one `close`, `getattrlistbulk` calls, one `cond` round-trip, <= 1 `CloneRegistry` lock, <= 1 `HardlinkRegistry` lock (after #18); plus one `fstat` for incremental reads (#4); one relaxed load of the cancel token (F-061, section 4.5) |
-| Memory | 104 bytes per directory (`DirNode` stride, 96 before #49) + names > 15 bytes + registries; 256 KB buffer per worker |
+| Memory | 104 bytes per directory (`DirNode` stride, 96 before #49; 112 after F-070) + names > 15 bytes + registries + large-file records (F-071); 256 KB buffer per worker |
 | `--private` | allowed to exceed the budget (opt-in) |
 
 ## 13. Tests

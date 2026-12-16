@@ -16,6 +16,8 @@ issue), **[New]** does not exist yet.
 - **[Exists]** Items inside home are moved to the Trash (`Engine.swift:153-165`).
 - **[Exists]** Items whose data a tool owns (simulators, simulator runtimes, Go caches, Docker) are removed
   by that tool's own command. These removals are permanent (see §7.3 and #8).
+- **[New]** (M10) Rules that find reclaimable data by layout and markers rather than per app, large and old files,
+  and the per-user cache folder outside home: §12.
 
 ## 2. Module layout
 
@@ -90,6 +92,9 @@ Used by the trash re-check (§7.2).
 - **[Exists]** Rule ids, in run order: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`,
   `simulator-runtimes`, `xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`,
   `logs`, `docker`, `trash` (`Rules.swift:6-79`).
+- **[Change]** (M10) New rule ids `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`,
+  `large-old-files`; run order in §12.11. File candidates use the same id form (path relative to home); items in the
+  per-user cache folder use `C/<path relative to it>` (§12.4).
 
 ### 3.5 CandidateNote
 
@@ -104,6 +109,11 @@ Used by the trash re-check (§7.2).
 | `simulatorRuntime(name:)` | `<name>, no simulator uses it` | `simulator-runtimes` |
 | `dockerEstimate` | `size reported by Docker; its disk image shrinks later` | `docker` |
 | **[Change]** (#2) `customCacheLocation(tool:)` | `<tool> keeps its cache in a non-default folder` | `homebrew-cache`, `pkg-caches` |
+| **[New]** (F-072) `appData(app:)` | `<app>` | `app-data-caches`, `tagged-caches` |
+| **[New]** (F-077) `installer(daysSinceAdded:)` | `downloaded <n> days ago` | `old-installers` |
+| **[New]** (F-077) `largeOld(daysUntouched:)` | `untouched <n> days` | `large-old-files` |
+| **[New]** (F-078) `androidSystemImage(name:)` | `<name>, no emulator uses it` | `android-system-images` |
+| **[Change]** (F-075) `projectArtifact(kind:daysSinceManifest:)` | `<kind>, project untouched <n> days` (days since the project's sources changed, §12.6) | `project-artifacts` |
 
 Spec said the project note is "untouched 143 days" and the Docker note "the Docker disk image shrinks later".
 
@@ -244,6 +254,10 @@ query yields no candidates; a failing **runtime** query keeps the unavailable si
 | 10 | `logs` | Logs | safe | trash |
 | 11 | `docker` | Docker build cache and dangling images | review | command |
 | 12 | `trash` | Trash | review | none |
+
+**[New]** (M10) Added rules, all removal `trash`: `android-system-images` (review, §12.8), `tagged-caches` (review,
+§12.5), `app-data-caches` (safe / review, §12.3), `old-installers` (review, §12.7), `large-old-files` (review,
+§12.7). Full order in §12.11.
 
 **[Exists]** Spec listed `xcode-archives` before `simulator-runtimes`; the code runs runtimes first
 (`Rules.swift:24-33`). The order only matters for claims, and runtimes claim nothing.
@@ -419,6 +433,9 @@ Spec named pip `pip` in places; the tool name (and `tool-paths.json` key) is `pi
 
 ### 6.8 `project-artifacts`
 
+**[Change] (F-075)** Detection by ecosystem markers from the scan, git-tracked folders dropped, stalest projects
+first: §12.6.
+
 **[Change] (F-038)** Matches under `~/.Trash` are skipped: those projects are already in the Trash and are
 reported once by the info-only `trash` candidate. Closes the open question in "As built".
 
@@ -452,6 +469,7 @@ reported once by the info-only `trash` candidate. Closes the open question in "A
   | otherwise | safe | none |
 
   A running Apple app gets `appRunning`. Running apps come from `NSWorkspace` once per scan.
+- **[Change]** (F-079) Old `com.apple.SwiftUI.Drag-*` folders are `safe`: §12.9.
 - Removal `trash`.
 
 ### 6.10 `logs`
@@ -530,6 +548,8 @@ already ran for an earlier item), `nothingToDo` (`removal == .none`), `failed(Fa
   The window between step 4 and `trashItem` (path-based API) remains; steps 1-4 shrink it to microseconds
   and step 6 detects it.
 - Command items get no path re-check: the tool owns the data and checks its own identifiers.
+- **[Change]** (F-072) File candidates: step 4 requires `S_IFREG` and `st_nlink == 1` (§12.2).
+- **[Change]** (F-074) A second root, the per-user cache folder `C`, for its items only (§12.4).
 
 ### 7.3 Commands
 
@@ -625,6 +645,13 @@ fil clean <candidate-id|rule-id>... [--home DIR] [--yes] [--timings] [--no-color
 ## 10. What is NOT cleaned
 
 - **[Exists]** Files outside home, except through `simctl` (runtimes) and `docker` (inside its VM).
+- **[Change]** (F-074) and except the Metal shader caches in the per-user cache folder `C` (§12.4). Nothing else
+  below `/private/var/folders`; nothing in `/System/Library/AssetsV2` (30.8 GB on the owner's Mac, 16.7 GB of it
+  simulator runtime assets, reached only through `simctl runtime delete`) or `/Applications` (24 GB).
+- **[New]** (M10, D22) Virtual machines and emulators, by owner decision: UTM (116 GB on the owner's Mac), Parallels,
+  VMware, OrbStack data (25.8 GB; only the `docker` rule prunes inside it), Claude `vm_bundles` (12 GB), Android
+  emulators, simulator devices that are still available. Also `~/Documents` and every hidden folder for
+  `large-old-files`.
 - **[Exists]** Loose files: only directories are candidates (§4.1).
 - **[Exists]** Anything under 1 MiB, symlinks, items on another volume than home.
 - **[Exists]** Docker volumes, containers, tagged images, `--all` prunes.
@@ -676,6 +703,331 @@ the test must prove §5.3's claim that hanging tools cost one timeout, not one e
   launch overhead before the test fails, and serial queries can never pass); defaults are used as before.
 - The test name says seven tools, not three.
 
+## 12. M10 · More space: finding reclaimable data generically
+
+**[New]** (M10, F-070–F-079) Goal: find big regenerable data by **layout**, not by one hand-written rule per app.
+Evidence from the owner's Mac (home 582 GB, `fil list` 91.7 GB before M10): Chromium/Electron caches in
+`~/Library/Application Support` (Service Worker `CacheStorage` 4.3 GB over 101 folders, `Cache` 0.8 GB, `Code Cache`
+0.2 GB), Metal shader caches in the per-user cache folder (Blender `com.apple.gpuarchiver` 29 GB, 21,290 entries),
+container caches (`com.apple.CoreDevice.CoreDeviceService` 4.5 GB), unused Android system images (2.3 GB), dragged-file
+copies in `~/Library/Caches`, and a 12 GB Maestro output folder that only a generic "large and old" view can reach.
+
+Rules of the whole milestone:
+
+- The scan engine's tree and attributes feed detection (§12.1, chapter 01 §3.2, §5.1). No rule walks the disk with
+  `FileManager` or reads a folder's listing again; a rule may `lstat` or read a few small files it names (as
+  `project-artifacts` reads manifests today).
+- **Virtual machines and emulators are left alone, by owner decision (D22).** No rule matches anything inside UTM
+  (`~/Library/Containers/com.utmapp.*`), Parallels, VMware, OrbStack or Docker data (the `docker` rule stays the only
+  way into Docker), Claude `vm_bundles`, Android emulators (`~/.android/avd`), or simulator devices
+  (`~/Library/Developer/CoreSimulator/Devices`, except `simulators-unavailable` as today). The generic rules of this
+  section skip these subtrees explicitly (§12.2).
+- Every new item goes to the Trash. No new rule runs a command.
+
+### 12.1 What the scan records for cleanup (ScanCore)
+
+- **[New]** (F-070) **Folder facts.** While a directory is listed, the reader also records, per directory and
+  without any extra syscall:
+  - `markers: UInt32`: one bit per known file name seen among the directory's **non-directory** entries, compared on
+    the raw name bytes (length first, no `String` made). Bits, in order: `package.json`, `Cargo.toml`,
+    `Package.swift`, `Podfile`, `pyvenv.cfg`, `build.gradle`, `build.gradle.kts`, `settings.gradle`,
+    `settings.gradle.kts`, `pubspec.yaml`, `pom.xml`, `CACHEDIR.TAG`, `.git` (a file: worktree or submodule),
+    `next.config.*`, `nuxt.config.*`, `svelte.config.*`, `angular.json`, `turbo.json` (`*` = any suffix after the
+    prefix). The table is `DirMarker` (an `OptionSet`) in ScanCore; CleanCore names them.
+  - `newestModified: UInt32`: the newest `ATTR_CMN_MODTIME` (seconds since 1970, clamped) of the directory's own
+    non-directory entries; 0 when it has none.
+  Engine details in chapter 01 §3.2, §3.4, §5.1; snapshot in chapter 03 §6.5.
+- **[New]** (F-071) **Large-file table.** `DiskTree.largeFiles: [LargeFile]`: every regular, non-dataless file with
+  `alloc >= ScanOptions.largeFileMin` (default 50 MiB; `nil` turns it off): `dir` (node id), `name`, `alloc`,
+  `logical`, `fileID`, `cloneID`, `sharesAllBlocks`, `links`, `modified`, `accessed`, `added` (seconds since 1970;
+  `ATTR_CMN_MODTIME`, `ATTR_CMN_ACCTIME`, `ATTR_CMN_ADDEDTIME`, all from the same bulk listing). Only these files
+  allocate a name. An update that re-reads a directory replaces that directory's records; records of dead nodes are
+  dropped by `compact`. Engine details in chapter 01 §5.2; snapshot in chapter 03 §6.5.
+
+### 12.2 Common parts in CleanCore
+
+- **[New]** (F-072) **File candidates.** `Candidate` gains `isFile: Bool` (init default `false`). `RuleContext`
+  gains `makeFile(rule:largeFile:safety:note:)`: the path must start with `home + "/"`, not be claimed, and `lstat`
+  must show a regular file (`S_IFREG`), `st_nlink == 1`, `st_dev == homeDev`, `st_ino == fileID`; size is the
+  table's `alloc`; minimum 1 MiB. The file path is claimed (a later rule skips it). Trash re-check §7.2 step 4
+  requires `S_IFREG` and `st_nlink == 1` for `isFile`, `S_IFDIR` otherwise; everything else is as for folders.
+  JSON gains no key (the path says it); the app's removal plan treats both alike.
+- **[New]** (F-072) **In-use check.** `RuleContext.isInUse(path) -> Bool`, default
+  `proc_listpidspath(PROC_ALL_PIDS, 0, path, PROC_LISTPIDSPATH_EXCLUDE_EVTONLY, …) > 0` (a process of this user has a
+  file, its working directory or a mapped file below `path`; Finder's and FSEvents' event-only opens do not count).
+  A seam (`@Sendable (String) -> Bool`) so tests fake it. Called only for candidates that passed every other check,
+  so its cost (one walk of the process table per call) is paid a few hundred times at most; `fil list --timings`
+  shows it in the rule's time. A candidate in use is **not reported** (it would come back at once and the owning
+  app may break).
+- **[New]** (F-072) **Excluded subtrees** for the generic rules (`app-data-caches`, `tagged-caches`,
+  `project-artifacts`, `large-old-files`, `old-installers`), relative to home: `.Trash`, `.android`, `.orbstack`,
+  `.docker`, `.lima`, `.colima`, `.vagrant.d`, `Library/Containers/com.utmapp.*` (UTM, its QEMU helper),
+  `Library/Group Containers/*.com.utmapp.UTM`, `Library/Group Containers/*.dev.orbstack`,
+  `Library/Containers/com.docker.docker`, `Library/Developer/CoreSimulator`, `Library/Application Support/Claude/vm_bundles`,
+  `Library/Parallels`, `Parallels`, `Virtual Machines.localized`, and any folder whose name ends with `.utm`,
+  `.vmwarevm`, `.pvm`, `.app`, `.photoslibrary`, `.musiclibrary`, `.tvlibrary`, `.fcpbundle`, `.imovielibrary`,
+  `.logicx`, `.band`, `.xcarchive`, `.sparsebundle`, `.bundle`, `.framework`. The list is `Rules.excludedSubtrees`
+  and `Rules.excludedPackageSuffixes`; a match anywhere on the path excludes the item.
+- **[New]** (F-072) **Owner label.** `CandidateNote.appData(app:)`, description `<app>`: the folder name that tells
+  whose data it is (§12.3). Used for per-app grouping: thresholds are per owner, and the CLI and the app show the
+  owner on each row. (A sub-heading per app in the app's list is open question 3.)
+
+### 12.3 `app-data-caches`: caches found by layout
+
+**[New]** (F-073 home, F-074 per-user cache folder) Title "Caches inside app data". Explanation: "Temporary files
+that apps and websites keep inside their own data folders; they are made again when needed." Runs after
+`app-caches`. One candidate per cache folder; all go to the Trash.
+
+| Location (relative to home unless said) | Cache folders matched | Owner label | Safety |
+|---|---|---|---|
+| A. A **Chromium data folder** `P` below `Library/Application Support/<X>` (any depth ≤ 6): a folder with at least two child folders among `Code Cache`, `GPUCache`, `Service Worker`, `Local Storage`, `Session Storage`, `IndexedDB`, `blob_storage`, `DawnGraphiteCache`, `DawnWebGPUCache` | children of `P`: `Cache` (only with a child `Cache_Data`), `Code Cache`, `GPUCache`, `ShaderCache`, `GrShaderCache`, `DawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache` | `<X>` (`Google`, `Arc`, `Dia`, `Code`, `Slack`) | safe |
+| A'. same `P` | `Service Worker/CacheStorage`, `Service Worker/ScriptCache` | `<X>` | review (offline copies of web apps; sites download them again) |
+| B. `Library/Application Support/<X>/**/Crashpad` (depth ≤ 4) with child folders `completed` and `pending` | `completed` (crash reports already handled) | `<X>` | safe |
+| C. `Library/Containers/<id>/Data/Library/Caches` | that folder | `<id>` | safe; `com.apple.*` → review + `macOSComponent` |
+| D. `Library/Group Containers/<g>/Library/Caches` | that folder | `<g>` | review (the owning app is not known for sure) |
+| E. Per-user cache folder `C` (§12.4): `C/<id>/` for each `<id>` | `com.apple.gpuarchiver`, `com.apple.metal`, `com.apple.metalfe` (Metal shader caches) | `<id>` | safe; `com.apple.*` → review + `macOSComponent` |
+
+- Not reported: an item in use (§12.2); for C and E, an item whose `<id>` is a running bundle id or starts with
+  `r + "."` for a running bundle id `r` (helpers: `com.google.Chrome.helper`); anything in the excluded subtrees.
+- Threshold: per owner label, the matched folders together must reach **50 MiB** (D26); then each folder of at least
+  1 MiB is a candidate. Small Chromium caches of a dozen Electron apps stay out of the list.
+- Note `appData(app: <owner label>)` on every item (with C and E Apple items: `macOSComponent` instead).
+- Never touched: anything else in `P` (`Local Storage`, `IndexedDB`, `Session Storage`, `Cookies`, `databases`,
+  `File System`, `blob_storage`, `Preferences`, extensions, `Partitions` other than through their own `P`): sign-ins
+  and site data; `pending` and `new` crash reports; a container's `Data` outside `Library/Caches`; in `C`, any other
+  folder of `<id>`, and the siblings `T` (temporary files of running processes), `X`, `0`; anything else below
+  `/private/var/folders`; other users' folders.
+- Why these: they are the caches the browsers and Electron rebuild by themselves (Chromium's disk cache, V8 code
+  cache, GPU program caches, Crashpad's processed reports), the system's own per-app cache folders, and Metal's
+  shader caches. The Blender case (29 GB) is location E, not a rule of its own.
+- `~/Library/Caches` stays with `app-caches` (§6.9), which runs first and claims it.
+
+### 12.4 The per-user cache folder `C` (outside home)
+
+**[New]** (F-074)
+
+- `C` is `confstr(_CS_DARWIN_USER_CACHE_DIR)` (no shell, no `getconf`), `realpath`, trailing `/` dropped. Used only
+  when it matches `/private/var/folders/<x>/<y>/C`, is a directory (not a symlink), is owned by `getuid()`, and its
+  `st_dev` equals home's. Otherwise location E reports nothing, silently.
+- Found and measured by a query that starts with the tool queries (§5.3): `ToolQueries.userCaches`. It lists `C`'s
+  children and, for each match of location E, runs `Scanner.scan(path, options: ScanOptions(strictHardlinks:
+  false))`; `bytes` is the root's `totalAlloc`, `fileID` from `lstat`. Nothing else below `C` is read. It runs only
+  for the real home; `ToolEnvironment.userCacheRoot` (new, default nil = no query) carries the folder, so tests use a
+  fixture and `--home` never reaches the real one.
+- Candidate id `app-data-caches:<path relative to C>` prefixed with `C/`, e.g.
+  `app-data-caches:C/org.blenderfoundation.blender/com.apple.gpuarchiver`; `path` is the resolved absolute path.
+- **[Change]** (F-074) `execute` and `executeReporting` gain `userCacheRoot: String? = Cleanup.userCacheDirectory()`.
+  The re-check root is chosen by the path: below `home + "/"` → home (as today); below `userCacheRoot + "/"` → `C`,
+  with steps 2–6 of §7.2 run from `C` (open `C`, its `st_dev` equals home's and `fileID.dev`; each component with
+  `O_NOFOLLOW`; identity of the last; identity in the Trash after the move); `C` itself and anything else →
+  `pathChanged`. The item lands in `~/.Trash` (same volume). This is the only place outside home Fil moves anything.
+
+### 12.5 `tagged-caches`: folders that say they are caches
+
+**[New]** (F-076) Title "Folders marked as caches". Explanation: "Folders whose program marked them as a cache that
+can be deleted; the program makes them again." Runs after `project-artifacts`.
+
+- Detection: every live node outside the excluded subtrees and outside `Library` (whose caches other rules cover)
+  with the `CACHEDIR.TAG` marker bit (§12.1) whose file starts with the 43 bytes
+  `Signature: 8a477f597d28d172789f06886806bc55` (the Cache Directory Tagging standard; read at rule time, one small
+  read per marked folder). Top-most only: nothing below a match is examined.
+- Safety `review`, note `appData(app: <folder name of the tagged folder's parent>)`, removal Trash, not reported in
+  use. Examples: `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, Cargo's `target`, `~/.cache/<tool>` folders.
+- Claims: `project-artifacts` and `pkg-caches` run earlier, so a Cargo `target` stays a project artifact and
+  `~/.gradle/caches` stays a package cache.
+
+### 12.6 `project-artifacts`: by ecosystem, stale projects first
+
+**[Change]** (F-075) Replaces the table of §6.8 (detection there is by sibling manifest found with `lstat`). Now
+markers come from the folder facts (§12.1); no `lstat` per candidate except the CACHEDIR.TAG read.
+
+| Folder | Condition on the parent folder (markers) | Ecosystem |
+|---|---|---|
+| `node_modules` | `package.json` | npm |
+| `.next` | `package.json` and `next.config.*` | Next.js |
+| `.nuxt`, `.output` | `nuxt.config.*` | Nuxt |
+| `.svelte-kit` | `svelte.config.*` | SvelteKit |
+| `.turbo`, `.parcel-cache` | `package.json` | Turborepo, Parcel |
+| `.angular` | `angular.json` | Angular |
+| `target` | `Cargo.toml`, or `pom.xml` | Cargo, Maven |
+| `build`, `.gradle` | `build.gradle(.kts)` or `settings.gradle(.kts)`; never `~/.gradle` itself | Gradle |
+| `build`, `.dart_tool` | `pubspec.yaml` | Flutter / Dart |
+| `Pods` | `Podfile` | CocoaPods |
+| `.build` | `Package.swift` | SwiftPM |
+| `.venv`, `venv` | `pyvenv.cfg` inside the folder itself | Python |
+| `__pycache__` | none (the name is CPython's) | Python |
+| `DerivedData`, `build` | a sibling folder ending `.xcodeproj` or `.xcworkspace` | Xcode |
+
+- Never: inside the excluded subtrees (§12.2: the Trash, VMs, emulators, packages), inside `Library`, below another
+  match (top-most only, as today).
+- **Git-tracked folders are not artifacts.** The repository of a match is the nearest ancestor (or the project
+  folder itself) with a child folder `.git` or the `.git` marker bit. For each repository with matches, one query:
+  `[<git>, "-C", <repo>, "ls-files", "-z", "--cached", "--", <match paths relative to repo>…]` (batches of 200 paths;
+  `GIT_OPTIONAL_LOCKS=0` and `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` removed from the environment; timeout 3 s;
+  at most 4 at a time, through `CommandRunner`). A match with any tracked file below it is dropped. `git` comes from
+  `ToolLocator` (`/usr/bin/git` only when Xcode or the Command Line Tools are installed, like `pip3`). Fail safe: git
+  missing, failing or timing out drops every match of that repository and adds
+  `git ls-files in ~/<repo>: <reason>; its build folders are not listed`. Matches outside any repository need no git.
+  `--home` that is not the real home runs no git, so matches inside repositories are not listed there.
+- **Staleness.** `daysSinceChange = floor((now - newest) / 86,400)`, where `newest` is the largest `newestModified`
+  in the project folder's subtree, leaving out every matched folder's subtree and `.git`. One reverse pass over the
+  tree computes it for all projects. Note `projectArtifact(kind:daysSinceManifest:)` keeps its shape; the number is
+  now days since the project's sources changed, text `<kind>, project untouched <n> days`.
+- **Order.** `Cleanup.scan` sorts all candidates by `bytes`, except `project-artifacts`, which come stalest first
+  (then by `bytes`). CLI and app list per rule in the order given, so the user sees stale projects first.
+- Safety `review` for all (as today). Removal Trash.
+
+### 12.7 `large-old-files` and `old-installers`
+
+**[New]** (F-077) Both read the large-file table (§12.1) and make file candidates (§12.2). Both are `review` only,
+never preselected, Trash.
+
+- `old-installers` (runs first): title "Old installers in Downloads", explanation "Disk images, installer packages
+  and archives you downloaded a while ago; download them again if you need them." Files below `~/Downloads` (any
+  depth, not inside an excluded package) whose name ends (case-insensitive) with `.dmg`, `.pkg`, `.zip` or `.xip`,
+  `added` more than 30 days ago (D27). Note `installer(daysSinceAdded:)`, text `downloaded <n> days ago`. Skipped in
+  use (a mounted disk image is held open by the system).
+- `large-old-files`: title "Large files you have not touched in a while", explanation "Big files that were not
+  changed, added or opened for months. Check each one before you move it." Files of at least 500 MiB anywhere in home
+  except the excluded subtrees and `Library`, not hidden (no path component below home starts with `.`), whose
+  `max(modified, added, accessed)` is more than 180 days ago (D28). Skipped: `links > 1` (moving one link frees
+  nothing), `sharesAllBlocks` (an APFS clone frees nothing), VM and disk-image extensions `.qcow2`, `.vmdk`, `.vdi`,
+  `.vhd`, `.vhdx`, `.utm`, `.hdd`, in use, and anything claimed by an earlier rule. At most the 200 largest. Note
+  `largeOld(daysUntouched:)`, text `untouched <n> days`.
+- Caveat stated in the chapter, not in the UI: macOS updates the access time lazily (only when it is older than the
+  modification time), so a file read often but last changed long ago can look older than it is. That is why the rule
+  is `review`, says "untouched", and never "unused".
+
+### 12.8 `android-system-images`
+
+**[New]** (F-078) Allowed by the owner as a review item because an image is not part of an emulator. Title "Unused
+Android system images". Explanation: "Android versions for emulators that no emulator uses; Android Studio
+downloads them again when needed."
+
+- SDK: `~/Library/Android/sdk` only. Images: tree nodes at exactly `system-images/<api>/<tag>/<abi>` whose folder
+  has a `source.properties` or `package.xml` file (`lstat`).
+- In use: the union of `image.sysdir.<n>` values (any `n`) in `config.ini` of every AVD folder found as a child
+  `*.avd` of `~/.android/avd` or `~/.android/avd/gradle-managed`, or as the `path=` of an `~/.android/avd/*.ini` file.
+  Values trimmed, trailing `/` dropped; relative to the SDK; an absolute value counts only below the SDK. An image is
+  in use when a value equals its path or lies below or above it. Reading these small files is all; the emulator
+  folders themselves are never candidates (D22).
+- Fail safe: an AVD folder without a readable `config.ini`, or a `config.ini` without any `image.sysdir.<n>` → no
+  image is reported.
+- Note `androidSystemImage(name: "<api> <tag> <abi>")`, text `<name>, no emulator uses it`. Safety `review`.
+  Removal Trash (not `sdkmanager --uninstall`: no Java, and it can be put back; the SDK manager finds packages by
+  their folders). On the owner's Mac: `android-37.0 android-wear-signed arm64-v8a`, 2.3 GB.
+
+### 12.9 Small changes
+
+**[Change]** (F-079)
+
+- `app-caches`: `com.apple.SwiftUI.Drag-<UUID>` folders (44 on the owner's Mac, 1–3 MB each) are copies SwiftUI
+  writes for a drag out of an app; the drop target copies the file during the drop, and the folder stays. A folder
+  with that name prefix whose own `st_mtime` (`lstat`) is more than 24 hours old is `safe` with no note; a younger one
+  stays `review` + `macOSComponent`.
+- `simulator-runtimes`: the second iOS 27.2 runtime on the owner's Mac (24B91016s, 8.3 GB) is already a candidate: its
+  `runtimeIdentifier` is `…SimRuntime.iOS-27-2-iPhone19-4`, a device-specific runtime no device uses, while the
+  release runtime `…iOS-27-2` (24B8117) is used by 15 devices and stays. No matching by version or build is added (a
+  newer build may be the one Xcode needs). Only the name changes, because both read `iOS 27.2 (<build>)`:
+  `displayName` adds the variant, the `-`-joined parts of the last identifier component after the all-digit version
+  parts: `iOS 27.2 (24B91016s, iPhone19-4)`. `slug` (the candidate id) does not change.
+- Gradle, checked: `~/.gradle/caches` (15 GB) is one `pkg-caches` candidate and already holds `build-cache-1`
+  (6.4 GB), `modules-2` and the per-version folders with their `transforms`. No change. `~/.gradle/wrapper/dists`,
+  `jdks` and `daemon` stay out (open question 4).
+
+### 12.10 Later: duplicate large files
+
+**[New]** (F-080, not in v0.6.0) Design only; built in a later milestone.
+
+- Input: the large-file table (§12.1), so only files of at least 50 MiB, never a walk.
+- Steps, each on the survivors of the previous: group by `logical`; drop members of the same APFS clone family
+  (`sharesAllBlocks` with equal `cloneID`: they share blocks, removing one frees nothing) and equal `fileID` (hard
+  links); hash the first and last 64 KiB; then a full SHA-256 of the rest, read with `F_NOCACHE` and `F_RDAHEAD`, at
+  low I/O priority, stoppable with the `CancelToken`. Files read: only same-size candidates.
+- Runs only on request (`fil dupes`, an app button), never during `list`: it reads file contents.
+- Output: groups of identical files; each group keeps the one added first; the others are `review` file candidates
+  of rule `duplicates` (Trash), never preselected. Later option: replace a copy with an APFS clone (`clonefile`)
+  instead of moving it.
+- Excluded subtrees and packages as in §12.2; Photos and Music libraries never.
+
+### 12.11 Rule order and ids after M10
+
+`xcode-derived`, `xcode-device-support`, `simulators-unavailable`, `simulator-runtimes`, `xcode-archives`,
+`android-system-images`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `tagged-caches`, `app-caches`,
+`app-data-caches`, `logs`, `docker`, `old-installers`, `large-old-files`, `trash`. The file rules run last but before
+`trash`, so every folder rule has claimed its paths first.
+
+### 12.12 The app
+
+**[Exists]** The Cleanup tab builds its groups from `Rules.all` (`Sources/AppCore/CleanupList.swift:26`) and the
+CLI's completions from the same list, so a new rule appears in both without code. **[New]** (each item) Still needed
+in `Sources/FilApp`, for each new rule and note: `rule.<id>.title` and `rule.<id>.explanation` with `tr` in
+`Localizable.xcstrings` (test 13 of 09 §16.2 fails without them), and a case in `CandidateText.text`
+(`CleanupView.swift:224`, an exhaustive `switch`: a new `CandidateNote` case does not compile without it). No AppCore
+change; file candidates and the `C` root go through `Cleanup.executeReporting` as before.
+
+### 12.13 Tests (fixtures only)
+
+All in `Tests/CleanCoreTests` (new `GenericRulesTests.swift`) and `Tests/ScanCoreTests`, on fixtures from
+`TestSupport`; never the real home, `~/.Trash`, `/private/var/folders`, a running app or emulator. Fake `Trasher`,
+fake `isInUse`, fake `CommandRunner` for git, fixture `userCacheRoot`.
+
+| Test | Covers | Issue |
+|---|---|---|
+| a fixture with every marker name (and `next.config.mjs`, a `.git` file, a folder named `package.json`) gets exactly the expected bits; `newestModified` equals the newest file `mtime` set with `utimes`; a full scan and an update after touching a file agree; the snapshot round-trips both | §12.1 | F-070 |
+| files of 49 and 51 MiB with `largeFileMin` 50 MiB: one record with name, sizes and the three times set by `utimes`/`setattrlist`; a hard-linked and a cloned large file carry `links` and `sharesAllBlocks`; an update after deleting it drops the record; snapshot round-trip | §12.1 | F-071 |
+| `makeFile`: regular file passes; symlink, folder, second hard link, other inode → nil; re-check of a file candidate that was replaced or became a folder → `pathChanged`; fake `isInUse` true → not reported | §12.2 | F-072 |
+| an item inside each excluded subtree (`.Trash`, `.android`, `x.utm`, `Foo.app`, `Library/Developer/CoreSimulator`) is never a candidate of a generic rule | §12.2 | F-072 |
+| location A: a Chromium folder with `Code Cache`, `GPUCache`, `Cache/Cache_Data`, `Service Worker/CacheStorage`, `Local Storage`, `IndexedDB`: the four caches are candidates with the right safety, `Local Storage` and `IndexedDB` never; a lone `Cache` folder without the Chromium siblings is not | §12.3 | F-073 |
+| B, C, D: Crashpad `completed` yes, `pending` no; container `com.example/Data/Library/Caches` safe, `com.apple.x` review; group container review; running bundle id hides C; per-owner total under 50 MiB → nothing | §12.3 | F-073 |
+| E with a fixture `C`: `org.example.app/com.apple.gpuarchiver` candidate, `org.example.app/other`, `T/x`, `X/y` never; running `org.example.app` hides `org.example.app.helper/com.apple.metal`; `C` a symlink or owned by someone else → nothing; execute moves a `C` item (fake Trasher), refuses `C` itself, a path outside home and `C`, and an ancestor swapped for a symlink | §12.4 | F-074 |
+| CACHEDIR.TAG with the signature → candidate; wrong signature or under `Library` → not; a tagged folder inside another tagged folder → only the top | §12.5 | F-076 |
+| each ecosystem row of §12.6 matches with its marker and not without; `~/.gradle` never; staleness: sources touched 400 days ago vs 2 days ago orders the stale project first; a `node_modules` tracked by git (fake runner lists a file below it) is dropped; git failing drops that repository's matches with the skipped line; a match outside any repository needs no git | §12.6 | F-075 |
+| `old-installers`: `.dmg` added 40 days ago → candidate; 10 days → not; `.DMG` matches; `.dmg` inside `Foo.app` → not; `large-old-files`: 600 MiB untouched 200 days → candidate; accessed 10 days ago → not; hidden path, `Library`, `.qcow2`, hard link, clone → not; 201 files → 200 | §12.7 | F-077 |
+| SDK with two images, one named by an AVD (relative with trailing `/`; absolute below the SDK; `path=` outside `~/.android/avd`; `gradle-managed`) → only the other; AVD without `config.ini` or without `image.sysdir` → nothing | §12.8 | F-078 |
+| `SwiftUI.Drag` 2 days old → safe, 1 hour → review; runtime `displayName` with and without a variant; slug unchanged | §12.9 | F-079 |
+
+`CatalogTests` and `CompletionTests` must pass after each item (they check every rule in `Rules.all`).
+
+### 12.14 M10 decisions and open questions
+
+The owner confirms or reverts each in F-082. A reverted decision changes this section first.
+
+- **D22** (owner decision) Virtual machines and emulators are left alone: no Android emulator snapshot rule, no rule for
+  available simulator devices, nothing in UTM, Parallels, VMware, OrbStack, Docker data (except the `docker` rule) or
+  Claude `vm_bundles`; the generic rules skip those subtrees by name.
+- **D23** M10 finds data by layout and markers (Chromium cache layout, container caches, Metal shader caches, the
+  CACHEDIR.TAG standard, per-ecosystem project markers), not with one rule per app.
+- **D24** The scan records folder facts (marker bits, newest modification time) and a large-file table (≥ 50 MiB) as
+  part of every scan, at the cost of three time attributes per entry and 8 bytes per folder, within the budget of
+  chapter 01 §12; if the budget is missed, `ATTR_CMN_ACCTIME` is dropped first (`large-old-files` then uses modified
+  and added only).
+- **D25** A cache in use by any process (`proc_listpidspath`) is not reported; a cache of a running app (C, E) is not
+  reported.
+- **D26** `app-data-caches` reports an owner's caches only when they reach 50 MiB together; Chromium caches and
+  Metal caches are `safe`, Service Worker storage, group containers and Apple items `review`.
+- **D27** `old-installers`: `.dmg`, `.pkg`, `.zip`, `.xip` in `~/Downloads` added more than 30 days ago, `review`.
+- **D28** `large-old-files`: at least 500 MiB, untouched (changed, added and read) for more than 180 days, outside
+  `Library` and hidden folders, at most 200, `review`.
+- **D29** A folder tracked by git is never a project artifact; without a working `git`, artifacts inside repositories
+  are not listed.
+- **D30** The first Trash move outside home is the per-user cache folder `C`, and only `C`.
+- **D31** Duplicates are designed (§12.10) but built later; they read file contents and run only on request.
+- **D32** The Maestro output folder (12 GB) gets no rule of its own (D23); its big runs are not reachable by
+  `large-old-files` (hidden folder) either. Open question 5.
+
+Open questions:
+
+1. AVD and SDK folders outside the defaults (`ANDROID_AVD_HOME`, `ANDROID_HOME`): only the defaults for now; the app
+   starts from launchd and does not see shell variables.
+2. Should `pkg-caches` skip `~/.gradle/caches` while a Gradle daemon runs? With D25 the in-use check could be applied
+   to `pkg-caches` too.
+3. A sub-heading per owner app inside `app-data-caches` in the app's list (an app change), or the owner on each row
+   as now?
+4. `~/.gradle/wrapper/dists` and `~/.gradle/jdks`: add to `pkg-caches` as `review`?
+5. Hidden tool output folders such as `~/.maestro/tests`: a generic "big folder of timestamped runs" rule, or leave
+   them to the Disk Map?
+
 ## As built
 
 ## Glossary additions
@@ -686,7 +1038,11 @@ the test must prove §5.3's claim that hanging tools cost one timeout, not one e
   `docker:build-cache`, `docker:dangling-images`.
 - Rule ids: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`, `simulator-runtimes`,
   `xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`, `logs`, `docker`,
-  `trash`.
+  `trash`; M10: `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`, `large-old-files`;
+  later: `duplicates`.
+- M10: folder facts (`DirMarker` bits, `newestModified`), large-file table (`LargeFile`, `largeFileMin`), file
+  candidate (`isFile`), in-use check (`isInUse`), excluded subtrees, owner label, Chromium data folder, per-user cache
+  folder `C` (`userCacheRoot`), CACHEDIR.TAG signature, staleness (`daysSinceChange`).
 - `CandidateNote` cases: `appRunning`, `macOSComponent`, `emptyTrashInFinder`, `projectArtifact`,
   `simulatorRuntime`, `dockerEstimate`, `customCacheLocation` (new, #2).
 - `skippedCommands`: one line per tool that was skipped, failed or timed out.

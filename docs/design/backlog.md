@@ -744,3 +744,148 @@ Spec: [10-space-back.md](10-space-back.md). F-060 is not used (#60 is the M8 pul
   - One issue lists decisions D13–D21 of 10 §9 (D16 with its alternative) and the open questions of 10 §10, each
     with the choice made for now and "Confirm or revert".
   - Closed when the owner has confirmed or reverted each; a reverted decision changes chapter 10 first.
+
+## M10 · More space
+
+Spec: [04 §12](04-cleanup.md#12-m10--more-space-finding-reclaimable-data-generically). F-069 is not used (#69 is the
+M9 pull request). Owner decision: virtual machines and emulators are left alone (04 D22).
+
+### F-069 · not used
+
+- Number taken by pull request #69 (M9, Space back).
+
+### F-070 · ScanCore: folder facts (marker files, newest modification time)
+
+- **Area** scan · **Owner** macos-engineer (opus: engine, snapshot) · **Priority** P0 · **Depends on** — ·
+  **Chapters** 04 §12.1; 01 §3.2, §3.4, §5.1, §12; 03 §5.2, §6.5
+- **Acceptance**
+  - `DirMarker` (`OptionSet`, the 18 names of 04 §12.1), `DirNode.markers: UInt32` and `newestModified: UInt32`;
+    `MemoryLayout<DirNode>.stride == 112`; `ATTR_CMN_MODTIME`, `ATTR_CMN_ACCTIME`, `ATTR_CMN_ADDEDTIME` in the request
+    of 01 §3.2 (`ACCTIME`/`ADDEDTIME` parsed and passed on for F-071).
+  - Full scan, shallow re-read and rescan set both fields; snapshot mode bit 2 and section tag 8 (must-understand) as
+    in 03 §6.5; a pre-M10 snapshot is rejected and rebuilt by one full scan.
+  - `swift test --filter ScanCoreTests` passes with the F-070 test of 04 §12.13 (bits, `newestModified` set with
+    `utimes`, update equals full scan, snapshot round-trip); sizes unchanged (`scripts/verify.sh` passes).
+  - `scripts/bench.sh` (scan-tester): `--full` within the 01 §12 budget; the result and the before/after median go in
+    01 "As built". Over budget: drop `ACCTIME` (04 D24) and measure again.
+  - Reviewed in a fresh context with `/code-review` before commit (engine hot path).
+
+### F-071 · ScanCore: large-file table
+
+- **Area** scan · **Owner** macos-engineer (opus: engine, snapshot) · **Priority** P1 · **Depends on** F-070 ·
+  **Chapters** 04 §12.1; 01 §3.4, §5.2; 03 §5.2, §6.5
+- **Acceptance**
+  - `LargeFile`, `DiskTree.largeFiles`, `ScanOptions.largeFileMin` (default 50 MiB) as in 01 §5.2; records replaced on
+    re-read, dropped and remapped by `compact`; mode bit 3 and section tag 9 as in 03 §6.5.
+  - `swift test --filter ScanCoreTests` passes with the F-071 test of 04 §12.13 (49/51 MiB, times, hard link,
+    clone, update after delete, round-trip).
+  - `scripts/bench.sh`: within budget; peak memory on the bench tree reported in 01 "As built".
+  - Reviewed with `/code-review` before commit.
+
+### F-072 · CleanCore: file candidates, in-use check, excluded subtrees
+
+- **Area** clean · **Owner** macos-engineer (opus: removal safety) · **Priority** P0 · **Depends on** — ·
+  **Chapters** 04 §12.2, §7.2
+- **Acceptance**
+  - `Candidate.isFile`, `RuleContext.makeFile`, the file branch of the re-check (§7.2 step 4: `S_IFREG`,
+    `st_nlink == 1`), `RuleContext.isInUse` (`proc_listpidspath`, seam), `Rules.excludedSubtrees` and
+    `excludedPackageSuffixes`, `CandidateNote.appData(app:)` with its `CandidateText` case and `tr` string.
+  - `swift test` passes with the F-072 tests of 04 §12.13; no existing rule's candidates change (the existing
+    CleanCore tests pass unchanged).
+  - Reviewed with `/code-review` before commit (changes the Trash re-check).
+
+### F-073 · CleanCore: `app-data-caches` in the home folder (Chromium, containers, Crashpad)
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P0 · **Depends on** F-072 · **Chapters** 04 §12.3
+- **Acceptance**
+  - Rule `app-data-caches` after `app-caches` with locations A–D of 04 §12.3, per-owner 50 MiB threshold, in-use and
+    running checks, safety per row; `rule.app-data-caches.title`/`.explanation` with `tr`.
+  - `swift test` passes with the A–D tests of 04 §12.13 (`CatalogTests`, `CompletionTests` included).
+  - By hand on the owner's Mac (orchestrator): `fil list --json | jq '[.candidates[] | select(.rule=="app-data-caches")] | length'`
+    is > 0; no listed path contains `Local Storage`, `IndexedDB`, `Cookies` or `com.utmapp.UTM`; a browser that is
+    running has no item.
+
+### F-074 · CleanCore: `app-data-caches` in the per-user cache folder (Metal shader caches)
+
+- **Area** clean · **Owner** macos-engineer (opus: first Trash move outside home) · **Priority** P1 · **Depends on**
+  F-073 · **Chapters** 04 §12.3 (E), §12.4, §7.2
+- **Acceptance**
+  - `Cleanup.userCacheDirectory()`, `ToolEnvironment.userCacheRoot`, `ToolQueries.userCaches` (measures with
+    `Scanner.scan`), location E, ids `app-data-caches:C/<…>`, the second re-check root in `execute`/`executeReporting`.
+  - `swift test` passes with the E tests of 04 §12.13; `grep -rn "var/folders" Tests` shows only fixture paths.
+  - By hand (orchestrator): with Blender not running, `fil list` shows
+    `C/org.blenderfoundation.blender/com.apple.gpuarchiver` (about 29 GB) as `safe`; `fil clean <its id> --yes` moves
+    it to `~/.Trash`; Blender starts and renders afterwards.
+  - Reviewed with `/code-review` before commit.
+
+### F-075 · CleanCore: `project-artifacts` by ecosystem, git-tracked folders out, stale projects first
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-070, F-072 · **Chapters** 04 §12.6
+- **Acceptance**
+  - The ecosystem table of 04 §12.6 from `DirMarker` bits (no `lstat` of manifests), excluded subtrees, the git query
+    (batches, environment, timeout, fail-safe line), `daysSinceChange` in one reverse pass, stalest-first order in
+    `Cleanup.scan`; the note text `<kind>, project untouched <n> days` in CLI and `CandidateText` (`tr`).
+  - `swift test` passes with the F-075 tests of 04 §12.13 (fake runner for git).
+  - `fil list --timings` on the owner's home: `project-artifacts` under 2 s (git queries included).
+
+### F-076 · CleanCore: `tagged-caches` (CACHEDIR.TAG)
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P2 · **Depends on** F-070, F-072 · **Chapters** 04 §12.5
+- **Acceptance**
+  - Rule `tagged-caches` after `project-artifacts`: marker bit, 43-byte signature read, top-most, outside `Library`
+    and excluded subtrees, in-use skip, `review`; catalog strings with `tr`.
+  - `swift test` passes with the F-076 tests of 04 §12.13.
+
+### F-077 · CleanCore: `old-installers` and `large-old-files`
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-071, F-072 · **Chapters** 04 §12.7
+- **Acceptance**
+  - Both rules from `tree.largeFiles` with file candidates, the filters and limits of 04 §12.7, notes
+    `installer(daysSinceAdded:)` and `largeOld(daysUntouched:)` with `CandidateText` cases and `tr`; both `review`.
+  - `swift test` passes with the F-077 tests of 04 §12.13; `CleanupSelection` never preselects them (review).
+  - By hand: `fil clean large-old-files` (dry run) lists only files, none under `~/Library`, a hidden folder or a VM.
+
+### F-078 · CleanCore: `android-system-images`
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P2 · **Depends on** — · **Chapters** 04 §12.8
+- **Acceptance**
+  - Rule after `xcode-archives` as in 04 §12.8 (image detection, `image.sysdir.<n>` from every AVD config, fail-safe),
+    note `androidSystemImage(name:)` with `CandidateText` and `tr`; nothing inside `~/.android` is ever a candidate.
+  - `swift test` passes with the F-078 tests of 04 §12.13.
+  - By hand: `fil list` on the owner's Mac shows `system-images/android-37.0/android-wear-signed/arm64-v8a` and not
+    `google_apis_playstore` (used by 8 AVDs).
+
+### F-079 · CleanCore: old SwiftUI drag copies are safe; device-specific runtime names
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P3 · **Depends on** — · **Chapters** 04 §12.9
+- **Acceptance**
+  - `app-caches`: `com.apple.SwiftUI.Drag-*` older than 24 h → `safe`, no note; `SimRuntime.displayName` with the
+    variant; `slug` unchanged.
+  - `swift test` passes with the F-079 tests of 04 §12.13.
+
+### F-080 · Duplicate large files (later)
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P3 · **Depends on** F-071, F-072 · **Chapters** 04 §12.10
+- Not in M10 or v0.6.0; kept here so the number stays in order. Needs its own milestone and CLI design (05) first.
+- **Acceptance** (when scheduled): the steps of 04 §12.10; clones and hard links never reported as duplicates; runs
+  only on request and stops with a `CancelToken`.
+
+### F-081 · README, CHANGELOG and CLAUDE.md for M10
+
+- **Area** ops · **Owner** release-engineer · **Priority** P2 · **Depends on** F-073–F-078 · **Chapters** 04 §12
+- **Acceptance**
+  - `README.md` "Safety model" and `## App`: the new rules in one line each (caches inside app data, folders marked as
+    caches, old installers, large and old files, unused Android system images); the per-user cache folder is the only
+    place outside home Fil moves items from; virtual machines and emulators are never touched.
+    `swift test --filter ReadmeParityTests` passes.
+  - `CLAUDE.md`: milestones M1–M10; "Deleting user files means moving them to the Trash" unchanged.
+  - `CHANGELOG.md` `[Unreleased]` lists the M10 additions and the one-time full scan (snapshot mode bits).
+
+### F-082 · Owner decisions for M10
+
+- **Area** design · **Owner** owner (issue written by designer) · **Priority** P1 · **Depends on** — · **Chapters**
+  04 §12.14
+- **Acceptance**
+  - One issue lists D22–D32 and the open questions of 04 §12.14, each with the choice made for now and "Confirm or
+    revert"; it says that virtual machines and emulators are excluded by owner decision.
+  - Closed when the owner has confirmed or reverted each; a reverted decision changes 04 §12 first.

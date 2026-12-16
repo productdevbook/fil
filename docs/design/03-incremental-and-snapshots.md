@@ -247,6 +247,10 @@ its subtree.
   every multiply-linked file lands in `DirOutcome.deferredLinks`; clone members land in `cloneMembers`.
 - Strict mode: `tree.hardlinks.unattributed` after the reads → `unattributedHardLink(paths:)`.
 
+**[Change] (F-070, F-071)** A re-read sets the node's `markers` and `newestModified` from the new listing and
+replaces the directory's `largeFiles` records with the listing's; a rescanned subtree gets them as a full scan does.
+An update therefore leaves the same facts as a full scan of the same disk (test in chapter 04 §12.13).
+
 Result per re-read id (`Incremental.swift:166-223`):
 
 | Outcome | Action |
@@ -523,6 +527,18 @@ add it to the `snapshot load` line. `nil`-returning behaviour is otherwise uncha
 - `advance` also refuses a tree that an update changed (`DiskTree.changedSinceSave`, set when `apply` does any work,
   cleared by `save`): a mount or unmount changes the tree with 0 events, so `report.events == 0` no longer proves the
   tree unchanged.
+
+- **[Change] (F-070, F-071)** Two new sections and two mode bits, no version bump:
+  - Mode byte bit 2 = folder facts recorded, bit 3 = large-file table recorded (with `largeFileMin` stored in the
+    large-files section). Every scan sets both. A snapshot without them (written before M10) fails rule 4 and is
+    rebuilt by one full scan, so facts are never missing from a loaded tree.
+  - Section tag `8`, must-understand (bit 31 set): folder facts. Payload: count u32 (equals the node count, else
+    `corrupt`), then per node in id order `markers` u32, `newestModified` u32.
+  - Section tag `9`, must-understand: large files. Payload: `largeFileMin` i64, count u32, then per record `dir` i32 ·
+    `name` string · `alloc` i64 · `logical` i64 · `fileID` u64 · `cloneID` u64 · `flags` u8 (bit 0
+    `sharesAllBlocks`) · `links` u32 · `modified` i64 · `accessed` i64 · `added` i64. `dir` must be a live node id,
+    else `corrupt`; count bounded like the other tables.
+  - Older format-6 readers reject these files (bit 31), which is wanted: they would drop the facts on save.
 
 ## 7. Update failures
 
