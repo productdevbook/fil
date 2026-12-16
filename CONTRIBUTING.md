@@ -27,6 +27,13 @@ These are not negotiable; PRs that break them will not be merged.
 
 Changes to the scan engine should include a before/after benchmark and a comparison against `du`.
 
+## Rule packs
+
+Rule packs teach Fil which folders of an app or tool can go to the Trash: one JSON file per app in `rules/packs/`, no code. How to write one, the safety rules and what is never accepted: [rules/README.md](rules/README.md).
+Check a pack with `fil rules lint rules/packs/<id>.json` and see what it finds with `fil rules test rules/packs/<id>.json` (it only lists).
+Open the pull request with the rule pack template and include both outputs and your evidence for each folder.
+Packs only ever move folders to the Trash.
+
 ## Pull requests
 
 - Keep each PR focused on one change.

@@ -165,6 +165,7 @@ Without Full Disk Access, macOS hides folders such as `~/Library/Mail`, `~/Libra
 - `Sources/fil`: the `fil` command-line tool.
 - `Sources/AppCore`: the app's logic without UI (scan session, tree view, view model, guards).
 - `Sources/FilApp`: the SwiftUI app, built into `Fil.app` by `scripts/build-app.sh`.
+- `rules/`: rule packs (`rules/packs/*.json`, compiled into the binary), their JSON Schema and the guide to writing one, [rules/README.md](rules/README.md).
 
 ## Contributing
 

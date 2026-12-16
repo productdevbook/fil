@@ -752,6 +752,64 @@ struct RulePackTests {
         #expect(RulePacks.bundled.map(\.id).contains("discord"))
     }
 
+    // MARK: Schema (§9.3)
+
+    static func schema() throws -> [String: Any] {
+        let data = try Data(contentsOf: URL(fileURLWithPath: repoRoot + "/rules/rule-pack.schema.json"))
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test("the schema file equals PackSchema; its enums equal the Swift enums; objects allow no other keys")
+    func schemaEnums() throws {
+        let text = try String(contentsOfFile: Self.repoRoot + "/rules/rule-pack.schema.json", encoding: .utf8)
+        #expect(text == PackSchema.text, "run `fil rules schema > rules/rule-pack.schema.json`")
+        let top = try Self.schema()
+        #expect(top["$schema"] as? String == "https://json-schema.org/draft/2020-12/schema")
+        #expect(top["additionalProperties"] as? Bool == false)
+        let defs = try #require(top["$defs"] as? [String: Any])
+        let entry = try #require(defs["entry"] as? [String: Any])
+        #expect(entry["additionalProperties"] as? Bool == false)
+        let props = try #require(entry["properties"] as? [String: Any])
+        func values(_ object: Any?) -> [String]? { (object as? [String: Any])?["enum"] as? [String] }
+        let when = (props["when"] as? [String: Any])?["properties"] as? [String: Any]
+        let regenerates = (props["regenerates"] as? [String: Any])?["properties"] as? [String: Any]
+        #expect(values(props["kind"]) == PackKind.allCases.map(\.rawValue))
+        #expect(values(props["safety"]) == Safety.allCases.map(\.rawValue))
+        #expect(values(props["match"]) == PackMatch.allCases.map(\.rawValue))
+        #expect(values(when?["appRunning"]) == PackAppRunning.allCases.map(\.rawValue))
+        #expect(values(regenerates?["by"]) == PackRegenerator.allCases.map(\.rawValue))
+        // Every object in the schema is closed.
+        func objects(_ v: Any, _ path: String) -> [String] {
+            if let a = v as? [Any] { return a.enumerated().flatMap { objects($1, "\(path)[\($0)]") } }
+            guard let d = v as? [String: Any] else { return [] }
+            var open: [String] = []
+            if d["type"] as? String == "object", d["additionalProperties"] as? Bool != false { open.append(path) }
+            return open + d.flatMap { objects($1, path + "." + $0) }
+        }
+        #expect(objects(top, "$").isEmpty)
+    }
+
+    @Test("every key a bundled pack uses is a property of the schema")
+    func packsUseSchemaKeys() throws {
+        let top = try Self.schema()
+        let defs = try #require(top["$defs"] as? [String: Any])
+        func keys(_ def: Any?) -> Set<String> {
+            Set(((def as? [String: Any])?["properties"] as? [String: Any])?.keys ?? [:].keys)
+        }
+        let topKeys = keys(top)
+        let entryKeys = keys(defs["entry"])
+        let folder = Self.repoRoot + "/rules/packs"
+        for file in try FileManager.default.contentsOfDirectory(atPath: folder) where file.hasSuffix(".json") {
+            let data = try Data(contentsOf: URL(fileURLWithPath: folder + "/" + file))
+            let pack = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(pack["$schema"] as? String == "../rule-pack.schema.json", "\(file)")
+            #expect(Set(pack.keys).isSubset(of: topKeys), "\(file)")
+            for e in pack["entries"] as? [[String: Any]] ?? [] {
+                #expect(Set(e.keys).isSubset(of: entryKeys), "\(file): \(e["id"] ?? "")")
+            }
+        }
+    }
+
     @Test("decoding every bundled pack is fast (chapter 11 §5.3: under 20 ms in a release build)")
     func bundledDecodingTime() {
         let clock = ContinuousClock()
