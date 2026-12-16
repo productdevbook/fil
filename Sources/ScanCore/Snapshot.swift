@@ -361,7 +361,8 @@ public enum Snapshot {
             let mode = r.get(UInt8.self)
             guard r.ok else { return .failure(.corrupt) }
             guard fileVersion == version else { return .failure(.otherVersion(fileVersion)) }
-            guard mode == modeByte(privateSize: privateSize, crossDevices: crossDevices, largeFiles: largeFileMin != nil)
+            guard
+                mode == modeByte(privateSize: privateSize, crossDevices: crossDevices, largeFiles: largeFileMin != nil)
             else {
                 return .failure(.otherMode)
             }

@@ -110,7 +110,9 @@ struct GenericRulesTests {
             let idle = try #require(ctx.node("idle"))
             #expect(ctx.make(rule: "r", node: busy, safety: .safe, generic: true) == nil)
             #expect(!snap.contains(f.path("idle")))
-            #expect(ctx.make(rule: "r", node: idle, safety: .safe, generic: true) != nil, "tree path \(ctx.tree.path(of: idle)) \(ctx.home)")
+            #expect(
+                ctx.make(rule: "r", node: idle, safety: .safe, generic: true) != nil,
+                "tree path \(ctx.tree.path(of: idle)) \(ctx.home)")
         }
     }
 

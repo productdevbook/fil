@@ -236,7 +236,8 @@ public enum Cleanup {
                 // (§12.4); anything else, `C` itself included, is refused.
                 guard let id = c.fileID,
                     stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id, isFile: c.isFile)
-                        || stillSameUserCache(path: c.path, root: userCacheRoot, homeDev: homeDev, id: id, isFile: c.isFile)
+                        || stillSameUserCache(
+                            path: c.path, root: userCacheRoot, homeDev: homeDev, id: id, isFile: c.isFile)
                 else {
                     results.append((c, .failed(.pathChanged)))
                     continue

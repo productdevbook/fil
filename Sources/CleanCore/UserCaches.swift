@@ -100,7 +100,8 @@ extension UserCaches {
         }
         for app in outer {
             let frameworks = app + "/Contents/Frameworks"
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: frameworks)) ?? [] where name.hasSuffix(".app") {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: frameworks)) ?? []
+            where name.hasSuffix(".app") {
                 apps.insert(frameworks + "/" + name)
             }
         }

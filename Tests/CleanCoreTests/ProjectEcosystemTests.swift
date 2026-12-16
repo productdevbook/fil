@@ -25,7 +25,9 @@ final class GitRunner: CommandRunner, @unchecked Sendable {
     }
 
     func run(_ argv: [String], timeout: Duration, environment: [String: String?]) async -> CommandResult {
-        lock.withLock { log.append(argv); envs.append(environment) }
+        lock.withLock {
+            log.append(argv); envs.append(environment)
+        }
         return answer(argv)
     }
 }
@@ -35,7 +37,9 @@ private func environment(_ f: Fixture, runner: any CommandRunner, git: String? =
         home: f.root, runner: runner, locate: { $0 == "git" ? git : nil }, timeout: .seconds(3))
 }
 
-private func artifacts(_ scan: Cleanup.Scan) -> [Candidate] { scan.candidates.filter { $0.ruleId == "project-artifacts" } }
+private func artifacts(_ scan: Cleanup.Scan) -> [Candidate] {
+    scan.candidates.filter { $0.ruleId == "project-artifacts" }
+}
 
 private func runTool(_ tool: String, _ args: [String]) -> Int32 {
     let p = Process()
@@ -121,7 +125,9 @@ struct ProjectEcosystemTests {
             try f.mk(".Trash/p/node_modules/f", bytes: 2 << 20)
             let scan = try await scanCandidates(f)
             #expect(
-                Set(artifacts(scan).map(\.id)) == ["project-artifacts:app/node_modules", "project-artifacts:venv/.venv"])
+                Set(artifacts(scan).map(\.id)) == [
+                    "project-artifacts:app/node_modules", "project-artifacts:venv/.venv",
+                ])
         }
     }
 
@@ -142,10 +148,11 @@ struct ProjectEcosystemTests {
             try f.mk("old/.git/HEAD", bytes: 10)
             let scan = try await scanWithTools(f, environment(f, runner: GitRunner { _ in .success("") }))
             let list = artifacts(scan)
-            #expect(list.map(\.id) == [
-                "project-artifacts:old/node_modules", "project-artifacts:mid/node_modules",
-                "project-artifacts:new/node_modules",
-            ])
+            #expect(
+                list.map(\.id) == [
+                    "project-artifacts:old/node_modules", "project-artifacts:mid/node_modules",
+                    "project-artifacts:new/node_modules",
+                ])
             #expect(list[0].note?.description == "node_modules, project untouched 400 days")
             #expect(list[1].note?.description == "node_modules, project untouched 30 days")
             #expect(list[2].note?.description == "node_modules, project untouched 0 days")
@@ -174,10 +181,13 @@ struct ProjectGitTests {
             let runner = GitRunner { _ in .success("a/node_modules/dep/index.js\0") }
             let scan = try await scanWithTools(f, environment(f, runner: runner))
             #expect(
-                Set(artifacts(scan).map(\.id)) == ["project-artifacts:repo/b/node_modules", "project-artifacts:free/node_modules"])
+                Set(artifacts(scan).map(\.id)) == [
+                    "project-artifacts:repo/b/node_modules", "project-artifacts:free/node_modules",
+                ])
             #expect(runner.calls.count == 1)  // one query for the repository; `free` needs none
             let argv = try #require(runner.calls.first)
-            #expect(Array(argv.prefix(7)) == ["/fake/bin/git", "-C", f.root + "/repo", "ls-files", "-z", "--cached", "--"])
+            #expect(
+                Array(argv.prefix(7)) == ["/fake/bin/git", "-C", f.root + "/repo", "ls-files", "-z", "--cached", "--"])
             #expect(Set(argv.dropFirst(7)) == ["a/node_modules", "b/node_modules"])
             let env = try #require(runner.environments.first)
             #expect(env["GIT_OPTIONAL_LOCKS"] == .some("0"))
@@ -190,7 +200,8 @@ struct ProjectGitTests {
     func failSafe() async throws {
         try await Fixture.withAsync("home") { f in
             try fixture(f)
-            let failed = try await scanWithTools(f, environment(f, runner: GitRunner { _ in .failed("exit 128: dubious ownership") }))
+            let failed = try await scanWithTools(
+                f, environment(f, runner: GitRunner { _ in .failed("exit 128: dubious ownership") }))
             #expect(artifacts(failed).map(\.id) == ["project-artifacts:free/node_modules"])
             #expect(
                 failed.skippedCommands.contains(
@@ -249,7 +260,10 @@ struct ProjectGitTests {
             try Data("ignored/node_modules\n".utf8).write(to: URL(fileURLWithPath: f.path("repo/.gitignore")))
             let git = ["-C", f.path("repo")]
             #expect(runTool("/usr/bin/git", git + ["init", "-q"]) == 0)
-            #expect(runTool("/usr/bin/git", git + ["add", "-f", "tracked/node_modules/f", "tracked/package.json", "ignored/package.json"]) == 0)
+            #expect(
+                runTool(
+                    "/usr/bin/git",
+                    git + ["add", "-f", "tracked/node_modules/f", "tracked/package.json", "ignored/package.json"]) == 0)
             let env = ToolEnvironment(
                 home: f.root, runner: SystemCommandRunner(workingDirectory: f.root),
                 locate: { $0 == "git" ? "/usr/bin/git" : nil }, timeout: .seconds(10))

@@ -79,7 +79,7 @@ public enum ToolLocator {
         "pip3": [
             "/Library/Developer/CommandLineTools/usr/bin/pip3",
             "/Applications/Xcode.app/Contents/Developer/usr/bin/pip3",
-        ]
+        ],
     ]
 
     public static func find(

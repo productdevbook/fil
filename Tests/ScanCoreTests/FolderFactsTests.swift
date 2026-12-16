@@ -112,7 +112,6 @@ struct FolderFactsTests {
         }
     }
 
-
     @Test("the snapshot round-trips both facts; one without the folder-facts mode bit is rejected")
     func snapshotRoundTrip() throws {
         try withSnapshotDir { dir in

@@ -71,7 +71,10 @@ struct UserCachesTests {
             let apple = try #require(got["app-data-caches:C/com.apple.thing/com.apple.metalfe"])
             #expect(apple.safety == .review && apple.note == .macOSComponent)
             #expect(got.count == 3)
-            #expect(!got.values.contains { $0.path.contains("/other") || $0.path.contains("/cache/T") || $0.path.contains("/cache/X") })
+            #expect(
+                !got.values.contains {
+                    $0.path.contains("/other") || $0.path.contains("/cache/T") || $0.path.contains("/cache/X")
+                })
         }
     }
 

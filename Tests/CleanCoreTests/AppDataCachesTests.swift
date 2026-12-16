@@ -24,7 +24,10 @@ struct AppDataCachesTests {
     }
 
     func chromium(_ f: Fixture, _ base: String, mb size: Int = 20) throws {
-        for d in ["Code Cache/js", "GPUCache", "Cache/Cache_Data", "Service Worker/CacheStorage", "Service Worker/ScriptCache"] {
+        for d in [
+            "Code Cache/js", "GPUCache", "Cache/Cache_Data", "Service Worker/CacheStorage",
+            "Service Worker/ScriptCache",
+        ] {
             try f.mk("\(base)/\(d)/f", bytes: size * Self.mb)
         }
         for d in ["Local Storage", "IndexedDB", "Session Storage"] { try f.mk("\(base)/\(d)/f", bytes: Self.mb) }
@@ -57,10 +60,11 @@ struct AppDataCachesTests {
             try f.mk("Library/Application Support/Odd/Code Cache/x", bytes: 60 * Self.mb)
             try f.mk("Library/Application Support/Odd/Cache/other/x", bytes: 60 * Self.mb)
             let got = try await run(f)
-            #expect(got.keys.sorted() == [
-                "app-data-caches:Library/Application Support/Odd/Code Cache",
-                "app-data-caches:Library/Application Support/Odd/GPUCache",
-            ])
+            #expect(
+                got.keys.sorted() == [
+                    "app-data-caches:Library/Application Support/Odd/Code Cache",
+                    "app-data-caches:Library/Application Support/Odd/GPUCache",
+                ])
         }
     }
 

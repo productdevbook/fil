@@ -138,7 +138,9 @@ extension Rules {
         var memo: [Int: Int] = [:]
         var byRepo: [Int: [Int]] = [:]
         for m in matches {
-            if let r = repository(of: Int(ctx.tree.nodes[m].parent), ctx, memo: &memo) { byRepo[r, default: []].append(m) }
+            if let r = repository(of: Int(ctx.tree.nodes[m].parent), ctx, memo: &memo) {
+                byRepo[r, default: []].append(m)
+            }
         }
         guard !byRepo.isEmpty else { return [] }
         let all = Set(byRepo.values.joined())
@@ -187,7 +189,8 @@ extension Rules {
                 return .tracked(hit)
             case .failed(let why): return .failed(repo: u.repo, repoPath: u.repoPath, reason: why)
             case .timedOut:
-                return .failed(repo: u.repo, repoPath: u.repoPath, reason: "timed out after \(timeout.components.seconds) s")
+                return .failed(
+                    repo: u.repo, repoPath: u.repoPath, reason: "timed out after \(timeout.components.seconds) s")
             }
         }
         var answers: [Answer] = []

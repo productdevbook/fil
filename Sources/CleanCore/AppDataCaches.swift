@@ -125,7 +125,8 @@ extension Rules {
             out.append(
                 Candidate(
                     id: "app-data-caches:C/\(item.relative)", ruleId: "app-data-caches", path: item.path,
-                    bytes: item.bytes, safety: apple || recent ? .review : .safe, note: apple ? .macOSComponent : .appData(app: owner),
+                    bytes: item.bytes, safety: apple || recent ? .review : .safe,
+                    note: apple ? .macOSComponent : .appData(app: owner),
                     removal: .trash, fileID: item.fileID))
         }
         return out
@@ -141,9 +142,11 @@ extension Rules {
         if isChromium {
             for (name, id) in names {
                 if chromiumCaches.contains(name) {
-                    matches.append(Match(node: id, owner: owner, safety: .safe, note: .appData(app: owner), isGroup: false))
+                    matches.append(
+                        Match(node: id, owner: owner, safety: .safe, note: .appData(app: owner), isGroup: false))
                 } else if name == "Cache", ctx.children(of: id).contains(where: { ctx.name(of: $0) == "Cache_Data" }) {
-                    matches.append(Match(node: id, owner: owner, safety: .safe, note: .appData(app: owner), isGroup: false))
+                    matches.append(
+                        Match(node: id, owner: owner, safety: .safe, note: .appData(app: owner), isGroup: false))
                 } else if name == "Service Worker" {
                     for sub in ctx.children(of: id) where chromiumOfflineCopies.contains(ctx.name(of: sub)) {
                         matches.append(
@@ -153,7 +156,8 @@ extension Rules {
             }
         }
         guard depth < 6 else { return }
-        for (name, id) in names where !(isChromium && (chromiumMarkers.contains(name) || chromiumCaches.contains(name) || name == "Cache"))
+        for (name, id) in names
+        where !(isChromium && (chromiumMarkers.contains(name) || chromiumCaches.contains(name) || name == "Cache"))
             && !hasPackageSuffix(name)
         {
             findChromium(ctx, id, owner: owner, depth: depth + 1, into: &matches)
@@ -171,7 +175,8 @@ extension Rules {
                 if names.isSuperset(of: ["completed", "pending"]),
                     let done = kids.first(where: { ctx.name(of: $0) == "completed" })
                 {
-                    matches.append(Match(node: done, owner: owner, safety: .safe, note: .appData(app: owner), isGroup: false))
+                    matches.append(
+                        Match(node: done, owner: owner, safety: .safe, note: .appData(app: owner), isGroup: false))
                 }
             } else if depth + 1 < 4, !hasPackageSuffix(name) {
                 findCrashpad(ctx, id, owner: owner, depth: depth + 1, into: &matches)
