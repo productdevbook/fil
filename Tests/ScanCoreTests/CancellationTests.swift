@@ -125,15 +125,17 @@ struct UpdateCancellationTests {
                 try f.mk("a/b", bytes: 5000)
                 let snap = try snapshot(f, in: dir)
                 let tree = try load(f, in: dir)
-                func barrierDirs() -> Set<String> {
-                    let tmp = NSTemporaryDirectory()
-                    let names = (try? FileManager.default.contentsOfDirectory(atPath: tmp)) ?? []
-                    return Set(names.filter { $0.hasPrefix("Fil-fsevents.") })
+                // A private root for this update's barrier folder: other suites' updates use the shared temp folder.
+                let root = NSTemporaryDirectory() + "Fil-cancel-barrier-\(UUID().uuidString)/"
+                try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(atPath: root) }
+                func barrierDirs() -> [String] {
+                    (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
                 }
-                let before = barrierDirs()
                 var o = ScanOptions()
                 o.faults.history.dropHistoryDone = true
                 o.faults.history.cancelOnHistoryWait = true
+                o.faults.history.barrierRoot = root
                 let token = CancelToken()
                 let start = ContinuousClock.now
                 let result = Incremental.update(tree, options: o, cancel: token)
@@ -143,15 +145,8 @@ struct UpdateCancellationTests {
                     return
                 }
                 #expect(elapsed < .seconds(2), "took \(elapsed)")
-                // Another test's update may hold its own barrier folder for a moment; ours is removed before the
-                // return, so whatever is new must be gone shortly.
-                let deadline = ContinuousClock.now + .seconds(5)
-                var left = barrierDirs().subtracting(before)
-                while !left.isEmpty && ContinuousClock.now < deadline {
-                    usleep(100_000)
-                    left = barrierDirs().subtracting(before)
-                }
-                #expect(left.isEmpty, "left behind: \(left)")
+                // Ours is removed before the update returns; the private root holds nothing else.
+                #expect(barrierDirs().isEmpty, "left behind: \(barrierDirs())")
                 try expectRecovers(f, in: dir, snapshot: snap)
             }
         }

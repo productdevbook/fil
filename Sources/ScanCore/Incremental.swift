@@ -850,7 +850,11 @@ final class EventHistory: @unchecked Sendable {
     private static func fetch(
         root: String, since: FSEventStreamEventId, cancel: CancelToken?, into history: EventHistory
     ) -> Result<EventHistory, UpdateFailure> {
-        guard let barrierDir = makeBarrierDir() else {
+        var tempRoot = NSTemporaryDirectory()
+        #if DEBUG
+            if let root = history.faults.barrierRoot { tempRoot = root }
+        #endif
+        guard let barrierDir = makeBarrierDir(in: tempRoot) else {
             return .failure(.streamFailed("barrier directory: \(String(cString: strerror(errno)))"))
         }
         let marker = barrierDir + "/barrier"
@@ -1121,8 +1125,8 @@ final class EventHistory: @unchecked Sendable {
     }
 
     /// A fresh directory of our own, resolved through symlinks (/var -> /private/var) as FSEvents reports it.
-    private static func makeBarrierDir() -> String? {
-        var template = Array((NSTemporaryDirectory() + "Fil-fsevents.XXXXXX").utf8CString)
+    private static func makeBarrierDir(in tempRoot: String) -> String? {
+        var template = Array((tempRoot + "Fil-fsevents.XXXXXX").utf8CString)
         guard let made = mkdtemp(&template) else { return nil }
         guard let real = realpath(made, nil) else {
             rmdir(made)

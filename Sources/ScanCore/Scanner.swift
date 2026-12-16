@@ -915,6 +915,9 @@ struct DirReader {
         var extraFlags: FSEventStreamEventFlags = 0
         /// The run's token is cancelled when the wait for HistoryDone starts.
         var cancelOnHistoryWait = false
+        /// The folder (with a trailing slash) holding the update's barrier folder instead of the temporary folder, so a
+        /// test sees only its own.
+        var barrierRoot: String?
     }
 
     extension DirReader {
