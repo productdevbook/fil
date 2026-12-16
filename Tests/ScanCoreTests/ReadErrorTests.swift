@@ -473,3 +473,29 @@ struct GoneDuringScanTests {
         }
     }
 }
+
+@Suite("A folder that becomes readable again (chosen events)")
+struct PermissionRestoredTests {
+    /// The same change replayed with chosen events, so each way FSEvents may report it is covered every run: the
+    /// chmod may reach the stream as an event on the folder, on its parent, or both. With the parent's event only, the
+    /// folder is walked as a child that became listable again, and its totals must include what that walk found.
+    @Test(
+        "a folder that becomes readable again is walked, whichever folder gets the event",
+        arguments: [["site"], ["site/inner"], ["site", "site/inner"]])
+    func permissionRestoredChosenEvents(_ paths: [String]) throws {
+        try Fixture.with { f in
+            try f.mk("open/file", bytes: 10_000)
+            try f.mk("site/inner/data", bytes: 60_000)
+            try f.chmod("site/inner", 0o000)
+            let tree = try Scanner.scan(f.root)
+            try f.chmod("site/inner", 0o755)
+            var report = UpdateReport()
+            let events = paths.map { EventHistory.Event(path: f.path($0), mustScanSubDirs: false) }
+            #expect(Incremental.applyTracked(events, to: tree, options: ScanOptions(), report: &report) == nil)
+            #expect(Totals(tree) == Totals(try Scanner.scan(f.root)), "events on \(paths)")
+            let id = try #require(tree.node(at: f.path("site/inner")))
+            #expect(!tree.nodes[id].unreadable)
+            #expect(tree.nodes[id].totalFiles == 1)
+        }
+    }
+}

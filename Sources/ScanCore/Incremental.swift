@@ -380,6 +380,8 @@ public enum Incremental {
                     changed.append(c)
                     unreadable.append(c)
                 } else if !denied && n.unreadable {
+                    // Walked below; its totals must be recomputed from what the walk finds in it.
+                    changed.append(c)
                     readable.append(c)
                 }
             }
@@ -675,7 +677,7 @@ public enum Incremental {
                         if options.faults.cancelAfterDirs != nil || options.faults.sigintAfterDirs != nil {
                             let n = debugDirs.wrappingAdd(1, ordering: .relaxed).newValue
                             if n == options.faults.cancelAfterDirs { cancel?.cancel() }
-                            if n == options.faults.sigintAfterDirs { kill(getpid(), SIGINT) }
+                            if n == options.faults.sigintAfterDirs { DirFaults.sendSIGINT(cancel: cancel) }
                         }
                     #endif
                     if let mark = t0?.mark, ContinuousClock.now - mark > .milliseconds(20) {

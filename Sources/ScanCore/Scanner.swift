@@ -337,7 +337,7 @@ private final class ParallelScan: @unchecked Sendable {
                 if options.faults.cancelAfterDirs != nil || options.faults.sigintAfterDirs != nil {
                     let n = debugDirs.wrappingAdd(1, ordering: .relaxed).newValue
                     if n == options.faults.cancelAfterDirs { cancel?.cancel() }
-                    if n == options.faults.sigintAfterDirs { kill(getpid(), SIGINT) }
+                    if n == options.faults.sigintAfterDirs { DirFaults.sendSIGINT(cancel: cancel) }
                 }
             #endif
             // Gone between its parent's listing and its own open. If the parent's path is gone too (renamed or removed
@@ -930,6 +930,18 @@ struct DirReader {
         var cancelAfterDirs: Int?
         /// As `cancelAfterDirs`, but the process sends itself SIGINT (`FIL_TEST_FAULTS` line `sigint-after <n>`).
         var sigintAfterDirs: Int?
+
+        /// The `sigintAfterDirs` fault: sends SIGINT, then waits (at most 10 s) until the run's token is cancelled.
+        /// The CLI's handler is a dispatch signal source, so the token is set some time after `kill` returns; without
+        /// the wait, a pass with few directories left can end before that, and the CLI's `ScanInterrupt.finish()`
+        /// then drops the signal, so the run completes as if never interrupted. Waiting makes the stop land in
+        /// this pass, as a Ctrl-C seen at this directory would.
+        static func sendSIGINT(cancel: CancelToken?) {
+            kill(getpid(), SIGINT)
+            guard let cancel else { return }
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !cancel.isCancelled && ContinuousClock.now < deadline { usleep(1_000) }
+        }
 
         /// From `FIL_TEST_FAULTS` (debug builds only, for tests of the `fil` binary): one fault per line,
         /// `bulk <errno>[,<errno>...] <path>`, `entry <path>`, `remove <path>` or `sigint-after <n>`.
