@@ -1,0 +1,63 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "apple-pro-apps",
+  "name": "Final Cut, Logic and GarageBand",
+  "bundleIds": [
+    "com.apple.FinalCut",
+    "com.apple.logic10",
+    "com.apple.garageband10",
+    "com.apple.motionapp",
+    "com.apple.Compressor"
+  ],
+  "homepage": "https://www.apple.com/final-cut-pro/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Apple's pro audio and video apps. Libraries, render files inside them and sound libraries are never offered.",
+    "tr": "Apple'ın profesyonel ses ve video uygulamalarının önbellekleri. Kütüphaneler, içlerindeki render dosyaları ve ses kütüphaneleri sunulmaz."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.apple.FinalCut",
+        "Library/Containers/com.apple.FinalCut/Data/Library/Caches",
+        "Library/Caches/com.apple.logic10",
+        "Library/Containers/com.apple.logic10/Data/Library/Caches",
+        "Library/Caches/com.apple.garageband10",
+        "Library/Containers/com.apple.garageband10/Data/Library/Caches",
+        "Library/Caches/com.apple.motionapp",
+        "Library/Containers/com.apple.motionapp/Data/Library/Caches",
+        "Library/Caches/com.apple.Compressor",
+        "Library/Containers/com.apple.Compressor/Data/Library/Caches"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The apps rebuild their caches while they run."
+      },
+      "evidence": [
+        "Apple component floor is review (D52); folders named Caches are rebuildable. Render and analysis files live inside .fcpbundle libraries, which pack rules never enter."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.apple.FinalCut",
+          "Library/Containers/com.apple.logic10/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Containers/com.apple.logic10/Data/Library/Application Support"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "unreal-engine",
+  "name": "Unreal Engine",
+  "appNames": [
+    "UnrealEditor",
+    "Unreal Editor"
+  ],
+  "homepage": "https://www.unrealengine.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Derived data cache and logs of Unreal Engine; the editor rebuilds them, which can take a while on big projects.",
+    "tr": "Unreal Engine türetilmiş veri önbelleği ve günlükleri; editör bunları yeniden oluşturur, büyük projelerde zaman alabilir."
+  },
+  "entries": [
+    {
+      "id": "derived-data-cache",
+      "title": {
+        "en": "Derived data cache",
+        "tr": "Türetilmiş veri önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Epic/UnrealEngine/Common/DerivedDataCache"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "The editor recompiles shaders and cooks derived assets again as projects are opened."
+      },
+      "evidence": [
+        "The Derived Data Cache only holds assets derived from project content and is rebuilt on demand; review because rebuilding costs time (path unconfirmed on this Mac). Project-local DerivedDataCache folders are out of reach."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Epic/UnrealEngine/Common/DerivedDataCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Epic/UnrealEngine/Common"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "review",
+      "paths": [
+        "Library/Logs/Unreal Engine/*"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Unreal writes new log files the next time it runs."
+      },
+      "evidence": [
+        "Unreal Engine writes editor and build logs under ~/Library/Logs/Unreal Engine (path unconfirmed on this Mac)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/Unreal Engine/LocalBuildLogs"
+        ],
+        "noMatch": [
+          "Library/Logs/Unreal Engine"
+        ]
+      }
+    }
+  ]
+}

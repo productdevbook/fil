@@ -1,0 +1,113 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "unity",
+  "name": "Unity",
+  "bundleIds": [
+    "com.unity3d.unityhub"
+  ],
+  "homepage": "https://unity.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Editor logs and Unity Hub caches. Unity's package and asset caches sit outside the folders packs may reach.",
+    "tr": "Unity Editor günlükleri ve Unity Hub önbellekleri. Paket ve varlık önbellekleri paketlerin erişebildiği klasörlerin dışındadır."
+  },
+  "entries": [
+    {
+      "id": "editor-logs",
+      "title": {
+        "en": "Editor logs",
+        "tr": "Editor günlükleri"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Logs/Unity/*"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Unity writes Editor.log again at the next launch."
+      },
+      "evidence": [
+        "Unity manual: the Editor log location on macOS is ~/Library/Logs/Unity; only logs live there."
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/Unity/Editor.log"
+        ],
+        "noMatch": [
+          "Library/Logs/Unity"
+        ]
+      }
+    },
+    {
+      "id": "hub-web-cache",
+      "title": {
+        "en": "Hub web cache",
+        "tr": "Hub web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/UnityHub/Cache",
+        "Library/Application Support/UnityHub/Code Cache",
+        "Library/Application Support/UnityHub/GPUCache",
+        "Library/Application Support/UnityHub/DawnGraphiteCache",
+        "Library/Application Support/UnityHub/DawnWebGPUCache"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Unity Hub, an Electron app, rebuilds its Chromium caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://docs.unity.com/hub/settings.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/UnityHub/Cache",
+          "Library/Application Support/UnityHub/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/UnityHub/Local Storage",
+          "Library/Application Support/UnityHub/editors.json"
+        ]
+      }
+    },
+    {
+      "id": "hub-logs",
+      "title": {
+        "en": "Hub logs",
+        "tr": "Hub günlükleri"
+      },
+      "kind": "logs",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/UnityHub/logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Unity Hub writes new log files when it runs."
+      },
+      "evidence": [
+        "Hub keeps log files in a logs folder inside its Application Support folder (path unconfirmed on this Mac)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/UnityHub/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/UnityHub/editors.json"
+        ]
+      }
+    }
+  ]
+}

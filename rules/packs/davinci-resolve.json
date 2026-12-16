@@ -1,0 +1,50 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "davinci-resolve",
+  "name": "DaVinci Resolve",
+  "bundleIds": [
+    "com.blackmagic-design.DaVinciResolve"
+  ],
+  "homepage": "https://www.blackmagicdesign.com/products/davinciresolve",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Log files of DaVinci Resolve. Its cache and render files are not offered: they sit beside your media or in Movies.",
+    "tr": "DaVinci Resolve günlük dosyaları. Önbellek ve render dosyaları sunulmaz: bunlar medyanızın yanında veya Movies içindedir."
+  },
+  "entries": [
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Blackmagic Design/DaVinci Resolve/logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Resolve writes new log files the next time it runs."
+      },
+      "evidence": [
+        "Resolve keeps its log files in a logs folder in its Application Support folder (path unconfirmed on this Mac); CacheClip location is user-chosen: https://forum.blackmagicdesign.com/viewtopic.php?p=749669"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Blackmagic Design/DaVinci Resolve/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Blackmagic Design/DaVinci Resolve/Resolve Disk Database",
+          "Library/Application Support/Blackmagic Design/DaVinci Resolve/Support"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "spotify",
+  "name": "Spotify",
+  "bundleIds": [
+    "com.spotify.client"
+  ],
+  "homepage": "https://www.spotify.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Spotify's cache and offline songs; Spotify downloads them again, but offline songs need a connection to come back.",
+    "tr": "Spotify önbelleği ve çevrimdışı şarkılar; Spotify bunları yeniden indirir, ancak çevrimdışı şarkılar için bağlantı gerekir."
+  },
+  "entries": [
+    {
+      "id": "cache-and-offline",
+      "title": {
+        "en": "Cache and offline songs",
+        "tr": "Önbellek ve çevrimdışı şarkılar"
+      },
+      "kind": "offline-media",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.spotify.client",
+        "Library/Application Support/Spotify/PersistentCache/Storage"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "Streamed songs cache again as you listen; offline playlists must be downloaded again while online."
+      },
+      "evidence": [
+        "https://community.spotify.com/t5/Desktop-Mac/Where-are-offline-files-stored-on-Mac/td-p/63709",
+        "Spotify users report offline downloads in Library/Caches/com.spotify.client/Data or in Application Support/Spotify/PersistentCache/Storage depending on version, so both are review."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.spotify.client",
+          "Library/Application Support/Spotify/PersistentCache/Storage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Spotify",
+          "Library/Application Support/Spotify/Users"
+        ]
+      }
+    }
+  ]
+}
