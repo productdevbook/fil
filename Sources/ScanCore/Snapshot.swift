@@ -13,7 +13,8 @@ public enum Snapshot {
     /// 6: byte 8 is the mode byte (bit 0 `privateSize`, bit 1 `crossDevices`); after the aliases the body is a list of
     /// sections (`Section`), each `tag u32 | size u64 | payload`, ended by tag 0; adds the skipped mount points.
     /// Later additions without a version bump: the optional `stats` section (#15), the optional `fileIDs` section (#49),
-    /// mode bit 2 with the must-understand `folderFacts` section (F-070).
+    /// mode bit 2 with the must-understand `folderFacts` section (F-070), mode bit 3 with the must-understand
+    /// `largeFiles` section (F-071).
     /// Directory names that are not UTF-8 go in a must-understand section (`rawNames`), present only when there are any.
     /// Older versions are not read: a full scan rebuilds what they lack.
     private static let version: UInt32 = 6
@@ -43,17 +44,24 @@ public enum Snapshot {
         /// count; then u32 + u32 per node in id order). Present in every file whose mode byte has bit 2 (all of them now),
         /// and required there: a reader that dropped it would save a tree without facts.
         case folderFacts = 0x8000_0008
+        /// Must be understood (F-071): `DiskTree.largeFileMin` i64, count u32, then per record `dir` i32 · `name` string ·
+        /// `alloc` i64 · `logical` i64 · `fileID` u64 · `cloneID` u64 · flags u8 (bit 0 `sharesAllBlocks`) · `links` u32 ·
+        /// `modified` i64 · `accessed` i64 · `added` i64. Present exactly when the mode byte has bit 3.
+        case largeFiles = 0x8000_0009
         static let mustUnderstand: UInt32 = 0x8000_0000
     }
 
     /// Header byte 8: bit 0 `privateSize`, bit 1 `crossDevices`, bit 2 folder facts recorded (F-070, every tree has
-    /// them), other bits 0. A snapshot is used only in its own mode, so one written before the folder facts (bit 2 clear)
+    /// them), bit 3 large-file table recorded (F-071, every tree scanned with a `largeFileMin`), other bits 0. A snapshot
+    /// is used only in its own mode, so one written before the folder facts or the large-file table (bit 2 or 3 clear)
     /// is rejected as `otherMode` and rebuilt by one full scan (chapter 03 §6.5).
-    static func modeByte(privateSize: Bool, crossDevices: Bool) -> UInt8 {
+    static func modeByte(privateSize: Bool, crossDevices: Bool, largeFiles: Bool) -> UInt8 {
         scanMode(privateSize: privateSize, crossDevices: crossDevices) | folderFactsBit
+            | (largeFiles ? largeFilesBit : 0)
     }
 
     static let folderFactsBit: UInt8 = 4
+    static let largeFilesBit: UInt8 = 8
 
     /// Bits 0 and 1 of the mode byte: the user-visible scan mode, which alone names the file (`url(for:)`). The format
     /// bits stay out of the name, so a file written before them is found under the same name and replaced, not orphaned.
@@ -103,7 +111,8 @@ public enum Snapshot {
 
     // Header layout: magic u32 | version u32 | mode u8 | rootDev i32 | eventId u64 | scanStart i64 |
     // uncertainBytes i64 | volumeUUID | rootPath | aliases | sections (nodes, hard links, clone families,
-    // mount points, folder identities if known, folder facts, stats if known, raw names if any, end).
+    // mount points, folder identities if known, folder facts, large files if recorded, stats if known, raw names if
+    // any, end).
     // Chapter 03 §6.2 and §6.5.
     private static let eventIdOffset = 13
 
@@ -122,7 +131,9 @@ public enum Snapshot {
         defer { w.free() }
         w.put(magic)
         w.put(version)
-        w.put(modeByte(privateSize: tree.privateSize, crossDevices: tree.crossDevices))
+        w.put(
+            modeByte(
+                privateSize: tree.privateSize, crossDevices: tree.crossDevices, largeFiles: tree.largeFileMin != nil))
         guard Array(w.bytes) == Array(head[0..<9]) else { return false }
         var f = Writer()
         defer { f.free() }
@@ -146,7 +157,9 @@ public enum Snapshot {
         var w = Writer(capacity: 1024 + tree.nodes.count * 68 + table.count * 48 + clones.count * 32)
         w.put(magic)
         w.put(version)
-        w.put(modeByte(privateSize: tree.privateSize, crossDevices: tree.crossDevices))
+        w.put(
+            modeByte(
+                privateSize: tree.privateSize, crossDevices: tree.crossDevices, largeFiles: tree.largeFileMin != nil))
         w.put(Int32(tree.rootDev))
         w.put(tree.eventId)
         w.put(tree.scanStart)
@@ -219,6 +232,26 @@ public enum Snapshot {
             w.put(n.newestModified)
         }
         w.end(section)
+
+        if let min = tree.largeFileMin {
+            section = w.begin(.largeFiles)
+            w.put(min)
+            w.put(UInt32(tree.largeFiles.count))
+            for f in tree.largeFiles {
+                w.put(f.dir)
+                w.put(f.name)
+                w.put(f.alloc)
+                w.put(f.logical)
+                w.put(f.fileID)
+                w.put(f.cloneID)
+                w.put(UInt8(f.sharesAllBlocks ? 1 : 0))
+                w.put(f.links)
+                w.put(f.modified)
+                w.put(f.accessed)
+                w.put(f.added)
+            }
+            w.end(section)
+        }
 
         if let fullScanStart = tree.fullScanStart {
             section = w.begin(.stats)
@@ -300,13 +333,16 @@ public enum Snapshot {
         rootPath: String, options: ScanOptions,
         in directory: URL? = nil
     ) -> Result<DiskTree, LoadFailure> {
-        load(rootPath: rootPath, privateSize: options.privateSize, crossDevices: options.crossDevices, in: directory)
+        load(
+            rootPath: rootPath, privateSize: options.privateSize, crossDevices: options.crossDevices,
+            largeFileMin: options.largeFileMin, in: directory)
     }
 
-    /// The snapshot of `rootPath` in the given mode, never a partial tree.
+    /// The snapshot of `rootPath` in the given mode, never a partial tree. A snapshot whose large-file threshold is not
+    /// `largeFileMin` is another mode (`otherMode`): its table would hold other files than a scan with it.
     public static func load(
         rootPath: String, privateSize: Bool, crossDevices: Bool = false,
-        in directory: URL? = nil
+        largeFileMin: Int64? = ScanOptions.defaultLargeFileMin, in directory: URL? = nil
     ) -> Result<DiskTree, LoadFailure> {
         var t = Timings.Lap("load")
         let url = url(for: rootPath, privateSize: privateSize, crossDevices: crossDevices, in: directory)
@@ -325,7 +361,8 @@ public enum Snapshot {
             let mode = r.get(UInt8.self)
             guard r.ok else { return .failure(.corrupt) }
             guard fileVersion == version else { return .failure(.otherVersion(fileVersion)) }
-            guard mode == modeByte(privateSize: privateSize, crossDevices: crossDevices) else {
+            guard mode == modeByte(privateSize: privateSize, crossDevices: crossDevices, largeFiles: largeFileMin != nil)
+            else {
                 return .failure(.otherMode)
             }
             let dev = dev_t(r.get(Int32.self))
@@ -353,6 +390,8 @@ public enum Snapshot {
             var mountPoints: [MountPoint] = []
             var stats: (ScanStats, start: Int64)?
             var rawNames: [Int32: [UInt8]] = [:]
+            var largeFiles: [LargeFile] = []
+            var storedLargeFileMin: Int64?
             var seen = Set<UInt32>()
             while true {
                 let tag = r.get(UInt32.self)
@@ -386,6 +425,9 @@ public enum Snapshot {
                 case .rawNames: ok = r.getRawNames(into: &rawNames, nodeCount: nodes.count)
                 case .fileIDs: ok = r.getFileIDs(into: &nodes)
                 case .folderFacts: ok = r.getFolderFacts(into: &nodes)
+                case .largeFiles:
+                    storedLargeFileMin = r.get(Int64.self)
+                    ok = r.getLargeFiles(into: &largeFiles, nodeCount: nodes.count)
                 case .end: ok = false
                 }
                 guard ok, r.ok, r.offset == sectionEnd else { return .failure(.corrupt) }
@@ -393,6 +435,9 @@ public enum Snapshot {
             }
             let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints, .folderFacts]
             guard r.ok, required.allSatisfy({ seen.contains($0.rawValue) }) else { return .failure(.corrupt) }
+            // The section is there exactly when mode bit 3 says so (checked above against `largeFileMin`).
+            guard (storedLargeFileMin != nil) == (largeFileMin != nil) else { return .failure(.corrupt) }
+            guard storedLargeFileMin == largeFileMin else { return .failure(.otherMode) }
             let tree = DiskTree(
                 rootPath: rootPath, rootDev: dev, privateSize: privateSize, crossDevices: crossDevices,
                 nodes: nodes, eventId: eventId, volumeUUID: uuid, scanStart: scanStart,
@@ -403,6 +448,8 @@ public enum Snapshot {
             tree.stats = stats?.0 ?? ScanStats()
             tree.fullScanStart = stats?.start
             tree.rawNames = rawNames
+            tree.largeFileMin = largeFileMin
+            tree.largeFiles = largeFiles
             tree.computeTotals()
             t.lap("computeTotals")
             return .success(tree)
@@ -610,6 +657,37 @@ private struct Reader {
                 littleEndian: base.loadUnaligned(fromByteOffset: i * 8 + 4, as: UInt32.self))
         }
         offset += n * 8
+        return true
+    }
+
+    /// `largeFileMin` is read by the caller; then count u32 and the records of `Snapshot.Section.largeFiles`. Every
+    /// node of a snapshot is live, so `dir` must only be a node id. At least 69 bytes per record.
+    mutating func getLargeFiles(into files: inout [LargeFile], nodeCount count: Int) -> Bool {
+        let n = Int(get(UInt32.self))
+        guard ok, n <= (raw.count - offset) / 69 else { return false }
+        files.reserveCapacity(n)
+        for _ in 0..<n {
+            let dir = get(Int32.self)
+            let name = getString()
+            let alloc = get(Int64.self)
+            let logical = get(Int64.self)
+            let fileID = get(UInt64.self)
+            let cloneID = get(UInt64.self)
+            let flags = get(UInt8.self)
+            let links = get(UInt32.self)
+            let modified = get(Int64.self)
+            let accessed = get(Int64.self)
+            let added = get(Int64.self)
+            // A name is one path component: never empty, `.`, `..` or with a `/` (cleanup joins it to its folder's path).
+            guard ok, dir >= 0, dir < count, !name.isEmpty, name != ".", name != "..", !name.utf8.contains(0x2F),
+                flags & ~1 == 0
+            else { return false }
+            files.append(
+                LargeFile(
+                    dir: dir, name: name, alloc: alloc, logical: logical, fileID: fileID, cloneID: cloneID,
+                    sharesAllBlocks: flags & 1 != 0, links: links, modified: modified, accessed: accessed,
+                    added: added))
+        }
         return true
     }
 

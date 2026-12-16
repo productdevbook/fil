@@ -132,8 +132,8 @@ struct FolderFactsTests {
                 // Written before M10: the same file name, mode bit 2 clear.
                 let url = Snapshot.url(for: f.root, in: dir)
                 var old = try Data(contentsOf: url)
-                #expect(old[8] == 4)
-                old[8] = 0
+                #expect(old[8] == 12)
+                old[8] = 8  // bit 3 kept: only the folder-facts bit is missing
                 try old.write(to: url)
                 let rejected = Snapshot.load(rootPath: f.root, privateSize: false, in: dir)
                 guard case .failure(.otherMode) = rejected else {

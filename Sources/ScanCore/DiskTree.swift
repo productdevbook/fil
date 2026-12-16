@@ -43,6 +43,48 @@ public struct DirNode: Sendable {
     public var isDead: Bool { parent == DirNode.dead }
 }
 
+/// A regular file of at least `ScanOptions.largeFileMin` bytes, as its directory's listing gave it (chapter 01 §5.2,
+/// chapter 04 §12.1). Every field comes from the same `getattrlistbulk` record; no other syscall is made for it.
+/// A multiply-linked file is recorded once in each directory it is listed in.
+public struct LargeFile: Sendable, Equatable {
+    /// Node id of the directory that lists the file.
+    public var dir: Int32
+    /// The entry's name (a display form with U+FFFD when it is not valid UTF-8).
+    public var name: String
+    /// `ATTR_FILE_ALLOCSIZE` (also with `privateSize`), the size compared with the threshold.
+    public var alloc: Int64
+    /// `ATTR_FILE_DATALENGTH`.
+    public var logical: Int64
+    public var fileID: UInt64
+    /// `ATTR_CMNEXT_CLONEID`; 0 when the volume does not report it.
+    public var cloneID: UInt64
+    /// `EF_SHARES_ALL_BLOCKS`: every block is shared with a clone, so moving this file frees nothing.
+    public var sharesAllBlocks: Bool
+    /// `ATTR_FILE_LINKCOUNT`.
+    public var links: UInt32
+    /// `ATTR_CMN_MODTIME`, `ATTR_CMN_ACCTIME`, `ATTR_CMN_ADDEDTIME`: seconds since 1970 (0 when not returned).
+    public var modified: Int64
+    public var accessed: Int64
+    public var added: Int64
+
+    public init(
+        dir: Int32, name: String, alloc: Int64, logical: Int64, fileID: UInt64, cloneID: UInt64,
+        sharesAllBlocks: Bool, links: UInt32, modified: Int64, accessed: Int64, added: Int64
+    ) {
+        self.dir = dir
+        self.name = name
+        self.alloc = alloc
+        self.logical = logical
+        self.fileID = fileID
+        self.cloneID = cloneID
+        self.sharesAllBlocks = sharesAllBlocks
+        self.links = links
+        self.modified = modified
+        self.accessed = accessed
+        self.added = added
+    }
+}
+
 public struct ScanOptions: Sendable {
     public var threads: Int
     #if DEBUG
@@ -60,6 +102,10 @@ public struct ScanOptions: Sendable {
     public var firmlinks: FirmlinkTable
     /// Quality of service of the scan's worker threads. Light mode of the app uses `.background`; sizes do not change.
     public var workerQoS: QualityOfService = .userInitiated
+    /// Regular files with at least this allocation go into `DiskTree.largeFiles` (chapter 01 §5.2); nil records none.
+    /// The CLI and the app keep the default, so snapshots of one root agree (a snapshot of another value is not loaded).
+    public var largeFileMin: Int64? = ScanOptions.defaultLargeFileMin
+    public static let defaultLargeFileMin: Int64 = 50 << 20
 
     // Measured on M-series + APFS: throughput plateaus around 8 threads (kernel-bound beyond that).
     public init(
@@ -597,6 +643,12 @@ public final class DiskTree: @unchecked Sendable {
     /// Live folders flagged `incomplete`, which every update reads again. Nil after a full scan or a load (the next
     /// update finds them with one pass over the nodes); then kept by each update, so that later ones skip the pass.
     var incompleteDirs: [Int32]?
+    /// The large-file table (chapter 01 §5.2): every regular, non-dataless file with an allocation of at least
+    /// `largeFileMin`, in no particular order. A listing of a directory replaces its records; `compact` drops the
+    /// records of dead directories and renumbers the others. Empty when `largeFileMin` is nil.
+    public internal(set) var largeFiles: [LargeFile] = []
+    /// The threshold this tree was scanned with (`ScanOptions.largeFileMin`); updates keep using it.
+    public internal(set) var largeFileMin: Int64?
     /// An update changed the tree since it was loaded, scanned or saved: `Snapshot.advance` must not be used.
     var changedSinceSave = false
     let exclusions: [String: Set<String>]
@@ -768,6 +820,14 @@ public final class DiskTree: @unchecked Sendable {
             map[Int(m.parent)] < 0 ? nil : MountPoint(parent: map[Int(m.parent)], name: m.name)
         }
         incompleteDirs = incompleteDirs?.compactMap { map[Int($0)] < 0 ? nil : map[Int($0)] }
+        if !largeFiles.isEmpty {
+            largeFiles = largeFiles.compactMap { f in
+                guard map[Int(f.dir)] >= 0 else { return nil }
+                var f = f
+                f.dir = map[Int(f.dir)]
+                return f
+            }
+        }
         if !rawNames.isEmpty {
             rawNames = Dictionary(
                 uniqueKeysWithValues: rawNames.compactMap { id, bytes in

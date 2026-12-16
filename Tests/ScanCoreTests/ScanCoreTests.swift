@@ -198,7 +198,7 @@ struct FullScanTests {
                 try Snapshot.save(try Scanner.scan(f.root), in: dir)
                 let url = Snapshot.url(for: f.root, in: dir)
                 let good = try Data(contentsOf: url)
-                #expect(good[4] == 6 && good[8] == 4)
+                #expect(good[4] == 6 && good[8] == 12)
 
                 var old = good
                 old[4] = 5
