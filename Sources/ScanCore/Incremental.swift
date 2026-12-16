@@ -908,8 +908,8 @@ final class EventHistory: @unchecked Sendable {
                 // A replay waits at most the confirm time left (whole seconds, at least 1), not the full history limit.
                 let left = Int((deadline - ContinuousClock.now).components.seconds) + 1
                 failure = replay.run(
-                    paths: [root, barrierDir], since: since, historyLimit: min(historyLimit, max(1, left)), barrier: nil,
-                    cancel: cancel)
+                    paths: [root, barrierDir], since: since, historyLimit: min(historyLimit, max(1, left)),
+                    barrier: nil, cancel: cancel)
                 if let lost = replay.untrusted { history.untrusted = lost }
                 if history.untrusted != nil || failure != nil { break }
                 confirmed = replay.preMarkerInHistory
