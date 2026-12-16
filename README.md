@@ -60,6 +60,7 @@ Fil.app shows where your disk space went, in the same sizes as `fil scan`.
 - **Full Disk Access:** give it to Fil.app (not to your terminal) in System Settings → Privacy & Security → Full Disk Access, then quit and reopen Fil. The app shows a banner when it is missing.
 - **Stop:** a button (or ⌘.) stops a running scan or update. A stopped run saves nothing and is never shown as current.
 - **Free space and the Trash:** the status bar shows the free space of the scanned volume and the size of the Trash, which Move to Trash does not free. Empty Trash… asks Finder to empty it, after a confirmation; Fil never removes those files itself, Finder does. The first time, macOS asks for the Automation permission.
+- **More rules (M10):** the Cleanup tab also finds caches inside app data, folders marked as caches (`CACHEDIR.TAG`), old installers in Downloads, large files untouched for months, project build folders (grouped per project, stale ones first) and Android system images no emulator uses. Large and old files and installers are review only and never preselected.
 - **Light mode:** scans slower in the background so other apps stay fast.
 - Languages: English and Turkish. The app follows the system appearance.
 
@@ -111,9 +112,9 @@ Ctrl-C stops `fil scan`, `fil list` and the scan phase of `fil clean`: nothing i
 
 Options of `fil doctor`: `--no-open` only prints and does not open System Settings; `--no-color` gives plain output.
 
-Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json` prints machine-readable output, `--timings` prints phase and rule timings on stderr, `--no-color` gives plain output.
+Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json` prints machine-readable output, `--expand` lists every folder of a project group, `--timings` prints phase and rule timings on stderr, `--no-color` gives plain output.
 
-Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; name a careful item by its candidate id.
+Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; a project group id selects every folder of that group; name a careful item by its candidate id.
 
 `fil completion <shell>` takes `zsh`, `bash` or `fish` and prints the completion script on stdout. It completes commands, options, directories and the rule ids of `fil clean`. For zsh, write it to a file named `_fil` in a directory on your `fpath`; for bash, add `source <(fil completion bash)` to `~/.bashrc`; for fish, write it to `~/.config/fish/completions/fil.fish`. The manual page is `man/fil.1`.
 
@@ -146,6 +147,9 @@ Without Full Disk Access, macOS hides folders such as `~/Library/Mail`, `~/Libra
 - Fil never deletes files itself: it moves them to the Trash. The exception is a few rules (simulators, Go caches, Docker) that run the tool's own removal command; that removal is permanent, cannot be restored from the Trash, and is marked as such (`would run: <command>`) in the dry run.
 - Every cleaning rule has a safety level: `safe`, `review`, or `careful`.
 - `fil clean` is a dry run unless you pass `--yes`: it prints what would be moved to the Trash or removed by a tool's command, and changes nothing: no files, no snapshot, no tool-path cache.
+- Rules added in M10, one line each: caches inside app data (found by layout, not by app name); folders marked as caches with a `CACHEDIR.TAG` file; old installers (`.dmg`, `.pkg`, `.zip`, `.xip` in Downloads, added over 30 days ago); large and old files (500 MiB or more, untouched for about 180 days); unused Android system images (no AVD names them). Files found by these rules are review only and never preselected.
+- The per-user cache folder (`/var/folders/.../C`) is the only place outside your home folder that Fil moves items from, and only three known cache folder names there. Virtual machines and emulators (VM bundles, AVDs, simulator devices) are never touched.
+- The first scan after updating to a version with these rules is one full scan, because the snapshot format gained per-folder marker bits.
 
 ## Repository layout
 

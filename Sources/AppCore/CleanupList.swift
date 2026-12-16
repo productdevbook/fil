@@ -1,11 +1,31 @@
 import CleanCore
 
+/// One line of a rule's list: a candidate, or a project group with its members (chapter 04 §12.12).
+public enum CleanupRow: Sendable, Identifiable {
+    case item(Candidate)
+    case project(CandidateGroup, [Candidate])
+
+    public var id: String {
+        switch self {
+        case .item(let c): c.id
+        case .project(let g, _): g.id
+        }
+    }
+}
+
 /// The candidates of one rule inside one safety section (09 §9.2).
 public struct CleanupGroup: Sendable, Identifiable {
     public let rule: Rule?
     public let ruleId: String
     public let items: [Candidate]
     public var id: String { "\(items.first?.safety.rawValue ?? "")/\(ruleId)" }
+    /// `items` in their order, each project group's members gathered into one `.project` row.
+    public var rows: [CleanupRow] {
+        Cleanup.grouped(items).map { entry in
+            if let g = entry.group { return .project(g, entry.members) }
+            return .item(entry.members[0])
+        }
+    }
     public var title: String { rule?.title ?? ruleId }
     public var explanation: String { rule?.explanation ?? "" }
     public var bytes: Int64 { items.reduce(0) { $0 + $1.bytes } }

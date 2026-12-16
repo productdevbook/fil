@@ -50,10 +50,11 @@ let scanHelp = """
     """
 
 let listHelp = """
-    Usage: fil list [--home DIR] [--json] [--timings] [--no-color]
+    Usage: fil list [--home DIR] [--json] [--expand] [--timings] [--no-color]
 
       --home DIR   use DIR instead of the home folder
       --json       machine-readable output
+      --expand     list every folder of a project group
       --timings    phase and rule timings on stderr
       --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
 
@@ -69,7 +70,8 @@ let cleanHelp = """
       --timings    phase and rule timings on stderr
       --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
 
-    A rule id selects its safe and review items; name a careful item by its candidate id. Most items move to
+    A rule id selects its safe and review items; a project group id selects every folder of that group; name a
+    careful item by its candidate id. Most items move to
     the Trash; some rules run the tool's own removal command, which is permanent (shown as "would run:").
 
     Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.

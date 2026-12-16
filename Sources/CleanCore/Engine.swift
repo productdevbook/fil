@@ -63,10 +63,16 @@ public enum Cleanup {
 
     /// Runs every rule in order against the tree of `home`.
     public static func scan(home: String, tree: DiskTree, tools: ToolQueries) async -> Scan {
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let apps = NSWorkspace.shared.runningApplications
+        let running = Set(apps.compactMap(\.bundleIdentifier))
+        let runningApps = apps.compactMap { app -> RunningApp? in
+            guard let id = app.bundleIdentifier else { return nil }
+            let file = app.bundleURL?.deletingPathExtension().lastPathComponent
+            return RunningApp(bundleId: id, names: [app.localizedName, file].compactMap { $0 })
+        }
         let ctx = RuleContext(
             home: tree.rootPath, tree: tree, runningBundleIds: running, isRealHome: isRealHome(home),
-            tools: tools)
+            tools: tools, runningApps: runningApps)
         if let why = tools.skippedReason { ctx.noteSkippedCommand(why) }
         var all: [Candidate] = []
         var times: [(String, Double)] = []
@@ -81,8 +87,66 @@ public enum Cleanup {
             await tools.cachePaths.value.notes + tools.simulators.value.notes
                 + tools.docker.value.notes)
         return Scan(
-            home: ctx.home, candidates: all.sorted { $0.bytes > $1.bytes },
+            home: ctx.home, candidates: orderForListing(all),
             skippedCommands: ctx.skippedCommands, ruleTimes: times)
+    }
+
+    /// Largest first, except `project-artifacts`, which keep their slots in that order but are filled by the
+    /// ranking of chapter 04 §12.6.4: untouched 90 days or more, then 30 to 89, then under 30; largest first
+    /// within each; the members of a group right after it.
+    static func orderForListing(_ all: [Candidate]) -> [Candidate] {
+        var sorted = all.sorted { $0.bytes > $1.bytes }
+        let slots = sorted.indices.filter { sorted[$0].ruleId == "project-artifacts" }
+        func days(_ c: Candidate) -> Int {
+            if let g = c.group { return g.daysSinceChange }
+            if case .projectArtifact(_, let d)? = c.note { return d }
+            return 0
+        }
+        func bucket(_ days: Int) -> Int { days >= 90 ? 0 : days >= 30 ? 1 : 2 }
+        func before(_ a: Candidate, _ b: Candidate) -> Bool {
+            a.bytes != b.bytes ? a.bytes > b.bytes : a.id < b.id
+        }
+        struct Unit {
+            let id: String
+            let bucket: Int
+            let bytes: Int64
+            let members: [Candidate]
+        }
+        var units: [Unit] = []
+        var byGroup: [String: [Candidate]] = [:]
+        for i in slots {
+            let c = sorted[i]
+            if let g = c.group {
+                byGroup[g.id, default: []].append(c)
+            } else {
+                units.append(Unit(id: c.id, bucket: bucket(days(c)), bytes: c.bytes, members: [c]))
+            }
+        }
+        for (id, members) in byGroup {
+            units.append(
+                Unit(
+                    id: id, bucket: bucket(days(members[0])), bytes: members.reduce(0) { $0 + $1.bytes },
+                    members: members.sorted(by: before)))
+        }
+        units.sort { a, b in
+            a.bucket != b.bucket ? a.bucket < b.bucket : a.bytes != b.bytes ? a.bytes > b.bytes : a.id < b.id
+        }
+        for (slot, c) in zip(slots, units.flatMap(\.members)) { sorted[slot] = c }
+        return sorted
+    }
+
+    /// The candidates in order with each project group's members gathered at the group's first member:
+    /// `group` is nil for a candidate on its own. Chapter 04 §12.6.2.
+    public static func grouped(_ items: [Candidate]) -> [(group: CandidateGroup?, members: [Candidate])] {
+        var membersOf: [String: [Candidate]] = [:]
+        for c in items { if let g = c.group { membersOf[g.id, default: []].append(c) } }
+        var out: [(group: CandidateGroup?, members: [Candidate])] = []
+        var placed: Set<String> = []
+        for c in items {
+            guard let g = c.group else { out.append((nil, [c])); continue }
+            if placed.insert(g.id).inserted { out.append((g, membersOf[g.id] ?? [c])) }
+        }
+        return out
     }
 
     public enum Outcome: Sendable {
@@ -131,13 +195,18 @@ public enum Cleanup {
     }
 
     /// Turns command-line selectors into candidates. A candidate id selects that candidate (careful ones
-    /// included); a rule id selects its safe and review candidates only. Throws `NoMatch` for an unknown selector.
+    /// included); a project group id selects its members, a rule id its safe and review candidates only. Throws `NoMatch` for an unknown selector.
     public static func resolve(_ selectors: [String], in candidates: [Candidate]) throws -> Resolution {
         var chosen: [Candidate] = []
         var leftOut: [Candidate] = []
         for s in selectors {
             var m = candidates.filter { $0.id == s }
             if m.isEmpty {
+                let ofGroup = candidates.filter { $0.group?.id == s }
+                m = ofGroup.filter { $0.safety != .careful }
+                leftOut += ofGroup.filter { $0.safety == .careful }
+            }
+            if m.isEmpty, !candidates.contains(where: { $0.group?.id == s }) {
                 let ofRule = candidates.filter { $0.ruleId == s }
                 m = ofRule.filter { $0.safety != .careful }
                 leftOut += ofRule.filter { $0.safety == .careful }
@@ -155,11 +224,11 @@ public enum Cleanup {
     public static func execute(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
-        removalTimeout: Duration = .seconds(600)
+        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory()
     ) async -> [(Candidate, Outcome)] {
         await executeReporting(
             items, home: home, trasher: trasher, runner: runner,
-            removalTimeout: removalTimeout
+            removalTimeout: removalTimeout, userCacheRoot: userCacheRoot
         ).results
     }
 
@@ -168,7 +237,7 @@ public enum Cleanup {
     public static func executeReporting(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
-        removalTimeout: Duration = .seconds(600)
+        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory()
     )
         async -> (results: [(Candidate, Outcome)], stoppedEarly: Bool)
     {
@@ -210,7 +279,13 @@ public enum Cleanup {
             case .trash:
                 // Re-check right before moving (chapter 04 §7.2). A window remains between the last check and
                 // `trashItem`, which takes a path; the check after the move (§7.2 step 6) detects a swap there.
-                guard let id = c.fileID, stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id) else {
+                // The root is chosen by the path: home, or the per-user cache folder `C` for its Metal caches only
+                // (§12.4); anything else, `C` itself included, is refused.
+                guard let id = c.fileID,
+                    stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id, isFile: c.isFile)
+                        || stillSameUserCache(
+                            path: c.path, root: userCacheRoot, homeDev: homeDev, id: id, isFile: c.isFile)
+                else {
                     results.append((c, .failed(.pathChanged)))
                     continue
                 }
@@ -231,8 +306,10 @@ public enum Cleanup {
 
 extension Cleanup {
     /// Opens home, then every ancestor of `path` below it without following symlinks, and compares the last
-    /// component's identity with `id`. All descriptors are closed before it returns.
-    static func stillSameItem(path: String, home: String, homeDev: dev_t, id: FileID) -> Bool {
+    /// component's identity with `id`. A file candidate must be a regular file with one link. All descriptors are closed before it returns.
+    static func stillSameItem(
+        path: String, home: String, homeDev: dev_t, id: FileID, isFile: Bool = false
+    ) -> Bool {
         guard path.hasPrefix(home + "/"), id.dev == homeDev else { return false }
         let components = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
@@ -249,7 +326,38 @@ extension Cleanup {
             fd = next
             guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return false }
         }
-        guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return false }
+        guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
+            (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
+        else { return false }
+        return st.st_dev == id.dev && st.st_ino == id.ino
+    }
+
+    /// The re-check of §7.2 from the per-user cache folder `C` (chapter 04 §12.4): `path` is exactly
+    /// `root/<id>/<Metal cache>`, a folder; `root` is opened without following a symlink, owned by this user, on
+    /// the home volume; `<id>` is opened with `O_NOFOLLOW` on the same volume; the last component has the
+    /// recorded identity. Nothing else below `root` passes.
+    static func stillSameUserCache(
+        path: String, root: String?, homeDev: dev_t, id: FileID, isFile: Bool, uid: uid_t = getuid()
+    ) -> Bool {
+        guard let root, root.hasPrefix("/"), !root.hasSuffix("/"), !isFile, path.hasPrefix(root + "/"),
+            id.dev == homeDev
+        else { return false }
+        let components = path.dropFirst(root.count + 1).split(separator: "/", omittingEmptySubsequences: false)
+            .map(String.init)
+        guard components.count == 2, let owner = components.first, let last = components.last,
+            !owner.isEmpty, owner != ".", owner != "..", UserCaches.metalCaches.contains(last)
+        else { return false }
+        let rootFd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard rootFd >= 0 else { return false }
+        defer { close(rootFd) }
+        var st = stat()
+        guard fstat(rootFd, &st) == 0, st.st_dev == homeDev, st.st_uid == uid else { return false }
+        let ownerFd = openat(rootFd, owner, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard ownerFd >= 0 else { return false }
+        defer { close(ownerFd) }
+        guard fstat(ownerFd, &st) == 0, st.st_dev == homeDev,
+            fstatat(ownerFd, last, &st, AT_SYMLINK_NOFOLLOW) == 0, (st.st_mode & S_IFMT) == S_IFDIR
+        else { return false }
         return st.st_dev == id.dev && st.st_ino == id.ino
     }
 

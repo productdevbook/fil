@@ -3,35 +3,13 @@ import Foundation
 import Testing
 import TestSupport
 
-// Removal commands run through the CommandRunner with a timeout (chapter 04 §7.3, #14). The "hanging tool" is
-// /bin/sleep with an odd duration; the timeout is injected so the tests take about a second. Each duration ends in
-// digits unique to this test process, so `pgrep` never sees another run's sleeps (parallel test runs share a machine).
-
-/// `/bin/sleep` argument `<whole>.<digits unique to this process>`.
-private func sleepArg(_ whole: Int) -> String { "\(whole).\(getpid())\(whole)" }
+// Removal commands run through the CommandRunner with a timeout (chapter 04 §7.3, #14). The "hanging tool" is a
+// shell script that writes its pid to a marker file and then sleeps (see RealProcessSupport.swift); the timeout is
+// injected so the tests take about a second. Readiness and "the process is gone" come from the marker and the pid,
+// never from `pgrep` or a fixed wait, so a starved runner only makes the tests slower, not wrong.
 
 private func command(_ id: String, _ argv: [String], home: String) -> Candidate {
     Candidate(id: id, ruleId: "r", path: home + "/" + id, bytes: 1, safety: .safe, removal: .command(argv: argv))
-}
-
-private func running(_ pattern: String) throws -> Bool {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-    p.arguments = ["-f", pattern]
-    p.standardOutput = FileHandle.nullDevice
-    try p.run()
-    p.waitUntilExit()
-    return p.terminationStatus == 0
-}
-
-/// Waits (up to 5 s) until a process matching `pattern` exists.
-private func waitUntilRunning(_ pattern: String) async throws -> Bool {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while ContinuousClock.now < deadline {
-        if try running(pattern) { return true }
-        try await Task.sleep(for: .milliseconds(25))
-    }
-    return false
 }
 
 /// A Trasher that cancels the task it runs in right after the `after`-th move (Ctrl-C between two items).
@@ -57,18 +35,22 @@ struct RemovalCommandTests {
     @Test("a hanging removal command fails as timedOut, is killed, and the next item still runs")
     func hangingCommandTimesOut() async throws {
         try await Fixture.withAsync { f in
-            let hang = command("hang", ["/bin/sleep", sleepArg(27)], home: f.root)
+            let marker = f.path("pid")
+            let hang = command("hang", markerScript(marker), home: f.root)
             let next = command("next", ["/usr/bin/true"], home: f.root)
             let clock = ContinuousClock()
             let start = clock.now
             let results = await Cleanup.execute([hang, next], home: f.root, removalTimeout: .seconds(1))
-            #expect(clock.now - start < .seconds(8))
+            let elapsed = clock.now - start
+            // Not early, and back long before the child's own 120 s: the runner did not wait for it.
+            #expect(elapsed >= .seconds(1))
+            #expect(elapsed < .seconds(60))
             guard case .failed(let why) = results[0].1 else { Issue.record("expected a failure"); return }
             #expect(why == .timedOut(seconds: 1))
             #expect(why.description == "timed out after 1 s; the command was stopped")
             guard case .commandRan = results[1].1 else { Issue.record("the next item did not run"); return }
-            let alive = try running("sleep " + sleepArg(27))
-            #expect(alive == false, "the hung process is still running")
+            let pid = try #require(await awaitPid(marker, deadline: .seconds(1)))
+            #expect(await processGone(pid), "the hung process \(pid) is still running")
         }
     }
 
@@ -96,31 +78,37 @@ struct RemovalCommandTests {
     @Test("cancelling the task stops the running command and the later items")
     func cancellationStopsCommand() async throws {
         try await Fixture.withAsync { f in
-            let hang = command("hang", ["/bin/sleep", sleepArg(29)], home: f.root)
+            let marker = f.path("pid")
+            let hang = command("hang", markerScript(marker), home: f.root)
             let next = command("next", ["/usr/bin/true"], home: f.root)
             let home = f.root
             let work = Task { await Cleanup.execute([hang, next], home: home) }
-            let started = try await waitUntilRunning("sleep " + sleepArg(29))
-            #expect(started)
+            let pid = try #require(await awaitPid(marker), "the command did not start")
             work.cancel()
             let results = await work.value
             #expect(results.count == 1)
             guard case .failed = results[0].1 else { Issue.record("expected a failure"); return }
-            let stillAlive = try running("sleep " + sleepArg(29));
-            #expect(stillAlive == false, "the command is still running after cancel")
+            #expect(await processGone(pid), "the command is still running after cancel")
         }
     }
 
     @Test("a helper that ignores SIGTERM does not survive the stop")
     func helperIgnoringTermIsKilled() async throws {
         // The leader dies on SIGTERM; the helper keeps running (and keeps the pipes open) unless the group is killed.
-        let script = "(trap '' TERM; exec /bin/sleep \(sleepArg(23))) & wait"
-        let runner = SystemCommandRunner(gracePeriod: .seconds(1))
-        let r = await runner.run(["/bin/sh", "-c", script], timeout: .milliseconds(400))
-        #expect(r == .timedOut)
-        try await Task.sleep(for: .milliseconds(200))
-        let alive = try running("sleep " + sleepArg(23))
-        #expect(alive == false, "the helper survived")
+        // The marker holds the helper's pid (`$!`), written once the helper is started.
+        try await Fixture.withAsync { f in
+            let marker = f.path("pid")
+            let script =
+                "(trap '' TERM; exec /bin/sleep 120) & echo $! > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; wait"
+            let runner = SystemCommandRunner(gracePeriod: .seconds(1))
+            // Stopped once the helper exists. Cancelling takes the same path as the timeout (the race is cancelled,
+            // the child torn down), without guessing how long a spawn takes; the long timeout is only a backstop.
+            let run = Task { await runner.run(["/bin/sh", "-c", script, "sh", marker], timeout: .seconds(120)) }
+            let pid = try #require(await awaitPid(marker), "the helper did not start")
+            run.cancel()
+            #expect(await run.value == .timedOut)
+            #expect(await processGone(pid), "the helper survived")
+        }
     }
 
     @Test("Ctrl-C between trash items: nothing after the cancelled item is moved")
@@ -175,14 +163,17 @@ struct RemovalCommandTests {
 
     @Test("a tool that traps SIGTERM and exits with its own status is still an interruption")
     func trappedTermIsInterrupted() async throws {
-        for (status, sleepFor) in [(3, "22.111"), (0, "22.222")] {
+        for status in [3, 0] {
             try await Fixture.withAsync { f in
+                // The marker is written after the trap is set, so the cancel always meets the trap.
+                let marker = f.path("pid")
                 let item = command(
-                    "trap", ["/bin/sh", "-c", "trap 'exit \(status)' TERM; /bin/sleep \(sleepFor)"], home: f.root)
+                    "trap",
+                    markerScript(marker, before: "trap 'exit \(status)' TERM", body: "/bin/sleep 120"),
+                    home: f.root)
                 let home = f.root
                 let work = Task { await Cleanup.executeReporting([item], home: home) }
-                let started = try await waitUntilRunning("sleep \(sleepFor)")
-                #expect(started)
+                let pid = try #require(await awaitPid(marker), "the command did not start")
                 work.cancel()
                 let (results, stopped) = await work.value
                 #expect(stopped, "exit \(status) after TERM")
@@ -190,6 +181,7 @@ struct RemovalCommandTests {
                     Issue.record("exit \(status): expected a failure"); return
                 }
                 #expect(why == .system("interrupted; the command was stopped"))
+                #expect(await processGone(pid), "the shell is still running")
             }
         }
     }

@@ -98,14 +98,14 @@ build output per ecosystem with stale projects first) and offer old installers a
 while virtual machines and emulators are never touched (owner decision). Spec:
 [04 §12](04-cleanup.md#12-m10--more-space-finding-reclaimable-data-generically).
 
-Items: F-070, F-071, F-072, F-073, F-074, F-075, F-076, F-077, F-078, F-079, F-081, F-082. Not used: F-069 (pull request
+Items: F-070, F-071, F-072, F-073, F-074, F-075, F-076, F-077, F-078, F-079, F-081, F-082, F-083. Not used: F-069 (pull request
 #69). Later (no milestone): F-080 (duplicates).
 
 Order: F-070 (folder facts, engine: `model: opus`, `/code-review`, bench) first, with F-072 (file candidates, in-use
 check) in parallel: they touch different targets; then F-071 (large-file table) after F-070, same files. Then the rules,
 one after another because they all touch `Rules.swift`, `Model.swift` and the String Catalog: F-073, F-074 (needs F-073;
 opus, `/code-review`), F-075 (needs F-070), F-076 (needs F-070), F-077 (needs F-071), F-078 and F-079 at any point in
-that queue. F-081 last. F-082 collects the owner's confirmations and can be answered at any time before the tag. M10
+that queue. F-083 (project groups, ranking, tool homes, npx cache) after F-075, before F-081. F-081 last. F-082 collects the owner's confirmations and can be answered at any time before the tag. M10
 builds on M9 (PR #69): it starts once that branch is merged or stacks on it.
 
 ## Orders that cannot change
@@ -166,5 +166,5 @@ Every agent file gets `disallowedTools: Agent` and only that: no list of unrelat
 | M7 · Finishing touches | 3 | F-027, F-045, F-050 | 0 | 1 | 1 | 0 | 0 | 1 | 0 |
 | M8 · App | 7 (+1 not used) | F-053–F-059 | 0 | 0 | 0 | 0 | 3 | 3 | 1 |
 | M9 · Space back | 8 (+1 not used) | F-061–F-068 | 1 | 0 | 1 | 0 | 3 | 2 | 1 |
-| M10 · More space | 12 (+1 not used, 1 later) | F-070–F-079, F-081, F-082 (later: F-080) | 2 | 8 | 0 | 0 | 0 | 1 | 1 |
-| **Total** | **76 (+1 withdrawn, 4 not used, 1 later)** | F-001–F-082 | 23 | 15 | 11 | 1 | 6 | 15 | 5 |
+| M10 · More space | 13 (+1 not used, 1 later) | F-070–F-079, F-081–F-083 (later: F-080) | 2 | 9 | 0 | 0 | 0 | 1 | 1 |
+| **Total** | **77 (+1 withdrawn, 4 not used, 1 later)** | F-001–F-083 | 23 | 16 | 11 | 1 | 6 | 15 | 5 |

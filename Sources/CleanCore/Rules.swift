@@ -43,6 +43,13 @@ public enum Rules {
             }
         },
         Rule(
+            id: "android-system-images", title: "Unused Android system images",
+            explanation:
+                "Android versions for emulators that no emulator uses; Android Studio downloads them again when needed."
+        ) { ctx in
+            androidSystemImages(ctx)
+        },
+        Rule(
             id: "homebrew-cache", title: "Homebrew downloads",
             explanation: "Installer files Homebrew downloaded earlier; they download again if needed."
         ) { ctx in
@@ -72,7 +79,14 @@ public enum Rules {
             id: "project-artifacts", title: "Project build output and dependencies",
             explanation: "Files inside your coding projects that the project's tools can rebuild or download again."
         ) { ctx in
-            projectArtifacts(ctx)
+            await projectArtifacts(ctx)
+        },
+        Rule(
+            id: "tagged-caches", title: "Folders marked as caches",
+            explanation:
+                "Folders whose program marked them as a cache that can be deleted; the program makes them again."
+        ) { ctx in
+            await taggedCaches(ctx)
         },
         Rule(
             id: "app-caches", title: "App caches",
@@ -82,10 +96,21 @@ public enum Rules {
                 let name = ctx.name(of: id)
                 let running = ctx.runningBundleIds.contains(name)
                 let apple = name.hasPrefix("com.apple.")
+                // SwiftUI's copy of a dragged file: the drop target copied it during the drop (chapter 04 §12.9).
+                if name.hasPrefix(swiftUIDragPrefix), !running, isOlderThanDay(ctx.tree.path(of: id)) {
+                    return ctx.make(rule: "app-caches", node: id, safety: .safe)
+                }
                 return ctx.make(
                     rule: "app-caches", node: id, safety: running || apple ? .review : .safe,
                     note: running ? .appRunning : apple ? .macOSComponent : nil)
             }
+        },
+        Rule(
+            id: "app-data-caches", title: "Caches inside app data",
+            explanation:
+                "Temporary files that apps and websites keep inside their own data folders; they are made again when needed."
+        ) { ctx in
+            await appDataCaches(ctx)
         },
         Rule(
             id: "logs", title: "Logs",
@@ -102,6 +127,20 @@ public enum Rules {
             await dockerCandidates(ctx)
         },
         Rule(
+            id: "old-installers", title: "Old installers in Downloads",
+            explanation:
+                "Disk images, installer packages and archives you downloaded a while ago; download them again if you need them."
+        ) { ctx in
+            oldInstallers(ctx)
+        },
+        Rule(
+            id: "large-old-files", title: "Large files you have not touched in a while",
+            explanation:
+                "Big files that were not changed, added or opened for months. Check each one before you move it."
+        ) { ctx in
+            largeOldFiles(ctx)
+        },
+        Rule(
             id: "trash", title: "Trash",
             explanation: "Items you already deleted that still take space until the Trash is emptied."
         ) { ctx in
@@ -113,47 +152,64 @@ public enum Rules {
         },
     ]
 
-    static func childrenOf(_ ctx: RuleContext, _ rel: String) -> [Int] {
-        ctx.node(rel).map { ctx.children(of: $0) } ?? []
+    static let swiftUIDragPrefix = "com.apple.SwiftUI.Drag-"
+
+    /// Whether the folder's own `st_mtime` (`lstat`) is more than 24 hours old.
+    static func isOlderThanDay(_ path: String, now: Date = Date()) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        return now.timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec) > 86_400
     }
 
-    static func projectArtifacts(_ ctx: RuleContext) -> [Candidate] {
-        let tree = ctx.tree
-        let nodes = tree.nodes
-        // Manifest that must sit next to (or, for virtualenvs, inside) the directory.
-        let manifests: [String: String] = [
-            "node_modules": "../package.json", "target": "../Cargo.toml",
-            ".build": "../Package.swift", "Pods": "../Podfile",
-            ".venv": "pyvenv.cfg", "venv": "pyvenv.cfg",
-        ]
-        var inside = [Bool](repeating: false, count: nodes.count)
-        var out: [Candidate] = []
-        let now = Date().timeIntervalSince1970
-        let trashPrefix = ctx.home + "/.Trash/"
-        for i in nodes.indices.dropFirst() where !nodes[i].isDead {
-            let p = Int(nodes[i].parent)
-            if inside[p] { inside[i] = true; continue }
-            guard let manifest = manifests[nodes[i].name] else { continue }
-            let dir = tree.path(of: i)
-            // Projects already in the Trash are reported once, by the info-only `trash` candidate (chapter 04 §6.8).
-            if dir.hasPrefix(trashPrefix) { continue }
-            let mpath =
-                manifest.hasPrefix("../")
-                ? (dir as NSString).deletingLastPathComponent + "/" + manifest.dropFirst(3)
-                : dir + "/" + manifest
-            var st = stat()
-            guard lstat(mpath, &st) == 0 else { continue }
-            inside[i] = true
-            let days = max(0, Int((now - Double(st.st_mtimespec.tv_sec)) / 86400))
-            let kind = nodes[i].name
-            if let c = ctx.make(
-                rule: "project-artifacts", node: i, safety: .review,
-                note: .projectArtifact(kind: kind, daysSinceManifest: days))
-            {
-                out.append(c)
-            }
+    /// Subtrees the generic rules never touch (chapter 04 §12.2), relative to home. A component may use `*`
+    /// (`fnmatch`); VMs, emulators, Docker data and the Trash are left alone by owner decision.
+    public static let excludedSubtrees: [String] = [
+        ".Trash", ".android", ".orbstack", ".docker", ".lima", ".colima", ".vagrant.d",
+        "Library/Containers/com.utmapp.*", "Library/Group Containers/*.com.utmapp.UTM",
+        "Library/Group Containers/*.dev.orbstack", "Library/Containers/com.docker.docker",
+        "Library/Developer/CoreSimulator", "Library/Application Support/Claude/vm_bundles",
+        "Library/Parallels", "Parallels", "Virtual Machines.localized",
+    ]
+
+    /// A folder or file whose name ends with one of these (case-insensitive) is a package or bundle, and nothing
+    /// inside it is reported by a generic rule.
+    public static let excludedPackageSuffixes: [String] = [
+        ".utm", ".avd", ".vmwarevm", ".pvm", ".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle",
+        ".imovielibrary", ".logicx", ".band", ".xcarchive", ".sparsebundle", ".bundle", ".framework",
+    ]
+
+    private static func matches(_ pattern: String, _ name: String) -> Bool {
+        fnmatch(pattern, name, FNM_CASEFOLD) == 0
+    }
+
+    static func hasPackageSuffix(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return excludedPackageSuffixes.contains { lower.hasSuffix($0) }
+    }
+
+    /// Whether a path relative to home is in an excluded subtree or at or below an excluded package. Subtree
+    /// patterns match case-insensitively, like the suffixes.
+    public static func isExcluded(relative: String) -> Bool {
+        let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        for pattern in excludedSubtrees {
+            let pp = pattern.split(separator: "/").map(String.init)
+            guard parts.count >= pp.count else { continue }
+            if zip(pp, parts).allSatisfy({ matches($0, $1) }) { return true }
         }
-        return out
+        return parts.contains(where: hasPackageSuffix)
+    }
+
+    /// Whether the path is a proper ancestor of an excluded subtree (a folder that would contain one).
+    static func isAncestorOfExcluded(relative: String) -> Bool {
+        let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        return excludedSubtrees.contains { pattern in
+            let pp = pattern.split(separator: "/").map(String.init)
+            return pp.count > parts.count && zip(parts, pp).allSatisfy { matches($1, $0) }
+        }
+    }
+
+    static func childrenOf(_ ctx: RuleContext, _ rel: String) -> [Int] {
+        ctx.node(rel).map { ctx.children(of: $0) } ?? []
     }
 
     struct CacheLocation {
@@ -198,14 +254,20 @@ public enum Rules {
                 if tool.name == "go" { continue }
                 paths = defaultPaths
             }
-            let removals: [Removal]
+            var removals: [Removal]
             if tool.name == "go" {
                 guard let go = answer.reportedBy["go"], paths.count == 2 else { continue }
                 removals = [.command(argv: [go, "clean", "-modcache"]), .command(argv: [go, "clean", "-cache"])]
             } else {
                 removals = Array(repeating: .trash, count: paths.count)
             }
-            let defaults = CacheTools.defaults(tool, home: resolvedPath(ctx.home))
+            var defaults = CacheTools.defaults(tool, home: resolvedPath(ctx.home))
+            // npx keeps the packages it ran once next to npm's `_cacache` (chapter 04 §6.7.1).
+            if tool.name == "npm", let cacache = paths.first, let base = defaults.first {
+                paths.append((cacache as NSString).deletingLastPathComponent + "/_npx")
+                defaults.append((base as NSString).deletingLastPathComponent + "/_npx")
+                removals.append(.trash)
+            }
             var verdicts: [LocationVerdict] = []
             for (i, p) in paths.enumerated() {
                 verdicts.append(

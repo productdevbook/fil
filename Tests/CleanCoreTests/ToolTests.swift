@@ -5,7 +5,7 @@ import Testing
 import TestSupport
 
 // Tool queries run through a fake `CommandRunner`: no test needs brew, npm, simctl or docker, so these run
-// headless on CI. Only the timeout tests start real (harmless) processes: /bin/sleep, /bin/echo, /usr/bin/false.
+// headless on CI. Only the timeout tests start real (harmless) processes: a sleeping script, /bin/echo, /usr/bin/false.
 
 /// Answers by argv (joined with spaces); unknown commands fail. Records every call.
 final class FakeRunner: CommandRunner, @unchecked Sendable {
@@ -411,32 +411,68 @@ struct CachePathTests {
     }
 }
 
-@Suite("Command timeouts (real processes)")
+/// A tool that really hangs, and tells the test when and as which process it started. It creates
+/// `started.<pid>` (the pid survives the `exec`), then sleeps for `hang` seconds. Timing is read from these
+/// files, not from the clock around the call, so a starved runner (slow scheduling, slow spawn) cannot make a
+/// timing claim false: every claim below is about the child's own lifetime or about the order of events.
+private struct HangingTool {
+    let script: String
+    let directory: String
+    let hang: Int
+
+    init(_ f: Fixture, hang: Int) throws {
+        self.hang = hang
+        try f.mkdir("bin")
+        try f.mkdir("started")
+        script = f.path("bin/hang")
+        directory = f.path("started")
+        try "#!/bin/sh\n: > '\(directory)/started.'$$\nexec /bin/sleep \(hang)\n"
+            .write(toFile: script, atomically: true, encoding: .utf8)
+        try f.chmod("bin/hang", 0o755)
+    }
+
+    /// The pids that started and when (wall clock, from the file's modification time).
+    func starts() throws -> [(pid: pid_t, at: Date)] {
+        try FileManager.default.contentsOfDirectory(atPath: directory).compactMap { name in
+            guard name.hasPrefix("started."), let pid = pid_t(name.dropFirst("started.".count)) else { return nil }
+            let attrs = try FileManager.default.attributesOfItem(atPath: directory + "/" + name)
+            return (pid, (attrs[.modificationDate] as? Date) ?? .distantPast)
+        }
+    }
+}
+
+// Serialized so these never overlap each other; the claims below do not depend on the load of the machine
+// (see HangingTool), so other suites running beside them cannot fail them.
+@Suite("Command timeouts (real processes)", .serialized)
 struct TimeoutTests {
-    @Test("a hanging command times out quickly and its process is killed")
+    @Test("a hanging command times out and its process is killed")
     func hangs() async throws {
-        let clock = ContinuousClock()
-        let start = clock.now
-        let r = await SystemCommandRunner().run(["/bin/sleep", "31.4159"], timeout: .milliseconds(200))
-        #expect(r == .timedOut)
-        #expect(clock.now - start < .seconds(2))
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        p.arguments = ["-f", "sleep 31.4159"]
-        p.standardOutput = FileHandle.nullDevice
-        try p.run()
-        p.waitUntilExit()
-        #expect(p.terminationStatus == 1, "the sleep process is still running")
+        try await Fixture.withAsync("tools") { f in
+            let tool = try HangingTool(f, hang: 120)
+            let clock = ContinuousClock()
+            let start = clock.now
+            let r = await SystemCommandRunner().run([tool.script], timeout: .milliseconds(200))
+            let elapsed = clock.now - start
+            #expect(r == .timedOut)
+            // Never early: the timer cannot fire before its timeout. "Quickly" is relative to the command's
+            // own duration: it returned while the child had most of its two minutes left, so the runner did
+            // not wait for the child (a runner that did would answer .success after 120 s).
+            #expect(elapsed >= .milliseconds(200))
+            #expect(elapsed < .seconds(tool.hang / 2))
+            let started = try tool.starts()
+            #expect(started.count == 1)
+            for s in started { #expect(await processGone(s.pid), "process \(s.pid) is still running") }
+        }
     }
 
     @Test("output and failures come back before the timeout")
     func finishes() async {
-        #expect(await SystemCommandRunner().run(["/bin/echo", "hi"], timeout: .seconds(3)) == .success("hi\n"))
-        guard case .failed = await SystemCommandRunner().run(["/usr/bin/false"], timeout: .seconds(3)) else {
+        #expect(await SystemCommandRunner().run(["/bin/echo", "hi"], timeout: .seconds(30)) == .success("hi\n"))
+        guard case .failed = await SystemCommandRunner().run(["/usr/bin/false"], timeout: .seconds(30)) else {
             Issue.record("false did not fail")
             return
         }
-        guard case .failed = await SystemCommandRunner().run(["/no/such/tool"], timeout: .seconds(3)) else {
+        guard case .failed = await SystemCommandRunner().run(["/no/such/tool"], timeout: .seconds(30)) else {
             Issue.record("a missing binary did not fail")
             return
         }
@@ -445,16 +481,10 @@ struct TimeoutTests {
     @Test("queries run concurrently: seven hanging tools cost one timeout, not seven")
     func concurrent() async throws {
         try await Fixture.withAsync("tools") { f in
-            // A tool that really hangs: it ignores its arguments and sleeps. The sleep length is unique to this
-            // run, so `pgrep -f` finds exactly the processes this test started.
-            let marker = "60.\(Int.random(in: 100_000...999_999))"
-            try f.mkdir("bin")
-            let script = f.path("bin/hang")
-            try "#!/bin/sh\nexec /bin/sleep \(marker)\n".write(toFile: script, atomically: true, encoding: .utf8)
-            try f.chmod("bin/hang", 0o755)
-
+            let tool = try HangingTool(f, hang: 120)
+            let timeout = Duration.seconds(1)
             let env = ToolEnvironment(
-                home: f.root, runner: SystemCommandRunner(), locate: { _ in script }, timeout: .seconds(1))
+                home: f.root, runner: SystemCommandRunner(), locate: { _ in tool.script }, timeout: timeout)
             let clock = ContinuousClock()
             let start = clock.now
             let answer = await CacheTools.discover(env)
@@ -465,26 +495,23 @@ struct TimeoutTests {
             for note in answer.notes {
                 #expect(note.hasSuffix("timed out after 1 s; using the default location"), "\(note)")
             }
-            #expect(elapsed >= .seconds(1))
-            // Seven queries one after another would take at least 7 s; the margin is for slow CI runners.
-            #expect(elapsed < .milliseconds(3500))
+            #expect(elapsed >= timeout)
             #expect(answer.value.paths["brew"] == [f.path("Library/Caches/Homebrew")])
             #expect(answer.value.paths["npm"] == [f.path(".npm/_cacache")])
 
-            // No sleep outlives the test (pgrep exits 1 when nothing matches); give the kill a moment to land.
-            let deadline = clock.now + .seconds(3)
-            var running = true
-            while running && clock.now < deadline {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-                p.arguments = ["-f", "sleep \(marker)"]
-                p.standardOutput = FileHandle.nullDevice
-                try p.run()
-                p.waitUntilExit()
-                running = p.terminationStatus == 0
-                if running { try await Task.sleep(for: .milliseconds(50)) }
-            }
-            #expect(!running, "a sleep process is still running")
+            // Concurrency is a statement about order, not about speed: queries run one after another would start
+            // the next child only after the previous one timed out, so their starts would be at least one
+            // timeout apart (six timeouts from first to last). Started together, the spread is the spawn time.
+            // The bound is six timeouts, far above any spawn time, and does not include the waiting itself, so a
+            // slow runner moves neither side.
+            let started = try tool.starts()
+            #expect(started.count == 7)
+            let spread = (started.map(\.at).max() ?? .distantPast).timeIntervalSince(
+                started.map(\.at).min() ?? .distantPast)
+            #expect(spread < 6, "the children started \(spread) s apart: the queries did not overlap")
+
+            // No sleep outlives the test.
+            for s in started { #expect(await processGone(s.pid), "process \(s.pid) is still running") }
         }
     }
 }

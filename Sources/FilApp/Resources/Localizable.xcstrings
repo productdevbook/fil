@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
     "%@ allocated" : {
       "localizations" : {
         "en" : {
@@ -161,6 +177,46 @@
         }
       }
     },
+    "%@ · %@ · %lld folders" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld folder"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld folders"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld klasör"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld klasör"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%@ · light mode" : {
       "localizations" : {
         "en" : {
@@ -177,7 +233,7 @@
         }
       }
     },
-    "%@, manifest untouched %lld days" : {
+    "%@, project untouched %lld days" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -185,13 +241,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest untouched %lld day"
+                  "value" : "%@, project untouched %lld day"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest untouched %lld days"
+                  "value" : "%@, project untouched %lld days"
                 }
               }
             }
@@ -203,13 +259,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest %lld gündür değişmedi"
+                  "value" : "%@, proje %lld gündür değişmedi"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest %lld gündür değişmedi"
+                  "value" : "%@, proje %lld gündür değişmedi"
                 }
               }
             }
@@ -229,6 +285,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, hiçbir simülatör kullanmıyor"
+          }
+        }
+      }
+    },
+    "%@, no emulator uses it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, no emulator uses it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, hiçbir emülatör kullanmıyor"
           }
         }
       }
@@ -1405,6 +1477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Çöp Sepeti'ne taşındı (%@). Alan, Çöp Sepeti boşaltılınca geri gelir."
+          }
+        }
+      }
+    },
+    "Moved %lld of %lld folders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved %lld of %lld folders"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld klasörden %1$lld tanesi taşındı"
           }
         }
       }
@@ -2657,6 +2745,38 @@
         }
       }
     },
+    "rule.android-system-images.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android versions for emulators that no emulator uses; Android Studio downloads them again when needed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir emülatörün kullanmadığı emülatör Android sürümleri; Android Studio gerektiğinde yeniden indirir."
+          }
+        }
+      }
+    },
+    "rule.android-system-images.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unused Android system images"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılmayan Android sistem imajları"
+          }
+        }
+      }
+    },
     "rule.app-caches.explanation" : {
       "localizations" : {
         "en" : {
@@ -2685,6 +2805,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uygulama önbellekleri"
+          }
+        }
+      }
+    },
+    "rule.app-data-caches.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporary files that apps and websites keep inside their own data folders; they are made again when needed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamaların ve web sitelerinin kendi veri klasörlerinde tuttuğu geçici dosyalar; gerektiğinde yeniden oluşturulur."
+          }
+        }
+      }
+    },
+    "rule.app-data-caches.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caches inside app data"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama verisi içindeki önbellekler"
           }
         }
       }
@@ -2913,6 +3065,38 @@
         }
       }
     },
+    "rule.tagged-caches.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders whose program marked them as a cache that can be deleted; the program makes them again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programının silinebilir önbellek olarak işaretlediği klasörler; program bunları yeniden oluşturur."
+          }
+        }
+      }
+    },
+    "rule.tagged-caches.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders marked as caches"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önbellek olarak işaretlenmiş klasörler"
+          }
+        }
+      }
+    },
     "rule.trash.explanation" : {
       "localizations" : {
         "en" : {
@@ -2973,6 +3157,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xcode arşivleri"
+          }
+        }
+      }
+    },
+    "x" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "x"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "x"
           }
         }
       }
@@ -3138,6 +3338,150 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "anlık görüntüden güncellendi, %lld değişiklik"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rule.old-installers.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Old installers in Downloads"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndirilenler'deki eski yükleyiciler"
+          }
+        }
+      }
+    },
+    "rule.old-installers.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk images, installer packages and archives you downloaded a while ago; download them again if you need them."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir süre önce indirdiğiniz disk imajları, yükleyici paketleri ve arşivler; gerekirse yeniden indirebilirsiniz."
+          }
+        }
+      }
+    },
+    "rule.large-old-files.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Large files you have not touched in a while"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir süredir dokunmadığınız büyük dosyalar"
+          }
+        }
+      }
+    },
+    "rule.large-old-files.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Big files that were not changed, added or opened for months. Check each one before you move it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aylardır değiştirilmemiş, eklenmemiş veya açılmamış büyük dosyalar. Taşımadan önce her birini kontrol edin."
+          }
+        }
+      }
+    },
+    "downloaded %lld days ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "downloaded %lld day ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "downloaded %lld days ago"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gün önce indirildi"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gün önce indirildi"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "untouched about %lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "untouched about %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "untouched about %lld days"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "yaklaşık %lld gündür dokunulmadı"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "yaklaşık %lld gündür dokunulmadı"
                 }
               }
             }

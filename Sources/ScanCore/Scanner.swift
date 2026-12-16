@@ -58,6 +58,7 @@ public enum Scanner {
             eventId: eventId,
             volumeUUID: volumeUUID(st.st_dev), scanStart: scanStart, hardlinks: HardlinkRegistry(),
             clones: CloneRegistry(), aliases: options.firmlinks.aliases(for: path))
+        tree.largeFileMin = options.largeFileMin
         // Laps (FIL_TIMINGS=1) go around whole phases; with timings off no clock is read.
         var t = Timings.enabled ? Timings.Lap("scan") : nil
         _ = rescanSubtrees([0], in: tree, options: options, progress: progress, cancel: cancel)
@@ -98,6 +99,9 @@ public enum Scanner {
         progress: ScanProgress? = nil, cancel: CancelToken? = nil
     ) -> [Int32: Int32] {
         guard !ids.isEmpty else { return [:] }
+        // The tree's own threshold: an update records large files as the scan that made the tree did.
+        var options = options
+        options.largeFileMin = tree.largeFileMin
         let job = ParallelScan(
             roots: ids.map { ($0, tree.path(of: Int($0)), tree.cPath(of: Int($0))) },
             rootDev: tree.rootDev, options: options, exclusions: tree.exclusions, hardlinks: tree.hardlinks,
@@ -112,6 +116,8 @@ public enum Scanner {
             tree.nodes[Int(id)].ownCloneAware = job.nodes[i].ownCloneAware
             tree.nodes[Int(id)].unreadable = job.nodes[i].unreadable
             tree.nodes[Int(id)].incomplete = job.nodes[i].incomplete
+            tree.nodes[Int(id)].markers = job.nodes[i].markers
+            tree.nodes[Int(id)].newestModified = job.nodes[i].newestModified
         }
         let base = Int32(tree.nodes.count)
         // One bulk append: grows geometrically, unlike an exact reserveCapacity on every update.
@@ -125,6 +131,11 @@ public enum Scanner {
         for (local, bytes) in job.rawNames { tree.rawNames[base + local - rootCount] = bytes }
         tree.stats.merge(job.stats)
         tree.mountPoints += job.mountPoints
+        // Local ids to tree ids, as for the nodes above.
+        for var f in job.largeFiles {
+            f.dir = f.dir < rootCount ? ids[Int(f.dir)] : base + f.dir - rootCount
+            tree.largeFiles.append(f)
+        }
         return Dictionary(job.failedRoots.map { (ids[Int($0.id)], $0.errno) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -215,7 +226,7 @@ private final class ParallelScan: @unchecked Sendable {
         let debugDirs = Atomic<Int>(0)
     #endif
 
-    // `cond` guards: nodes, queue, active, stats, finished, failedRoots, mountPoints, rawNames
+    // `cond` guards: nodes, queue, active, stats, finished, failedRoots, mountPoints, rawNames, largeFiles
     let cond = NSCondition()
     var nodes: [DirNode]
     var queue: [WorkItem]
@@ -227,6 +238,8 @@ private final class ParallelScan: @unchecked Sendable {
     var mountPoints: [MountPoint] = []
     /// Raw bytes of child names that are not valid UTF-8, by local id (never a root's).
     var rawNames: [Int32: [UInt8]] = [:]
+    /// Large-file records, by local directory id.
+    var largeFiles: [LargeFile] = []
 
     /// Local ids 0..<roots.count are the roots; everything found below them is appended after.
     init(
@@ -340,6 +353,8 @@ private final class ParallelScan: @unchecked Sendable {
             nodes[Int(item.id)].ownLogical = out.logical
             nodes[Int(item.id)].ownFiles = out.files
             nodes[Int(item.id)].ownCloneAware = out.cloneAware + own
+            nodes[Int(item.id)].markers = out.markers
+            nodes[Int(item.id)].newestModified = out.newestModified
             if vanished {
                 // Removed (or replaced by a file or symlink) after its parent listed it. `openErrors` still counts it.
                 if parentLost { nodes[Int(nodes[Int(item.id)].parent)].incomplete = true }
@@ -350,6 +365,10 @@ private final class ParallelScan: @unchecked Sendable {
             nodes[Int(item.id)].incomplete = out.incomplete
             stats.merge(out.stats)
             for name in out.mountPoints { mountPoints.append(MountPoint(parent: gid, name: name)) }
+            for var f in out.largeFiles {
+                f.dir = item.id
+                largeFiles.append(f)
+            }
             let base = item.path == "/" ? "" : item.path
             if item.cPath == nil && out.rawChildDirs.isEmpty {
                 var next = 0  // out.childAllocs holds only the non-zero ones, in index order
@@ -420,6 +439,13 @@ struct DirOutcome {
     var cloneAware: Int64 = 0
     /// Full-clone files counted here (not hard-linked); the caller claims them in the `CloneRegistry`.
     var cloneMembers: [CloneMember] = []
+    /// `DirMarker` bits of the marker names among the non-directory entries (chapter 04 §12.1).
+    var markers: UInt32 = 0
+    /// Newest modification time (seconds, clamped to `UInt32`) of the non-directory entries; 0 when there are none.
+    var newestModified: UInt32 = 0
+    /// Regular files of at least `Config.largeFileMin` (chapter 01 §3.4), `dir` not yet set. Empty (no allocation)
+    /// for almost every directory.
+    var largeFiles: [LargeFile] = []
     var childDirs: [String] = []
     /// `ATTR_CMN_FILEID` of each entry of `childDirs` (0 when the listing did not return it), in the same order.
     var childIDs: [UInt64] = []
@@ -479,6 +505,8 @@ struct DirReader {
         /// Directory path -> names of its children that are firmlink sources (`/` -> `Users`, ...). Their listed id is
         /// the sealed system volume's, so they get none (0, never compared): a system update may change it.
         let firmlinkNames: [String: Set<String>]
+        /// `options.largeFileMin`, or `Int64.max` when large files are not recorded: one compare per file.
+        let largeFileMin: Int64
         #if DEBUG
             let faults: DirFaults
         #endif
@@ -493,6 +521,7 @@ struct DirReader {
             self.userAccess = userAccess
             self.exclusions = exclusions
             self.checkOwnDevice = checkOwnDevice
+            largeFileMin = options.largeFileMin ?? Int64.max
             var names: [String: Set<String>] = [:]
             for l in options.firmlinks.links {
                 let source = l.source as NSString
@@ -566,7 +595,8 @@ struct DirReader {
         al.commonattr =
             attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_ERROR)
             | attrgroup_t(ATTR_CMN_NAME) | attrgroup_t(ATTR_CMN_DEVID) | attrgroup_t(ATTR_CMN_OBJTYPE)
-            | attrgroup_t(ATTR_CMN_FLAGS) | attrgroup_t(ATTR_CMN_FILEID)
+            | attrgroup_t(ATTR_CMN_MODTIME) | attrgroup_t(ATTR_CMN_ACCTIME)
+            | attrgroup_t(ATTR_CMN_FLAGS) | attrgroup_t(ATTR_CMN_FILEID) | attrgroup_t(ATTR_CMN_ADDEDTIME)
         al.fileattr =
             attrgroup_t(ATTR_FILE_LINKCOUNT) | attrgroup_t(ATTR_FILE_ALLOCSIZE)
             | attrgroup_t(ATTR_FILE_DATALENGTH)
@@ -675,9 +705,12 @@ struct DirReader {
             }
         }
         var namePtr: UnsafeRawPointer?
+        var nameLength = 0
         if common & attrgroup_t(ATTR_CMN_NAME) != 0 {
             let ref = f.loadUnaligned(as: attrreference_t.self)
             namePtr = f + Int(ref.attr_dataoffset)
+            // `attr_length` counts the terminating NUL.
+            nameLength = max(Int(ref.attr_length) - 1, 0)
             f += MemoryLayout<attrreference_t>.size
         }
         var dev = config.rootDev
@@ -689,6 +722,17 @@ struct DirReader {
         if common & attrgroup_t(ATTR_CMN_OBJTYPE) != 0 {
             type = f.loadUnaligned(as: UInt32.self)
             f += 4
+        }
+        // Times are `timespec` (16 bytes); only the seconds are kept. Directory records carry them too, unused there.
+        var modified: Int64 = 0
+        if common & attrgroup_t(ATTR_CMN_MODTIME) != 0 {
+            modified = f.loadUnaligned(as: Int64.self)
+            f += MemoryLayout<timespec>.size
+        }
+        var accessed: Int64 = 0
+        if common & attrgroup_t(ATTR_CMN_ACCTIME) != 0 {
+            accessed = f.loadUnaligned(as: Int64.self)
+            f += MemoryLayout<timespec>.size
         }
         var flags: UInt32 = 0
         if common & attrgroup_t(ATTR_CMN_FLAGS) != 0 {
@@ -712,6 +756,11 @@ struct DirReader {
         if common & attrgroup_t(ATTR_CMN_FILEID) != 0 {
             fileID = f.loadUnaligned(as: UInt64.self)
             f += 8
+        }
+        var added: Int64 = 0
+        if common & attrgroup_t(ATTR_CMN_ADDEDTIME) != 0 {
+            added = f.loadUnaligned(as: Int64.self)
+            f += MemoryLayout<timespec>.size
         }
         var mountStatus: UInt32 = 0
         if returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS) != 0 {
@@ -821,10 +870,25 @@ struct DirReader {
             f += 8
         }
 
+        // Folder facts (chapter 01 §3.4): every non-directory entry that is not dropped, dataless ones included.
+        if let namePtr, nameLength > 0 { out.markers |= DirMarker.bits(name: namePtr, length: nameLength) }
+        if modified > 0 {
+            out.newestModified = max(out.newestModified, UInt32(truncatingIfNeeded: min(modified, Int64(UInt32.max))))
+        }
         if flags & UInt32(SF_DATALESS) != 0 {
             out.stats.datalessLogical += logical
             out.files += 1
             return
+        }
+        // Large-file table (chapter 01 §3.4): the only entries that make a `String`. Before the hard-link branch, so a
+        // multiply-linked file is recorded in every directory that lists it.
+        if realAlloc >= config.largeFileMin && type == UInt32(VREG.rawValue), let namePtr {
+            out.largeFiles.append(
+                LargeFile(
+                    dir: -1, name: String(cString: namePtr.assumingMemoryBound(to: CChar.self)), alloc: realAlloc,
+                    logical: logical, fileID: fileID, cloneID: cloneID,
+                    sharesAllBlocks: extFlags & UInt64(EF_SHARES_ALL_BLOCKS) != 0, links: links,
+                    modified: modified, accessed: accessed, added: added))
         }
         if links > 1 && type == UInt32(VREG.rawValue) {
             // A hard-linked file counts once with its full size; it is not deduplicated as a clone. The caller claims

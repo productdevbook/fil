@@ -75,7 +75,10 @@ let commandTable: [CommandSpec] = [
         ]),
     CommandSpec(
         name: "list", usage: "list", summary: "List cleanup candidates in the home folder", operands: .none,
-        options: [homeOption, jsonOption, timingsOption, noColorOption]),
+        options: [
+            homeOption, jsonOption, OptionSpec("--expand", "list every folder of a project group"), timingsOption,
+            noColorOption,
+        ]),
     CommandSpec(
         name: "clean", usage: "clean <id|rule>...", summary: "Clean candidates (dry run unless --yes)",
         operands: .ruleIDs,

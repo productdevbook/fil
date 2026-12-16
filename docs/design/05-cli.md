@@ -421,7 +421,9 @@ Lists cleanup candidates in the home folder. **[Exists]** `Cleanup.swift:7-107`.
 3. The snapshot is saved, or only advanced when nothing changed.
 4. Every rule runs in `Rules.all` order: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`,
    `simulator-runtimes`, `xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`,
-   `logs`, `docker`, `trash`. Candidates are sorted by bytes, descending.
+   `logs`, `docker`, `trash`. Candidates are sorted by bytes, descending. **[Change]** (F-075, F-083)
+   `project-artifacts` follow the ranking of 04 §12.6.4 (untouched 90 days or more, then 30–89, then under 30;
+   largest first within each), with the members of a project group next to each other.
 
 ### 5.2 Options
 
@@ -431,6 +433,7 @@ Lists cleanup candidates in the home folder. **[Exists]** `Cleanup.swift:7-107`.
 | `--json` | — | off | — | **[Exists]** |
 | `--timings` | — | off | — | **[Exists]**, undocumented; **[Change] (#9)**: listed in help as `--timings   phase and rule timings on stderr` |
 | `--no-color` | — | off | — | **[Exists]** |
+| `--expand` | — | off | — | **[New]** (F-083): print the member folders under each project group (5.3); help `--expand    list every folder of a project group`; no effect on `--json` |
 | `-h`, `--help` | — | — | — | **[Exists]** |
 | `--yes`, positional arguments | | | today accepted and ignored; target: usage error, exit 2 (`unknown option --yes for 'fil list'`, `unexpected argument '<a>' for 'fil list'`) | **[Change] (#9)** |
 
@@ -441,7 +444,7 @@ Cleanup candidates  ~
 
 Project build output and dependencies  1.0 MB  1 item · project-artifacts
   Files inside your coding projects that the project's tools can rebuild or download again.
-     1.0 MB  review   ~/proj/node_modules  (node_modules, manifest untouched 0 days)
+     1.0 MB  review   ~/proj/node_modules  (node_modules, project untouched 0 days)
              id project-artifacts:proj/node_modules -> trash
 
 App caches  3.1 MB  1 item · app-caches
@@ -462,6 +465,20 @@ Move items to the Trash with: fil clean <id|rule> --yes
    - under it, dim: 13 spaces + `id <candidate id> -> <removal>`. `<removal>` is `trash`, `info only`, or
      the command's argv joined with spaces.
    - **[Change] (#8)** for a command removal the text becomes `runs: <argv> (permanent)`.
+   - **[New] (F-083)** a project group (04 §12.6.2) is one entry in place of its members:
+     `  ` + `lpad(group bytes, 9)` + `  ` + `review ` + `  ` + `<label> · <Kind> · <n> folders`, dim
+     `  (project untouched <n> days)`; under it, dim, 13 spaces + `id <group id> -> trash`. With `--expand` each
+     member follows as an ordinary candidate entry indented by two more spaces. The rule header counts entries
+     (`<n> item(s)`) and, when a group is present, adds ` · <m> folders`. Example:
+
+     ```
+     Project build output and dependencies  54.1 GB  41 items · 904 folders · project-artifacts
+       Files inside your coding projects that the project's tools can rebuild or download again.
+          1.8 GB  review   sayfa-depo-main/android · Gradle · 40 folders  (project untouched 212 days)
+                  id project-artifacts:work/sayfa/sayfa-depo-main/android#gradle -> trash
+        612.0 MB  review   ~/old/site/node_modules  (node_modules, project untouched 140 days)
+                  id project-artifacts:old/site/node_modules -> trash
+     ```
 3. **Skipped lines** **[Exists]** `Cleanup.swift:102`: per skipped external query, a blank line and yellow
    `Skipped: <reason>`.
 4. **Total** **[Exists]** `Cleanup.swift:103-104`: blank line, bold `Total removable  <size>`, dim
@@ -506,8 +523,12 @@ one trailing newline. No colour, no `Skipped` lines, no total.
 | `candidates[].path` | string | Absolute path |
 | `candidates[].bytes` | integer | Bytes freed when cleaned (Docker: Docker's own estimate) |
 | `candidates[].safety` | string | `safe`, `review` or `careful` |
-| `candidates[].note` | string or null | English note, e.g. `app is running`, `macOS component`, `Empty the Trash in Finder`, `<kind>, manifest untouched <n> days`, `<runtime>, no simulator uses it`, `size reported by Docker; its disk image shrinks later` |
+| `candidates[].note` | string or null | English note, e.g. `app is running`, `macOS component`, `Empty the Trash in Finder`, `<kind>, project untouched <n> days` (F-075; was `manifest untouched`), `<runtime>, no simulator uses it`, `size reported by Docker; its disk image shrinks later` |
 | `candidates[].removal` | string | `trash`, `info only`, or the command's argv joined with single spaces |
+| `candidates[].group` | string or null | **[New]** (F-083) id of the project group the candidate belongs to (04 §3.4), else null |
+| `groups` | array of object | **[New]** (F-083) one per project group, in listing order: `id`, `rule` (`project-artifacts`), `label`, `kind` (`ArtifactKind` raw value), `root` (absolute path), `bytes` (sum of members), `count` (members), `daysSinceChange`; `[]` when none |
+
+**[Change]** (F-083) `candidates` stays flat (every member listed once, in listing order); groups add keys only.
 
 Compatibility rule **[New]**: keys are only added, never removed or retyped. Reason: `scripts/verify-clean.sh`
 and user scripts parse it.
@@ -532,6 +553,8 @@ run first, then selection.
 | `-h`, `--help` | — | — | — | **[Exists]** |
 
 Selection **[Exists]** `Engine.swift:114-130`: a candidate id selects that candidate, `careful` ones included.
+**[New]** (F-083) A project group id (`project-artifacts:<root>#<kind>`) selects every member of that group
+(04 §8.1); shell completion offers group ids with candidate ids.
 A rule id selects that rule's `safe` and `review` candidates; its `careful` ones are "left out" and must be
 named by their own id. Selector order is kept and duplicates are removed. Info-only candidates can be
 selected but do nothing.
@@ -549,7 +572,9 @@ Would free 4.2 MB once the Trash is emptied.
 Dry run, nothing moved; add --yes to do it.
 ```
 
-Rows: `  lpad(size, 9)  <safety>  <id>` + dim `  -> <trash | info only | argv>`. Left-out careful items follow
+Rows: `  lpad(size, 9)  <safety>  <id>` + dim `  -> <trash | info only | argv>`. **[New]** (F-083) Members chosen
+through a group id are preceded by one bold line `  <label> · <Kind> · <n> folders  <size>` and printed as rows
+indented by two more spaces; the footer counts them as `<n>` items. Left-out careful items follow
 with dim `  not selected, name its id to remove`. The footer total counts every chosen item, info-only ones
 too.
 
@@ -592,7 +617,9 @@ Today **[Exists]** `Cleanup.swift:129-164`, one row per chosen item in order, no
 | info only | `  - <9 spaces>  <id>` + dim `  nothing to do (<note>)` |
 | failed | `  ✗ <size>  <id>` + red `  failed: <reason>` (`path changed or is not a plain directory in home; skipped`, or the system's message) |
 
-Sizes are `lpad(size, 9)`; `✓` green, `-` dim, `✗` red. Footer: when nothing was handled,
+Sizes are `lpad(size, 9)`; `✓` green, `-` dim, `✗` red. **[New]** (F-083) Members chosen through a group id:
+one line `  ✓ <size>  <label> · <Kind>: moved <k> of <n> folders` (`✗` when none moved), then the `✗` rows of the
+members that failed; the successful members print no row of their own (825 lines help nobody). Footer: when nothing was handled,
 `Nothing was cleaned: no safe or review items matched.` (no chosen items) or `Nothing was cleaned.`;
 otherwise a blank line and bold `Handled <size>` + ` in <n> item(s). Space is freed when you empty the Trash.`
 Then, when a rule left out careful items, `Left out <n> careful item(s); name a candidate id to remove it:`
@@ -644,6 +671,7 @@ dry run and `--yes`; no human rows. Exit status as in section 7 (3 still applies
 | `items` | array of object | Chosen candidates in selection order |
 | `items[].id`, `rule`, `path`, `bytes`, `safety`, `removal` | as in `list --json` | |
 | `items[].argv` | array of string or null | The command for a command removal, else null |
+| `items[].group` | string or null | **[New]** (F-083) project group id, as in `list --json`; every member is its own item |
 | `items[].outcome` | string | Dry run: `planned` (Trash or command) or `info-only`. `--yes`: `trashed`, `ran`, `shared` (same argv already ran), `nothing` (info only), `failed` |
 | `items[].trashPath` | string or null | Where the item landed in the Trash (`trashed` only) |
 | `items[].error` | string or null | Reason (`failed` only), same text as the human row |

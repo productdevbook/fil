@@ -18,9 +18,9 @@ private func inode(_ path: String) -> UInt64 {
 
 @Suite("Folders keep their identity across updates (#49)")
 struct FolderIdentityTests {
-    @Test("every folder holds its file id, the root its st_ino; DirNode is 104 bytes")
+    @Test("every folder holds its file id, the root its st_ino; DirNode is 112 bytes")
     func scanRecordsIdentity() throws {
-        #expect(MemoryLayout<DirNode>.stride == 104)
+        #expect(MemoryLayout<DirNode>.stride == 112)
         try Fixture.with { f in
             try f.mk("a/b/c/file", bytes: 4096)
             try f.mkdir("a/empty")

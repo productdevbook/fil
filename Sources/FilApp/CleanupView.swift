@@ -66,8 +66,13 @@ struct CleanupView: View {
                 Section {
                     ForEach(section.groups) { group in
                         GroupRow(model: model, group: group)
-                        ForEach(group.items, id: \.id) { c in
-                            ItemRow(model: model, candidate: c, ask: { careful = $0 })
+                        ForEach(group.rows) { row in
+                            switch row {
+                            case .item(let c):
+                                ItemRow(model: model, candidate: c, ask: { careful = $0 })
+                            case .project(let g, let members):
+                                ProjectRow(model: model, group: g, members: members, ask: { careful = $0 })
+                            }
                         }
                     }
                 } header: {
@@ -141,6 +146,61 @@ private struct GroupRow: View {
             Text(Format.bytes(group.bytes)).monospacedDigit()
         }
         .help(Words.ruleExplanation(group))
+    }
+}
+
+/// A project group of `project-artifacts` (04 §12.12): collapsed, with a checkbox over its members; expanded, one
+/// ordinary row per member.
+private struct ProjectRow: View {
+    @Bindable var model: AppModel
+    let group: CandidateGroup
+    let members: [Candidate]
+    let ask: (Candidate) -> Void
+
+    var body: some View {
+        let state = model.cleanupSelection.state(of: members)
+        DisclosureGroup {
+            ForEach(members, id: \.id) { c in
+                ItemRow(model: model, candidate: c, ask: ask)
+            }
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Toggle(
+                    isOn: Binding(
+                        get: { state == .on },
+                        set: { _ in model.cleanupSelection.toggleGroup(members) })
+                ) {
+                    EmptyView()
+                }
+                .toggleStyle(MixedCheckbox(mixed: state == .mixed))
+                .disabled(state == .unavailable)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Words.groupTitle(group, folders: members.count)).lineLimit(1).truncationMode(.middle)
+                    Text(
+                        CandidateText.text(
+                            .projectArtifact(kind: group.kind.displayName, daysSinceManifest: group.daysSinceChange))
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                    Text("Trash", bundle: .module).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Text(Format.bytes(members.reduce(0) { $0 + $1.bytes })).monospacedDigit()
+            }
+        }
+        .padding(.leading, 22)
+        .contextMenu {
+            Button {
+                FolderActions.reveal(path: group.root)
+            } label: {
+                Text("Reveal in Finder", bundle: .module)
+            }
+            Button {
+                model.showInDiskMap(path: group.root)
+            } label: {
+                Text("Show in Disk Map", bundle: .module)
+            }
+            .disabled(model.view?.node(at: group.root) == nil)
+        }
     }
 }
 
@@ -227,13 +287,18 @@ enum CandidateText {
         case .macOSComponent: String(localized: "macOS component", bundle: .module)
         case .emptyTrashInFinder: String(localized: "Empty the Trash in Finder", bundle: .module)
         case .projectArtifact(let kind, let days):
-            String(localized: "\(kind), manifest untouched \(days) days", bundle: .module)
+            String(localized: "\(kind), project untouched \(days) days", bundle: .module)
+        case .androidSystemImage(let name):
+            String(localized: "\(name), no emulator uses it", bundle: .module)
         case .simulatorRuntime(let name):
             String(localized: "\(name), no simulator uses it", bundle: .module)
         case .dockerEstimate:
             String(localized: "size reported by Docker; its disk image shrinks later", bundle: .module)
         case .customCacheLocation(let tool):
             String(localized: "\(tool) keeps its cache in a non-default folder", bundle: .module)
+        case .appData(let app): String(localized: "\(app)", bundle: .module)
+        case .installer(let days): String(localized: "downloaded \(days) days ago", bundle: .module)
+        case .largeOld(let days): String(localized: "untouched about \(days) days", bundle: .module)
         }
     }
 }

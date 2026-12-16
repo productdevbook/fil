@@ -385,6 +385,9 @@ names that item.
   goes: "Trash" or "Command: `xcrun simctl delete unavailable` (permanent)". Checking a careful row that returns
   `needsConfirmation` shows an alert naming the item and why it is careful; only "Select" calls again with
   `confirmed: true`.
+- **[Change]** (F-083) Project groups of `project-artifacts`: one collapsed row `<label> · <Kind> · <n> folders` with
+  a tri-state checkbox over its members, expandable to the member rows; built from `CleanupGroup.rows` (chapter 04
+  §12.12). Confirmation and progress show the group as one line with "Moved <k> of <n> folders".
 - Info-only candidates (the `trash` rule) show without a checkbox, with "Empty the Trash in Finder to free this."
 - Skipped tool commands (`skippedCommands`) are listed under the list as "Not checked: <line>".
 - Context menu on a row: Reveal in Finder (trash candidates), Show in Disk Map (switches tab and zooms to the

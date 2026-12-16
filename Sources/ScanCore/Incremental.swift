@@ -288,6 +288,7 @@ public enum Incremental {
         var pendingLinks: [(dir: Int32, inode: UInt64, alloc: Int64, logical: Int64, cloneAware: Int64)] = []
         var pendingClones: [(dir: Int32, members: [CloneMember])] = []
         var newMounts: [MountPoint] = []
+        var newLargeFiles: [LargeFile] = []
         for (id, out) in zip(reread, outcomes) {
             guard out.opened else {
                 if id == 0 { return .rootUnreadable(errno: out.openError) }
@@ -305,6 +306,8 @@ public enum Incremental {
                     tree.nodes[Int(id)].ownCloneAware = 0
                     tree.nodes[Int(id)].unreadable = true
                     tree.nodes[Int(id)].incomplete = false
+                    tree.nodes[Int(id)].markers = 0
+                    tree.nodes[Int(id)].newestModified = 0
                     tree.stats.openErrors += 1
                     changed.append(id)
                     unreadable.append(id)
@@ -318,6 +321,9 @@ public enum Incremental {
             tree.nodes[Int(id)].ownCloneAware = out.cloneAware + out.selfAlloc
             tree.nodes[Int(id)].unreadable = false
             tree.nodes[Int(id)].incomplete = out.incomplete
+            // Folder facts from the new listing, as a full scan sets them (chapter 03 §5.2).
+            tree.nodes[Int(id)].markers = out.markers
+            tree.nodes[Int(id)].newestModified = out.newestModified
             changed.append(id)
             // Children are matched by their bytes: display forms of names that are not UTF-8 can collide.
             let rawAt = Dictionary(out.rawChildDirs.map { ($0.index, $0.bytes) }, uniquingKeysWith: { a, _ in a })
@@ -369,6 +375,8 @@ public enum Incremental {
                     tree.nodes[Int(c)].ownCloneAware = 0
                     tree.nodes[Int(c)].unreadable = true
                     tree.nodes[Int(c)].incomplete = false
+                    tree.nodes[Int(c)].markers = 0
+                    tree.nodes[Int(c)].newestModified = 0
                     changed.append(c)
                     unreadable.append(c)
                 } else if !denied && n.unreadable {
@@ -386,6 +394,12 @@ public enum Incremental {
                 tree.nodes.append(DirNode(parent: id, name: tree.nodes[Int(r.old)].name, fileID: r.fileID))
             }
             for name in out.mountPoints { newMounts.append(MountPoint(parent: id, name: name)) }
+            // `accessed` of a folder's records is only as new as its last listing: reading a file makes no FSEvents
+            // event, so an update does not re-read its folder. Cleanup (F-077) must treat it as a lower bound.
+            for var f in out.largeFiles {
+                f.dir = id
+                newLargeFiles.append(f)
+            }
             for l in out.deferredLinks { pendingLinks.append((id, l.inode, l.alloc, l.logical, l.cloneAware)) }
             if !out.cloneMembers.isEmpty { pendingClones.append((id, out.cloneMembers)) }
         }
@@ -428,6 +442,10 @@ public enum Incremental {
         // Likewise the mount points listed by those directories; the re-reads and rescans record the current ones.
         tree.mountPoints.removeAll { affected.contains($0.parent) }
         tree.mountPoints += newMounts
+        // Likewise the large-file records (chapter 03 §5.2): a re-read replaces its directory's; a rescan below adds
+        // the records of its subtree. A re-read folder removed meanwhile (its parent's listing lost it) keeps none.
+        if !tree.largeFiles.isEmpty { tree.largeFiles.removeAll { affected.contains($0.dir) } }
+        tree.largeFiles += newLargeFiles.lazy.filter { !tree.nodes[Int($0.dir)].isDead }
         t.lap("forget")
 
         // One registry lock for every deferred link of the re-reads.
@@ -498,6 +516,7 @@ public enum Incremental {
         // A record whose directory was removed after it was made (its parent re-read as gone), or made twice.
         var seen = Set<MountPoint>()
         tree.mountPoints.removeAll { tree.nodes[Int($0.parent)].isDead || !seen.insert($0).inserted }
+        tree.largeFiles.removeAll { tree.nodes[Int($0.dir)].isDead }
 
         tree.updateTotals(changed: changed, firstNew: firstNew)
         t.lap("totals")
@@ -619,8 +638,11 @@ public enum Incremental {
         options: ScanOptions, cancel: CancelToken? = nil
     ) -> [DirOutcome] {
         guard !paths.isEmpty else { return [] }
+        // The tree's own large-file threshold, as `Scanner.rescanSubtrees` uses.
+        var readOptions = options
+        readOptions.largeFileMin = tree.largeFileMin
         let config = DirReader.Config(
-            rootDev: tree.rootDev, options: options, userAccess: true,
+            rootDev: tree.rootDev, options: readOptions, userAccess: true,
             exclusions: tree.exclusions, checkOwnDevice: true, allocUnit: Scanner.allocationUnit(of: tree.rootPath))
         let hardlinks = tree.hardlinks
         var results = [DirOutcome](repeating: DirOutcome(), count: paths.count)
@@ -691,9 +713,13 @@ public enum Incremental {
                 guard let child = tree.child(of: dir, named: c) else { found = false; break }
                 dir = child
             }
-            guard found, !tree.nodes[Int(dir)].isDead, !tree.nodes[Int(dir)].unreadable, settled(dir),
-                let moved = tree.clones.adopt(cid, by: dir)
-            else { continue }
+            guard found, !tree.nodes[Int(dir)].isDead, !tree.nodes[Int(dir)].unreadable, settled(dir) else { continue }
+            // Its directory's listing predates the clone: the large-file record learns that it shares all its blocks
+            // now, as a full scan would see it.
+            if let k = tree.largeFiles.firstIndex(where: { $0.dir == dir && $0.fileID == cid }) {
+                tree.largeFiles[k].sharesAllBlocks = true
+            }
+            guard let moved = tree.clones.adopt(cid, by: dir) else { continue }
             tree.nodes[Int(moved.previous)].ownCloneAware -= moved.alloc
             changed.append(moved.previous)
         }

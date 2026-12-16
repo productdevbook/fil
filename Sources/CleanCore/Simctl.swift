@@ -17,9 +17,18 @@ public struct SimRuntime: Sendable, Equatable {
         return last.split(separator: "-").first.map(String.init) ?? last
     }
 
-    /// `tvOS 27.0 (24J360)`.
+    /// The device-specific part of the runtime identifier: the `-`-joined parts of its last component after the
+    /// platform and the all-digit version parts (`iOS-27-2-iPhone19-4` gives `iPhone19-4`); empty for a release
+    /// runtime.
+    public var variant: String {
+        let last = runtimeIdentifier.split(separator: ".").last.map(String.init) ?? runtimeIdentifier
+        return last.split(separator: "-").dropFirst().drop { $0.allSatisfy(\.isNumber) }.joined(separator: "-")
+    }
+
+    /// `tvOS 27.0 (24J360)`, or `iOS 27.2 (24B91016s, iPhone19-4)` for a device-specific runtime.
     public var displayName: String {
-        "\(platform == "xrOS" ? "visionOS" : platform) \(version) (\(build))"
+        let name = platform == "xrOS" ? "visionOS" : platform
+        return "\(name) \(version) (\(build)\(variant.isEmpty ? "" : ", " + variant))"
     }
 
     /// Stable candidate id suffix: `tvOS-27.0-24J360`.

@@ -18,8 +18,16 @@ struct ConfirmSheet: View {
                             if !plan.commands.isEmpty {
                                 Text("Move to the Trash", bundle: .module).font(.subheadline.bold())
                             }
-                            ForEach(plan.trash, id: \.id) { c in
-                                ItemLine(path: Format.tilde(c.path), bytes: c.bytes, detail: nil)
+                            ForEach(Cleanup.grouped(plan.trash), id: \.members[0].id) { entry in
+                                if let g = entry.group {
+                                    ItemLine(
+                                        path: Words.groupTitle(g, folders: entry.members.count),
+                                        bytes: entry.members.reduce(0) { $0 + $1.bytes }, detail: nil)
+                                } else {
+                                    ItemLine(
+                                        path: Format.tilde(entry.members[0].path), bytes: entry.members[0].bytes,
+                                        detail: nil)
+                                }
                             }
                             Text(
                                 request.origin == .map
@@ -109,20 +117,11 @@ struct RunSheet: View {
                 if !run.isFinished { ProgressView().controlSize(.small) }
                 Text(run.isFinished ? "Done" : "Working…", bundle: .module).font(.headline)
             }
-            List(run.plan.items, id: \.id) { c in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(Format.tilde(c.path)).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 12)
-                        Text(Format.bytes(c.bytes)).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    if let outcome = run.outcomes[c.id] {
-                        OutcomeLine(candidate: c, outcome: outcome)
-                    } else if run.isFinished {
-                        Text("Not touched", bundle: .module).font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        Text("Waiting…", bundle: .module).font(.callout).foregroundStyle(.secondary)
-                    }
+            List(Cleanup.grouped(run.plan.items), id: \.members[0].id) { entry in
+                if let g = entry.group {
+                    GroupRunRow(group: g, members: entry.members, run: run)
+                } else {
+                    RunItemRow(candidate: entry.members[0], run: run)
                 }
             }
             .frame(height: 260)
@@ -160,6 +159,67 @@ struct RunSheet: View {
         .padding(20)
         .frame(width: 560)
         .interactiveDismissDisabled()
+    }
+}
+
+private struct RunItemRow: View {
+    let candidate: Candidate
+    let run: RemovalRun
+
+    var body: some View {
+        let c = candidate
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(Format.tilde(c.path)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 12)
+                Text(Format.bytes(c.bytes)).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if let outcome = run.outcomes[c.id] {
+                OutcomeLine(candidate: c, outcome: outcome)
+            } else if run.isFinished {
+                Text("Not touched", bundle: .module).font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text("Waiting…", bundle: .module).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A project group is one line; progress reads "Moved k of n folders" and the failed members follow (04 §12.12).
+private struct GroupRunRow: View {
+    let group: CandidateGroup
+    let members: [Candidate]
+    let run: RemovalRun
+
+    var body: some View {
+        let done = members.filter { run.outcomes[$0.id] != nil }
+        let moved = members.filter {
+            switch run.outcomes[$0.id] {
+            case .trashed?, .commandRan?, .commandShared?: true
+            default: false
+            }
+        }.count
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(Words.groupTitle(group, folders: members.count)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 12)
+                Text(Format.bytes(members.reduce(0) { $0 + $1.bytes })).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if !done.isEmpty {
+                Text("Moved \(moved) of \(members.count) folders", bundle: .module)
+                    .font(.callout).foregroundStyle(moved == members.count ? .green : .secondary)
+            } else if run.isFinished {
+                Text("Not touched", bundle: .module).font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text("Waiting…", bundle: .module).font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(members, id: \.id) { c in
+                if case .failed? = run.outcomes[c.id], let outcome = run.outcomes[c.id] {
+                    Text(Format.tilde(c.path)).font(.caption).lineLimit(1).truncationMode(.middle)
+                    OutcomeLine(candidate: c, outcome: outcome)
+                }
+            }
+        }
     }
 }
 

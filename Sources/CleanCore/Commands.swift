@@ -16,6 +16,15 @@ public enum CommandResult: Sendable, Equatable {
 public protocol CommandRunner: Sendable {
     /// Runs `argv` (argv[0] is an absolute path) without a shell and stops it after `timeout`.
     func run(_ argv: [String], timeout: Duration) async -> CommandResult
+    /// As `run(_:timeout:)` with changes to the inherited environment (a nil value removes the variable). A runner
+    /// that does not look at the environment (a fake) keeps the default, which ignores it.
+    func run(_ argv: [String], timeout: Duration, environment: [String: String?]) async -> CommandResult
+}
+
+extension CommandRunner {
+    public func run(_ argv: [String], timeout: Duration, environment: [String: String?]) async -> CommandResult {
+        await run(argv, timeout: timeout)
+    }
 }
 
 /// The real runner: swift-subprocess, the child in its own session so a timeout kills its children too.
@@ -39,6 +48,10 @@ public struct SystemCommandRunner: CommandRunner {
     }
 
     public func run(_ argv: [String], timeout: Duration) async -> CommandResult {
+        await run(argv, timeout: timeout, environment: [:])
+    }
+
+    public func run(_ argv: [String], timeout: Duration, environment extra: [String: String?]) async -> CommandResult {
         guard let exe = argv.first else { return .failed("empty command") }
         // The tool's own directory first in PATH: npm, pnpm and yarn are node scripts (`#!/usr/bin/env node`).
         let dir = (exe as NSString).deletingLastPathComponent
@@ -47,6 +60,7 @@ public struct SystemCommandRunner: CommandRunner {
         var env: [Environment.Key: String?] = [:]
         for (k, v) in Self.quietEnvironment { env[Environment.Key(rawValue: k)!] = v }
         env["PATH"] = [dir, realDir, inherited].joined(separator: ":")
+        for (k, v) in extra { env[Environment.Key(rawValue: k)!] = .some(v) }
         let workingDirectory = workingDirectory
         let gracePeriod = gracePeriod
         let environment = env
