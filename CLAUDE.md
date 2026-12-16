@@ -53,7 +53,7 @@ built on FileManager and its sizes must match `du` exactly.
 ## Planning
 
 `docs/design/` is the source of every issue (playbook: design → roadmap → backlog → issues → agents build →
-orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M9 in
+orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M10 in
 `docs/design/08-roadmap.md`. Commits say `Refs #<n>`; agents commit, the orchestrator pushes.
 
 Commit messages follow Conventional Commits: `<type>(<scope>): <summary>` in the imperative, lower case, no

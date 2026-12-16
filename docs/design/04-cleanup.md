@@ -1182,9 +1182,9 @@ Open questions:
 6. (F-083) Should the stale bucket hide units under 10 MB behind "and <n> small projects" in the CLI? For now no:
    every unit is listed, small ones last within their bucket.
 
-### 12.15 As built (F-072–F-075)
+### 12.15 As built (F-072–F-079, F-083)
 
-From the commits `e8afdee`, `11d9ea2` (F-072), `ada8207` (F-073), `a7a4139` (F-074), `7782285` (F-075):
+From the commits `e8afdee`, `11d9ea2` (F-072), `ada8207` (F-073), `a7a4139` (F-074), `7782285` (F-075), `5010c32` (F-076), `3298acc` (F-077), `ec106a9` (F-078), `3aee22c` (F-079), `50aa582`, `68ac691`, `5897add` (F-083):
 
 - **In-use check** (F-072, `OpenPaths.swift`). Not `proc_listpidspath` (it matches the exact path only, so a folder
   with an open file or a working directory below it counted as free). Once per rule run, every process of this user
@@ -1213,6 +1213,20 @@ From the commits `e8afdee`, `11d9ea2` (F-072), `ada8207` (F-073), `a7a4139` (F-0
   real home: no line of its own (the run's `external commands` line says why). A match needs at least **1 MiB**
   (`totalAlloc`) to be a candidate, checked before git; a smaller match still stops the descent. A project folder
   without files of its own anywhere uses its own `lstat` mtime. Note text `<kind>, project untouched <n> days`.
+- **`tagged-caches`** (F-076). Marker bit from the scan, then a read of the first 43 bytes against the signature.
+  Top-most folder only; not in Library, not in excluded subtrees, not in use; `review`. A tag file that is a symlink
+  is not a tag. The note names the parent folder. `~/.gradle/jdks`, `daemon` and `wrapper` are excluded (§12.9).
+- **`old-installers`, `large-old-files`** (F-077). Age is max(modified, added, accessed), note "untouched about <n>
+  days". Hidden paths and Library are skipped by both rules; `old-installers` skips files whose added time is 0. The
+  limit of 200 is applied after the claim check, so claimed files do not use up places.
+- **`android-system-images`** (F-078). Lists `~/.android/avd` and the gradle-managed directory directly (few small
+  reads, not the scan tree) and follows `*.ini` `path=`. An unreadable AVD, or one without `image.sysdir`, makes the
+  rule report nothing.
+- **Small changes** (F-079). `com.apple.SwiftUI.Drag-*` older than 24 h is `safe`. `SimRuntime.displayName` adds the
+  device variant; the slug is unchanged.
+- **Groups and tool homes** (F-083). A repository at home, or a group root equal to home, forms no group. A custom npm
+  cache makes `_npx` `careful`. `fil clean` prints group lines only when at least 2 members are chosen. Shell
+  completion offers rule ids only, not group ids.
 
 ## As built
 

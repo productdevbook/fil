@@ -16,6 +16,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   (#64).
 - Empty Trash… in Fil.app asks Finder after a confirmation; the app gets the Apple Events entitlement and asks for the
   Automation permission (#65, #66).
+- More space (M10): on the owner's Mac the total removable went from 91.7 GB to 178.7 GB. Cleanup now finds caches
+  inside app data by layout, Metal shader caches in the per-user cache folder (the only place outside home Fil moves
+  items from), folders marked with `CACHEDIR.TAG`, project build folders by ecosystem (git-tracked ones dropped,
+  grouped per project, stale ones first), old installers in Downloads, large files untouched for months, Android
+  system images no emulator uses, and old SwiftUI drag copies as safe (#72-#79, #83).
+- Cleanup candidates can be files; the in-use check sees open files below a folder; `fil list --expand` lists the
+  folders of a project group; Fil.app shows groups as expandable rows (#72, #83).
+- The scan records marker files and the newest change per folder (snapshot mode bits), so the first scan after the
+  update is one full scan (#71).
 
 ### Changed
 
