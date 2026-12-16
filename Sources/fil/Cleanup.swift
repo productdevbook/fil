@@ -31,54 +31,15 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
 
     UI.setup(noColor: noColor)
     let home = try resolveDirectory(givenHome)
-    let clock = ContinuousClock()
-    let start = clock.now
-    func phase(_ name: String, _ since: ContinuousClock.Instant, _ extra: String = "") {
-        if timings {
-            FileHandle.standardError.write(
-                Data(
-                    "  \(name.padding(toLength: 22, withPad: " ", startingAt: 0))\(ms(clock.now - since))\(extra)\n"
-                        .utf8))
-        }
-    }
-    // Tolerant hard links (see docs/design/04-cleanup.md): an unknown old hard link is counted and reported as uncertain.
-    let options = ScanOptions(strictHardlinks: false)
-    // The simctl query runs while the tree loads and updates.
     // A dry run writes nothing: no snapshot, no tool-paths.json (chapter 05 §6.2, #13).
     let dryRun = command == "clean" && !yes
-    let simulators = Cleanup.startToolQueries(home: home, writesPathCache: !dryRun)
-    var tree: DiskTree?
-    var unchanged = false
-    var t = clock.now
-    let scanInterrupt = ScanInterrupt()
-    let loaded = Snapshot.load(rootPath: home, privateSize: options.privateSize)
-    if case .failure(let why) = loaded { phase("snapshot load", t, "  (not used: \(why); full scan)") }
-    if case .success(let cached) = loaded {
-        phase("snapshot load", t)
-        t = clock.now
-        switch Incremental.update(cached, options: options, cancel: scanInterrupt.token) {
-        case .success(let report):
-            tree = cached
-            unchanged = !report.treeChanged
-            phase(
-                "incremental update", t,
-                "  (\(report.events) events"
-                    + (report.uncertainBytes > 0 ? ", \(report.uncertainBytes) uncertain bytes" : "") + ")")
-        case .failure(.cancelled):
-            exitInterrupted()
-        case .failure(let why):
-            phase("incremental update", t, "  (not usable: \(why); full scan)")
-        }
+    let loaded = try await loadHome(home, timings: timings, writes: !dryRun)
+    let (clock, start) = (loaded.clock, loaded.start)
+    func phase(_ name: String, _ since: ContinuousClock.Instant, _ extra: String = "") {
+        loaded.phase(name, since, extra)
     }
-    t = clock.now
-    let scanned = try tree ?? withPath(home) { try scanOrExit(home, options: options, cancel: scanInterrupt.token) }
-    scanInterrupt.finish()
-    if tree == nil { phase("full scan", t) }
-    t = clock.now
-    if !dryRun, !(unchanged && Snapshot.advance(scanned)) { saveSnapshot(scanned) }
-    phase("snapshot save", t, unchanged ? "  (advance only)" : "")
-    t = clock.now
-    let scan = await Cleanup.scan(home: home, tree: scanned, simulators: simulators)
+    let t = clock.now
+    let scan = await Cleanup.scan(home: home, tree: loaded.tree, simulators: loaded.tools)
     phase("rules total", t)
     if timings {
         for r in scan.ruleTimes {
@@ -93,23 +54,8 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
     let elapsed = clock.now - start
     phase("total", start)
 
-    func removalText(_ r: Removal) -> String {
-        switch r {
-        case .trash: return "trash"
-        case .command(let argv): return argv.joined(separator: " ")
-        case .none: return "info only"
-        }
-    }
-
     if command == "list" {
         if json {
-            let items: [[String: Any]] = scan.candidates.map {
-                [
-                    "id": $0.id, "rule": $0.ruleId, "path": $0.path, "bytes": $0.bytes, "safety": $0.safety.rawValue,
-                    "note": $0.note?.description as Any? ?? NSNull(), "removal": removalText($0.removal),
-                    "group": $0.group?.id as Any? ?? NSNull(),
-                ]
-            }
             let groups: [[String: Any]] = Cleanup.grouped(scan.candidates).compactMap { entry in
                 guard let g = entry.group else { return nil }
                 return [
@@ -118,46 +64,14 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
                     "count": entry.members.count, "daysSinceChange": g.daysSinceChange,
                 ]
             }
-            try printJSON(["home": scan.home, "candidates": items, "groups": groups])
+            try printJSON(["home": scan.home, "candidates": scan.candidates.map(candidateJSON), "groups": groups])
             return
-        }
-        func row(_ c: Candidate) -> String {
-            let note = c.note.map { UI.dim("  (\($0))") } ?? ""
-            return "  " + UI.lpad(human(c.bytes), 9) + "  " + UI.safety(c.safety) + "  " + UI.tilde(c.path) + note
         }
         print(UI.bold("Cleanup candidates") + "  " + UI.tilde(scan.home))
         for rule in Rules.all {
-            let items = scan.candidates.filter { $0.ruleId == rule.id }
-            guard !items.isEmpty else { continue }
-            let total = items.reduce(Int64(0)) { $0 + $1.bytes }
-            let entries = Cleanup.grouped(items)
-            let folders = entries.contains { $0.group != nil } ? " · \(items.count) folders" : ""
-            print(
-                "\n" + UI.bold(rule.title) + "  " + UI.bold(human(total))
-                    + UI.dim(
-                        "  \(entries.count) item\(entries.count == 1 ? "" : "s")\(folders) · \(rule.id)"))
-            print(UI.dim("  " + rule.explanation))
-            for entry in entries {
-                if let g = entry.group {
-                    let bytes = entry.members.reduce(Int64(0)) { $0 + $1.bytes }
-                    print(
-                        "  " + UI.lpad(human(bytes), 9) + "  " + UI.safety(.review) + "  "
-                            + g.title(folders: entry.members.count)
-                            + UI.dim("  (project untouched \(g.daysSinceChange) days)"))
-                    print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(g.id) -> trash"))
-                    guard expand else { continue }
-                    for c in entry.members {
-                        print("  " + row(c))
-                        print(
-                            UI.dim(
-                                "    " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))")
-                        )
-                    }
-                } else if let c = entry.members.first {
-                    print(row(c))
-                    print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))"))
-                }
-            }
+            printSection(
+                rule.id, title: rule.title, explanation: rule.explanation, pack: rule.pack, scan.candidates,
+                expand: expand)
         }
         for s in scan.skippedCommands { print("\n" + UI.yellow("Skipped: \(s)")) }
         let total = scan.candidates.filter { $0.removal.isInfoOnly == false }.reduce(Int64(0)) { $0 + $1.bytes }
@@ -353,6 +267,135 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
     }
 }
 
+/// How a candidate goes: `trash`, the command's argv, or `info only`.
+func removalText(_ r: Removal) -> String {
+    switch r {
+    case .trash: return "trash"
+    case .command(let argv): return argv.joined(separator: " ")
+    case .none: return "info only"
+    }
+}
+
+/// `pack` of a candidate in `--json` output (chapter 11 §7.1): null for a built-in rule.
+func packJSON(_ p: PackSource?) -> Any {
+    guard let p else { return NSNull() }
+    return ["id": p.id, "entry": p.entry, "name": p.name, "kind": p.kind.rawValue, "title": p.title]
+}
+
+/// One candidate of `fil list --json` (chapter 05 §5.4). Keys are only ever added.
+func candidateJSON(_ c: Candidate) -> [String: Any] {
+    [
+        "id": c.id, "rule": c.ruleId, "path": c.path, "bytes": c.bytes, "safety": c.safety.rawValue,
+        "note": c.note?.description as Any? ?? NSNull(), "removal": removalText(c.removal),
+        "group": c.group?.id as Any? ?? NSNull(), "pack": packJSON(c.pack),
+    ]
+}
+
+/// ` · rule pack by @a, @b` after a pack's rule id on its header line (chapter 11 §7.1).
+func packAttribution(_ pack: RulePack?) -> String {
+    guard let pack else { return "" }
+    return " · rule pack by " + pack.maintainers.map { "@" + $0 }.joined(separator: ", ")
+}
+
+/// Prints one rule's section of `fil list`: the header with size, count, rule id and (for a pack) its
+/// maintainers, the explanation, then each item and its id. Nothing when the rule has no candidates.
+func printSection(
+    _ id: String, title: String, explanation: String, pack: RulePack?, _ candidates: [Candidate], expand: Bool
+) {
+    let items = candidates.filter { $0.ruleId == id }
+    guard !items.isEmpty else { return }
+    func row(_ c: Candidate) -> String {
+        // A pack item shows its entry title unless a note applies (chapter 11 §7.1).
+        let note = c.note.map { UI.dim("  (\($0))") } ?? c.pack.map { UI.dim("  \($0.title)") } ?? ""
+        return "  " + UI.lpad(human(c.bytes), 9) + "  " + UI.safety(c.safety) + "  " + UI.tilde(c.path) + note
+    }
+    let total = items.reduce(Int64(0)) { $0 + $1.bytes }
+    let entries = Cleanup.grouped(items)
+    let folders = entries.contains { $0.group != nil } ? " · \(items.count) folders" : ""
+    print(
+        "\n" + UI.bold(title) + "  " + UI.bold(human(total))
+            + UI.dim(
+                "  \(entries.count) item\(entries.count == 1 ? "" : "s")\(folders) · \(id)\(packAttribution(pack))"))
+    print(UI.dim("  " + explanation))
+    for entry in entries {
+        if let g = entry.group {
+            let bytes = entry.members.reduce(Int64(0)) { $0 + $1.bytes }
+            print(
+                "  " + UI.lpad(human(bytes), 9) + "  " + UI.safety(.review) + "  "
+                    + g.title(folders: entry.members.count)
+                    + UI.dim("  (project untouched \(g.daysSinceChange) days)"))
+            print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(g.id) -> trash"))
+            guard expand else { continue }
+            for c in entry.members {
+                print("  " + row(c))
+                print(UI.dim("    " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))"))
+            }
+        } else if let c = entry.members.first {
+            print(row(c))
+            print(UI.dim("  " + String(repeating: " ", count: 9) + "  id \(c.id) -> \(removalText(c.removal))"))
+        }
+    }
+}
+
+/// The home tree loaded as `fil list` loads it: the snapshot updated from FSEvents, else a full scan; the tool
+/// queries started while it loads. `writes: false` saves no snapshot and no tool-paths.json (a dry run).
+struct LoadedHome {
+    let clock: ContinuousClock
+    let start: ContinuousClock.Instant
+    /// Prints a phase timing on stderr when `--timings` was given.
+    let phase: (String, ContinuousClock.Instant, String) -> Void
+    let tools: ToolQueries
+    let tree: DiskTree
+}
+
+func loadHome(_ home: String, timings: Bool, writes: Bool) async throws -> LoadedHome {
+    let clock = ContinuousClock()
+    let start = clock.now
+    let phase: (String, ContinuousClock.Instant, String) -> Void = { name, since, extra in
+        if timings {
+            FileHandle.standardError.write(
+                Data(
+                    "  \(name.padding(toLength: 22, withPad: " ", startingAt: 0))\(ms(clock.now - since))\(extra)\n"
+                        .utf8))
+        }
+    }
+    // Tolerant hard links (see docs/design/04-cleanup.md): an unknown old hard link is counted and reported as uncertain.
+    let options = ScanOptions(strictHardlinks: false)
+    // The simctl query runs while the tree loads and updates.
+    let tools = Cleanup.startToolQueries(home: home, writesPathCache: writes)
+    var tree: DiskTree?
+    var unchanged = false
+    var t = clock.now
+    let scanInterrupt = ScanInterrupt()
+    let loaded = Snapshot.load(rootPath: home, privateSize: options.privateSize)
+    if case .failure(let why) = loaded { phase("snapshot load", t, "  (not used: \(why); full scan)") }
+    if case .success(let cached) = loaded {
+        phase("snapshot load", t, "")
+        t = clock.now
+        switch Incremental.update(cached, options: options, cancel: scanInterrupt.token) {
+        case .success(let report):
+            tree = cached
+            unchanged = !report.treeChanged
+            phase(
+                "incremental update", t,
+                "  (\(report.events) events"
+                    + (report.uncertainBytes > 0 ? ", \(report.uncertainBytes) uncertain bytes" : "") + ")")
+        case .failure(.cancelled):
+            exitInterrupted()
+        case .failure(let why):
+            phase("incremental update", t, "  (not usable: \(why); full scan)")
+        }
+    }
+    t = clock.now
+    let scanned = try tree ?? withPath(home) { try scanOrExit(home, options: options, cancel: scanInterrupt.token) }
+    scanInterrupt.finish()
+    if tree == nil { phase("full scan", t, "") }
+    t = clock.now
+    if writes, !(unchanged && Snapshot.advance(scanned)) { saveSnapshot(scanned) }
+    phase("snapshot save", t, unchanged ? "  (advance only)" : "")
+    return LoadedHome(clock: clock, start: start, phase: phase, tools: tools, tree: scanned)
+}
+
 /// Prints `object` the way every `--json` output is printed: pretty, keys sorted, one trailing newline
 /// (chapter 05 §5.4).
 func printJSON(_ object: Any) throws {
@@ -395,7 +438,7 @@ func cleanJSON(home: String, dryRun: Bool, _ items: [(Candidate, Cleanup.Outcome
         return [
             "id": c.id, "rule": c.ruleId, "path": c.path, "bytes": c.bytes, "safety": c.safety.rawValue,
             "removal": removal, "argv": argv, "outcome": name, "trashPath": trashPath, "error": error,
-            "group": c.group?.id as Any? ?? NSNull(),
+            "group": c.group?.id as Any? ?? NSNull(), "pack": packJSON(c.pack),
         ]
     }
     // Careful items of a named rule that were not chosen, each once.

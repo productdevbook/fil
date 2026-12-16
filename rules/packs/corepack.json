@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "corepack",
+  "name": "Corepack",
+  "homepage": "https://nodejs.org/api/corepack.html",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Package manager binaries downloaded by Corepack (Yarn, pnpm versions).",
+    "tr": "Corepack'in indirdiği paket yöneticisi ikilileri."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Corepack downloads",
+        "tr": "Corepack indirmeleri"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cache/node/corepack"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Corepack downloads the pinned package manager version again on its next use."
+      },
+      "evidence": [
+        "https://nodejs.org/api/corepack.html"
+      ],
+      "examples": {
+        "match": [
+          ".cache/node/corepack"
+        ],
+        "noMatch": [
+          ".cache/node"
+        ]
+      }
+    }
+  ]
+}

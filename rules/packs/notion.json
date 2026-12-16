@@ -1,0 +1,150 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "notion",
+  "name": "Notion",
+  "bundleIds": [
+    "notion.id"
+  ],
+  "appNames": [
+    "Notion"
+  ],
+  "homepage": "https://www.notion.so",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Notion app; it downloads or rebuilds them while it runs. Pages and workspaces are never touched.",
+    "tr": "Notion uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Notion/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Notion downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Notion/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Notion/Local Storage",
+          "Library/Application Support/Notion"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Notion/Code Cache",
+        "Library/Application Support/Notion/GPUCache",
+        "Library/Application Support/Notion/DawnGraphiteCache",
+        "Library/Application Support/Notion/DawnWebGPUCache",
+        "Library/Application Support/Notion/GraphiteDawnCache",
+        "Library/Application Support/Notion/GPUPersistentCache",
+        "Library/Application Support/Notion/ShaderCache",
+        "Library/Application Support/Notion/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Notion recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Notion/Code Cache",
+          "Library/Application Support/Notion/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Notion/IndexedDB",
+          "Library/Application Support/Notion/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Notion/Service Worker/CacheStorage",
+        "Library/Application Support/Notion/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Notion's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Notion/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Notion/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Notion/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Notion only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Notion/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Notion/Crashpad/pending"
+        ]
+      }
+    }
+  ]
+}

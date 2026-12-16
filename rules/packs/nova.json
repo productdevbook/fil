@@ -1,0 +1,46 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "nova",
+  "name": "Nova",
+  "bundleIds": [
+    "com.panic.Nova"
+  ],
+  "homepage": "https://nova.app",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Nova editor by Panic; they are rebuilt while Nova runs.",
+    "tr": "Panic'in Nova düzenleyicisinin önbellekleri; Nova çalışırken yeniden oluşturulur."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.panic.Nova"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Nova creates its caches again on the next launch."
+      },
+      "evidence": [
+        "Library/Caches holds data an app can recreate (Apple File System Programming Guide); the generic app-caches rule already finds it, the pack adds attribution. Not installed on the test Mac."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.panic.Nova"
+        ],
+        "noMatch": [
+          "Library/Application Support/Nova"
+        ]
+      }
+    }
+  ]
+}

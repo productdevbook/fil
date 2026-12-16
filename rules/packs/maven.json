@@ -1,0 +1,48 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "maven",
+  "name": "Apache Maven",
+  "homepage": "https://maven.apache.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Maven's local repository; may hold artifacts only your own builds produced, so each item needs a look.",
+    "tr": "Maven yerel deposu; yalnızca sizin derlemelerinizin ürettiği paketler olabilir, her öğeye bakın."
+  },
+  "entries": [
+    {
+      "id": "local-repository",
+      "title": {
+        "en": "Maven local repository",
+        "tr": "Maven yerel deposu"
+      },
+      "kind": "package-cache",
+      "safety": "careful",
+      "paths": [
+        ".m2/repository"
+      ],
+      "description": {
+        "en": "Careful: mvn install puts your own project builds here, and they cannot be downloaded again. settings.xml (credentials) is never listed.",
+        "tr": "Dikkat: mvn install kendi proje derlemelerinizi buraya koyar ve bunlar yeniden indirilemez. settings.xml (kimlik bilgileri) hiç listelenmez."
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "Maven downloads dependencies again from remote repositories; artifacts from mvn install on this Mac are lost for good."
+      },
+      "evidence": [
+        "https://maven.apache.org/guides/introduction/introduction-to-repositories.html"
+      ],
+      "examples": {
+        "match": [
+          ".m2/repository"
+        ],
+        "noMatch": [
+          ".m2/settings.xml",
+          ".m2"
+        ]
+      }
+    }
+  ]
+}

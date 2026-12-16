@@ -1,0 +1,72 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "nuget",
+  "name": "NuGet",
+  "homepage": "https://www.nuget.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "NuGet's global packages and HTTP caches; restore downloads them again.",
+    "tr": "NuGet genel paketleri ve HTTP önbellekleri; restore bunları yeniden indirir."
+  },
+  "entries": [
+    {
+      "id": "global-packages",
+      "title": {
+        "en": "NuGet global packages",
+        "tr": "NuGet genel paketleri"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".nuget/packages"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "dotnet restore downloads the packages again; offline builds fail until then."
+      },
+      "evidence": [
+        "https://learn.microsoft.com/en-us/nuget/consume-packages/managing-the-global-packages-and-cache-folders"
+      ],
+      "examples": {
+        "match": [
+          ".nuget/packages"
+        ],
+        "noMatch": [
+          ".nuget/NuGet",
+          ".nuget"
+        ]
+      }
+    },
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "NuGet HTTP cache",
+        "tr": "NuGet HTTP önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".local/share/NuGet/http-cache",
+        ".local/share/NuGet/v3-cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "NuGet fetches service indexes and packages again on the next restore."
+      },
+      "evidence": [
+        "https://learn.microsoft.com/en-us/nuget/consume-packages/managing-the-global-packages-and-cache-folders"
+      ],
+      "examples": {
+        "match": [
+          ".local/share/NuGet/http-cache"
+        ],
+        "noMatch": [
+          ".local/share/NuGet"
+        ]
+      }
+    }
+  ]
+}

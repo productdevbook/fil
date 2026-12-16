@@ -1,0 +1,54 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "apple-music",
+  "name": "Apple Music",
+  "bundleIds": [
+    "com.apple.Music"
+  ],
+  "homepage": "https://www.apple.com/apple-music/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Music app and its artwork agent. The Music library and downloaded songs are never offered.",
+    "tr": "Müzik uygulamasının ve kapak resmi aracısının önbellekleri. Müzik kütüphanesi ve indirilen şarkılar sunulmaz."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.apple.Music",
+        "Library/Containers/com.apple.Music/Data/Library/Caches",
+        "Library/Containers/com.apple.AMPArtworkAgent/Data/Library/Caches",
+        "Library/Caches/com.apple.AMPLibraryAgent"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Music and its helper agents fetch artwork and catalog data again when needed."
+      },
+      "evidence": [
+        "Apple component floor is review (D52). The library (~/Music/Music) and downloaded songs are inside excluded folders."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.apple.Music",
+          "Library/Containers/com.apple.AMPArtworkAgent/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Music/Music",
+          "Library/Containers/com.apple.Music/Data/Library/Application Support"
+        ]
+      }
+    }
+  ]
+}

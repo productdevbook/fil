@@ -1,0 +1,100 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "cargo",
+  "name": "Cargo",
+  "homepage": "https://doc.rust-lang.org/cargo/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Extracted crate sources, registry index and git dependency clones of Cargo; the compressed crate cache is a built-in rule.",
+    "tr": "Cargo'nun açılmış crate kaynakları, kayıt dizini ve git bağımlılıkları; sıkıştırılmış crate önbelleği yerleşik kuraldadır."
+  },
+  "entries": [
+    {
+      "id": "registry-src",
+      "title": {
+        "en": "Extracted crate sources",
+        "tr": "Açılmış crate kaynakları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cargo/registry/src"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "Cargo unpacks the crates again from registry/cache on the next build (or downloads them if the cache is gone too)."
+      },
+      "evidence": [
+        "https://doc.rust-lang.org/cargo/guide/cargo-home.html",
+        "registry/src is extracted from the .crate files in registry/cache."
+      ],
+      "examples": {
+        "match": [
+          ".cargo/registry/src"
+        ],
+        "noMatch": [
+          ".cargo/registry/cache",
+          ".cargo/bin",
+          ".cargo/config.toml"
+        ]
+      }
+    },
+    {
+      "id": "registry-index",
+      "title": {
+        "en": "Registry index",
+        "tr": "Kayıt dizini"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cargo/registry/index"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Cargo fetches the sparse or git registry index again on the next update or build."
+      },
+      "evidence": [
+        "https://doc.rust-lang.org/cargo/guide/cargo-home.html"
+      ],
+      "examples": {
+        "match": [
+          ".cargo/registry/index"
+        ],
+        "noMatch": [
+          ".cargo/registry/cache"
+        ]
+      }
+    },
+    {
+      "id": "git-db",
+      "title": {
+        "en": "Git dependency repositories",
+        "tr": "Git bağımlılık depoları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cargo/git/db"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Cargo clones the git dependency again on the next build; offline builds fail until it can."
+      },
+      "evidence": [
+        "https://doc.rust-lang.org/cargo/guide/cargo-home.html"
+      ],
+      "examples": {
+        "match": [
+          ".cargo/git/db"
+        ],
+        "noMatch": [
+          ".cargo/bin"
+        ]
+      }
+    }
+  ]
+}

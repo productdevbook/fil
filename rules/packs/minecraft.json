@@ -1,0 +1,82 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "minecraft",
+  "name": "Minecraft",
+  "appNames": [
+    "Minecraft",
+    "Minecraft Launcher"
+  ],
+  "homepage": "https://www.minecraft.net",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Logs and crash reports of Minecraft Java Edition. Worlds, saves, resource packs and mods are never touched.",
+    "tr": "Minecraft Java Edition günlükleri ve çökme raporları. Dünyalara, kayıtlara, kaynak paketlerine ve modlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/minecraft/logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The game and launcher write new log files at the next start."
+      },
+      "evidence": [
+        "The Java Edition launcher keeps latest.log and compressed older logs in the logs folder of the game directory."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/minecraft/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/minecraft/saves",
+          "Library/Application Support/minecraft/mods"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/minecraft/crash-reports"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "A new report is written only if the game crashes again."
+      },
+      "evidence": [
+        "Java Edition writes crash-*.txt reports to crash-reports in the game directory; they are text diagnostics."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/minecraft/crash-reports"
+        ],
+        "noMatch": [
+          "Library/Application Support/minecraft/saves",
+          "Library/Application Support/minecraft/resourcepacks"
+        ]
+      }
+    }
+  ]
+}

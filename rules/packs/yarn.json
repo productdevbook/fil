@@ -1,0 +1,45 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "yarn",
+  "name": "Yarn",
+  "homepage": "https://yarnpkg.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Yarn Berry's global package cache; Yarn 1's cache folder is a built-in rule.",
+    "tr": "Yarn Berry genel paket önbelleği; Yarn 1 önbelleği yerleşik kuraldadır."
+  },
+  "entries": [
+    {
+      "id": "berry-cache",
+      "title": {
+        "en": "Yarn global cache",
+        "tr": "Yarn genel önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".yarn/berry/cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "yarn install downloads the missing zip archives again for every project that uses the global cache."
+      },
+      "evidence": [
+        "https://yarnpkg.com/configuration/yarnrc#globalFolder",
+        "https://yarnpkg.com/configuration/yarnrc#enableGlobalCache"
+      ],
+      "examples": {
+        "match": [
+          ".yarn/berry/cache"
+        ],
+        "noMatch": [
+          ".yarn/berry/global",
+          ".yarnrc.yml"
+        ]
+      }
+    }
+  ]
+}

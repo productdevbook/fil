@@ -1,0 +1,44 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "prisma",
+  "name": "Prisma",
+  "homepage": "https://www.prisma.io",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Query and schema engine binaries downloaded by Prisma.",
+    "tr": "Prisma'nın indirdiği sorgu ve şema motoru ikilileri."
+  },
+  "entries": [
+    {
+      "id": "engines",
+      "title": {
+        "en": "Prisma engines",
+        "tr": "Prisma motorları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cache/prisma/master"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Prisma downloads the engine binaries again on the next generate or migrate."
+      },
+      "evidence": [
+        "https://www.prisma.io/docs/orm/reference/environment-variables-reference",
+        "Prisma's engine download keeps binaries in ~/.cache/prisma/master/<engine hash>/<platform> on macOS and Linux (XDG cache dir)."
+      ],
+      "examples": {
+        "match": [
+          ".cache/prisma/master"
+        ],
+        "noMatch": [
+          ".cache/prisma"
+        ]
+      }
+    }
+  ]
+}

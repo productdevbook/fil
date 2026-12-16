@@ -1,0 +1,47 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "swiftpm",
+  "name": "Swift Package Manager",
+  "homepage": "https://www.swift.org/package-manager/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Shared repository and manifest caches of SwiftPM; packages are cloned again when a project resolves them.",
+    "tr": "SwiftPM ortak depo ve manifest önbellekleri; paketler proje çözümlendiğinde yeniden klonlanır."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "SwiftPM cache",
+        "tr": "SwiftPM önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/org.swift.swiftpm"
+      ],
+      "when": {
+        "minBytes": 1048576
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "SwiftPM clones repositories and compiles manifests again on the next resolve."
+      },
+      "evidence": [
+        "https://github.com/swiftlang/swift-package-manager/blob/main/Documentation/Usage.md",
+        "SwiftPM keeps its shared dependency cache in Library/Caches/org.swift.swiftpm (manifests, repositories); the folder exists on the test Mac."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/org.swift.swiftpm"
+        ],
+        "noMatch": [
+          "Library/org.swift.swiftpm"
+        ]
+      }
+    }
+  ]
+}

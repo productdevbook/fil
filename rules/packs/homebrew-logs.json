@@ -1,0 +1,45 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "homebrew-logs",
+  "name": "Homebrew logs",
+  "homepage": "https://brew.sh",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Build and install logs that Homebrew keeps for formulae. The downloads cache has its own built-in rule.",
+    "tr": "Homebrew'un formüller için tuttuğu derleme ve kurulum günlükleri. İndirme önbelleğinin kendi kuralı vardır."
+  },
+  "entries": [
+    {
+      "id": "logs",
+      "title": {
+        "en": "Formula logs",
+        "tr": "Formül günlükleri"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Logs/Homebrew/*"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "Homebrew writes a new log when a formula is built or installed again."
+      },
+      "evidence": [
+        "https://docs.brew.sh/Manpage",
+        "Homebrew keeps one log folder per formula under ~/Library/Logs/Homebrew; installed packages are in the Cellar."
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/Homebrew/wget"
+        ],
+        "noMatch": [
+          "Library/Logs/Homebrew",
+          "Library/Caches/Homebrew"
+        ]
+      }
+    }
+  ]
+}

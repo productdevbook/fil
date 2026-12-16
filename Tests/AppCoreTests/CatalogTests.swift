@@ -1,3 +1,4 @@
+import AppCore
 import CleanCore
 import Foundation
 import Testing
@@ -37,9 +38,28 @@ import Testing
 
     @Test func everyRuleHasATitleAndAnExplanation() throws {
         let strings = try catalog()
-        for rule in Rules.all {
+        // Rule packs bring their own text (chapter 11 §10); only built-in rules need catalog keys.
+        for rule in Rules.all where rule.pack == nil {
             #expect(strings["rule.\(rule.id).title"] != nil, "\(rule.id) title")
             #expect(strings["rule.\(rule.id).explanation"] != nil, "\(rule.id) explanation")
         }
+    }
+
+    /// The English text of a key and its Turkish text, or nil.
+    private func pair(_ strings: [String: Any], _ key: String) -> (en: String, tr: String)? {
+        let l = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
+        guard let en = l?["en"].map(units)?.first?.text, let tr = l?["tr"].map(units)?.first?.text else { return nil }
+        return (en, tr)
+    }
+
+    @Test func everyPackKindHasALabelAndTheCaptionsExist() throws {
+        let strings = try catalog()
+        for kind in PackKind.allCases {
+            let p = try #require(pair(strings, AppCore.PackWords.kindKey(kind)), "\(kind.rawValue)")
+            #expect(p.en == kind.label, "\(kind.rawValue): the catalog's English is the library's label")
+            #expect(!p.tr.isEmpty && p.tr != p.en, "\(kind.rawValue)")
+        }
+        #expect(pair(strings, "Rule pack by %@")?.tr == "%@ tarafından kural paketi")
+        #expect(pair(strings, "Rule by %@") != nil)
     }
 }

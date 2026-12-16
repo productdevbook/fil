@@ -38,6 +38,31 @@ jobs:
       - name: Build (release)
         run: swift build -c release
 
+      - name: Lint rule packs
+        # Docs 11 section 9.4: all packs together, so overlaps between packs are caught. Errors fail the job
+        # (non-zero exit); warnings become annotations on the pack file. No path filter on this workflow, so a
+        # pull request that only touches rules/ runs it as well.
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packs=(rules/packs/*.json)
+          if (( ${#packs[@]} == 0 )); then echo "::error::no rule packs in rules/packs"; exit 1; fi
+          status=0
+          .build/release/fil rules lint "${packs[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/lint.txt"
+          # Lines look like `<file>: <json path>: warning|error: <message>`.
+          while IFS= read -r line; do
+            file=${line%%: *}
+            rest=${line#*: }
+            msg=${rest#*: }
+            level=warning
+            [[ $msg == error:* ]] && level=error
+            msg=${msg#*: }
+            msg=${msg//'%'/%25}
+            echo "::$level file=$file,title=Rule pack lint::${rest%%: *}: $msg"
+          done < <(grep -E '^[^ ]+\.json: .*: (warning|error): ' "$RUNNER_TEMP/lint.txt" || true)
+          exit "$status"
+
       - name: Test
         # The incremental-update tests replay real FSEvents history (suite "Incremental update vs full scan
         # (FSEvents)"). If fseventsd misbehaves on the runner, add `--skip FSEvents` here.

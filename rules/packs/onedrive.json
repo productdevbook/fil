@@ -1,0 +1,83 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "onedrive",
+  "name": "OneDrive",
+  "bundleIds": [
+    "com.microsoft.OneDrive-mac",
+    "com.microsoft.OneDrive"
+  ],
+  "homepage": "https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches and sync logs of the OneDrive app. Your OneDrive folder and files on demand are never touched.",
+    "tr": "OneDrive uygulamasının önbellekleri ve eşitleme günlükleri. OneDrive klasörünüze ve isteğe bağlı dosyalara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Containers/com.microsoft.OneDrive-mac/Data/Library/Caches"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "OneDrive rebuilds its UI caches on next launch."
+      },
+      "evidence": [
+        "https://techcommunity.microsoft.com/blog/onedriveblog/inside-the-new-files-on-demand-experience-on-macos/3058922",
+        "Microsoft says the Files On-Demand data is in a separate hidden cache beside the sync folder, not in Library caches; review because bundle id is unconfirmed."
+      ],
+      "examples": {
+        "match": [
+          "Library/Containers/com.microsoft.OneDrive-mac/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/CloudStorage/OneDrive",
+          "Library/Containers/com.microsoft.OneDrive-mac/Data/Library/Application Support"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Sync logs",
+        "tr": "Eşitleme günlükleri"
+      },
+      "kind": "logs",
+      "safety": "review",
+      "paths": [
+        "Library/Logs/OneDrive"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "OneDrive writes new logs while it syncs."
+      },
+      "evidence": [
+        "https://learn.microsoft.com/en-us/answers/questions/5346324/onedrive-takes-massive-storage-in-system-data-on-m",
+        "Microsoft Q&A reports large ~/Library/Logs/OneDrive folders and cautions about deleting; review, not safe."
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/OneDrive"
+        ],
+        "noMatch": [
+          "Library/CloudStorage"
+        ]
+      }
+    }
+  ]
+}

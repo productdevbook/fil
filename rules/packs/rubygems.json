@@ -1,0 +1,48 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "rubygems",
+  "name": "RubyGems",
+  "homepage": "https://rubygems.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Downloaded gem files and index caches of RubyGems; installed gems are never touched.",
+    "tr": "RubyGems indirilmiş gem dosyaları ve dizin önbellekleri; kurulu gem'lere dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "gem-cache",
+      "title": {
+        "en": "Downloaded gem files",
+        "tr": "İndirilmiş gem dosyaları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".gem/ruby/*/cache",
+        ".cache/gem/specs"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "gem install downloads the .gem file again when a gem is installed or reinstalled."
+      },
+      "evidence": [
+        "https://guides.rubygems.org/command-reference/#gem-cleanup",
+        "The cache folder of a gem home holds the .gem files already unpacked into gems/, and the specs index caches."
+      ],
+      "examples": {
+        "match": [
+          ".gem/ruby/3.3.0/cache",
+          ".cache/gem/specs"
+        ],
+        "noMatch": [
+          ".gem/ruby/3.3.0/gems",
+          ".gem/credentials",
+          ".cache/gem"
+        ]
+      }
+    }
+  ]
+}

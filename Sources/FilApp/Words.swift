@@ -52,9 +52,29 @@ enum Words {
         Bundle.module.localizedString(forKey: "rule.\(group.ruleId).title", value: group.title, table: nil)
     }
 
+    /// A built-in rule's explanation from the catalog; a rule pack's summary in the app's language.
     static func ruleExplanation(_ group: CleanupGroup) -> String {
-        Bundle.module.localizedString(
+        if let summary = PackWords.summary(group, language: language) { return summary }
+        return Bundle.module.localizedString(
             forKey: "rule.\(group.ruleId).explanation", value: group.explanation, table: nil)
+    }
+
+    /// The language the app's strings resolve to (`en` or `tr`); rule packs follow it (chapter 11 §10).
+    static var language: String { Bundle.module.preferredLocalizations.first ?? "en" }
+
+    /// A rule pack kind's label (`pack.kind.<kind>`); the library's English is the fallback.
+    static func kindLabel(_ kind: PackKind) -> String {
+        Bundle.module.localizedString(forKey: PackWords.kindKey(kind), value: kind.label, table: nil)
+    }
+
+    /// "Rule pack by @a, @b".
+    static func packCaption(_ pack: RulePack) -> String {
+        String(localized: "Rule pack by \(PackWords.maintainers(pack))", bundle: .module)
+    }
+
+    /// Hover help of a pack candidate's row: "Rule by <pack name>"; empty for a built-in rule's candidate.
+    static func packHelp(_ c: Candidate) -> String {
+        c.pack.map { String(localized: "Rule by \($0.name)", bundle: .module) } ?? ""
     }
 
     static func text(_ kind: UnreadableKind) -> String {

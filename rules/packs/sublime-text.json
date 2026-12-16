@@ -1,0 +1,81 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "sublime-text",
+  "name": "Sublime Text",
+  "bundleIds": [
+    "com.sublimetext.4",
+    "com.sublimetext.3"
+  ],
+  "homepage": "https://www.sublimetext.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches, index and logs of Sublime Text; never packages, settings or the saved session.",
+    "tr": "Sublime Text önbellekleri, dizini ve günlükleri; paketlere, ayarlara ve oturuma dokunmaz."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Cache and index",
+        "tr": "Önbellek ve dizin"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Sublime Text/Cache",
+        "Library/Application Support/Sublime Text/Index",
+        "Library/Caches/Sublime Text",
+        "Library/Caches/com.sublimetext.4",
+        "Library/Caches/com.sublimetext.3"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Sublime Text rebuilds syntax caches and the symbol index when it starts or indexes a folder."
+      },
+      "evidence": [
+        "Sublime Text's data folder keeps Cache and Index next to Packages, Local and Log; only the first two are listed. Not confirmed on the test Mac (app not installed)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Sublime Text/Cache",
+          "Library/Application Support/Sublime Text/Index"
+        ],
+        "noMatch": [
+          "Library/Application Support/Sublime Text/Local",
+          "Library/Application Support/Sublime Text/Packages",
+          "Library/Application Support/Sublime Text/Installed Packages"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Sublime Text/Log"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Sublime Text writes new log files as it runs."
+      },
+      "evidence": [
+        "Log is the console and crash log folder of Sublime Text's data directory. Not confirmed on the test Mac."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Sublime Text/Log"
+        ],
+        "noMatch": [
+          "Library/Application Support/Sublime Text/Local"
+        ]
+      }
+    }
+  ]
+}

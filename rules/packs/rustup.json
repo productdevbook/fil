@@ -1,0 +1,47 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "rustup",
+  "name": "rustup",
+  "homepage": "https://rustup.rs",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Partial downloads and temporary files of rustup; installed toolchains are never touched.",
+    "tr": "rustup'ın yarım indirmeleri ve geçici dosyaları; kurulu toolchain'lere dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "temp",
+      "title": {
+        "en": "Downloads and temp",
+        "tr": "İndirmeler ve geçici dosyalar"
+      },
+      "kind": "temp",
+      "safety": "safe",
+      "paths": [
+        ".rustup/downloads",
+        ".rustup/tmp"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "rustup downloads component archives into these folders and removes them after installing; leftovers come from interrupted updates."
+      },
+      "evidence": [
+        "https://rust-lang.github.io/rustup/",
+        "The folders hold only archives and scratch space of installs and updates; toolchains and settings.toml are separate."
+      ],
+      "examples": {
+        "match": [
+          ".rustup/downloads",
+          ".rustup/tmp"
+        ],
+        "noMatch": [
+          ".rustup/toolchains",
+          ".rustup/settings.toml"
+        ]
+      }
+    }
+  ]
+}

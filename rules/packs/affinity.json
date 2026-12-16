@@ -1,0 +1,60 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "affinity",
+  "name": "Affinity",
+  "bundleIds": [
+    "com.seriflabs.affinitydesigner2",
+    "com.seriflabs.affinityphoto2",
+    "com.seriflabs.affinitypublisher2",
+    "com.canva.affinity"
+  ],
+  "homepage": "https://affinity.serif.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Affinity Designer, Photo and Publisher; the apps rebuild them. Your documents are not touched.",
+    "tr": "Affinity Designer, Photo ve Publisher önbellekleri; uygulamalar bunları yeniden oluşturur. Belgelerinize dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.seriflabs.affinitydesigner2",
+        "Library/Containers/com.seriflabs.affinitydesigner2/Data/Library/Caches",
+        "Library/Caches/com.seriflabs.affinityphoto2",
+        "Library/Containers/com.seriflabs.affinityphoto2/Data/Library/Caches",
+        "Library/Caches/com.seriflabs.affinitypublisher2",
+        "Library/Containers/com.seriflabs.affinitypublisher2/Data/Library/Caches",
+        "Library/Caches/com.canva.affinity",
+        "Library/Containers/com.canva.affinity/Data/Library/Caches"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The Affinity apps write caches again while they run."
+      },
+      "evidence": [
+        "Folders named Caches are rebuildable by macOS convention; Affinity files are the user's own .afdesign, .afphoto and .afpub documents (bundle ids not confirmed on this Mac)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.seriflabs.affinityphoto2",
+          "Library/Containers/com.seriflabs.affinitydesigner2/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Containers/com.seriflabs.affinitydesigner2/Data/Library/Application Support"
+        ]
+      }
+    }
+  ]
+}

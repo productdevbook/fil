@@ -30,6 +30,8 @@ enum Operands {
     case ruleIDs
     case shells
     case commands
+    /// Rule pack files (`*.json`) and directories.
+    case packFiles
 }
 
 struct CommandSpec {
@@ -40,6 +42,8 @@ struct CommandSpec {
     let summary: String
     let operands: Operands
     let options: [OptionSpec]
+    /// Subcommands (`fil rules list`); the command itself then takes only the subcommand name.
+    var subcommands: [CommandSpec] = []
 }
 
 let noColorOption = OptionSpec(
@@ -87,6 +91,27 @@ let commandTable: [CommandSpec] = [
             noColorOption,
         ]),
     CommandSpec(
+        name: "rules", usage: "rules <list|lint|test|schema>",
+        summary: "List, check and try rule packs; print their JSON Schema", operands: .none, options: [],
+        subcommands: [
+            CommandSpec(
+                name: "list", usage: "rules list", summary: "Every rule in run order", operands: .none,
+                options: [
+                    OptionSpec("--long", "also each pack entry with its kind, safety and paths"), jsonOption,
+                    noColorOption,
+                ]),
+            CommandSpec(
+                name: "lint", usage: "rules lint <file>...", summary: "Check rule pack files", operands: .packFiles,
+                options: []),
+            CommandSpec(
+                name: "test", usage: "rules test <file>",
+                summary: "List what one pack file finds in the home folder; moves nothing", operands: .packFiles,
+                options: [homeOption, jsonOption, noColorOption]),
+            CommandSpec(
+                name: "schema", usage: "rules schema", summary: "Print the JSON Schema of rule packs", operands: .none,
+                options: []),
+        ]),
+    CommandSpec(
         name: "completion", usage: "completion <shell>", summary: "Print a completion script for zsh, bash or fish",
         operands: .shells, options: []),
     CommandSpec(
@@ -104,5 +129,8 @@ func commandListLines() -> String {
         .joined(separator: "\n")
 }
 
-/// The rule ids `clean` accepts, in the order of `Rules.all`.
-func ruleIDs() -> [String] { Rules.all.map(\.id) }
+/// The rule ids `clean` accepts, in the order of `Rules.all`, each pack's followed by its `<pack>/<entry>`
+/// selectors.
+func ruleIDs() -> [String] {
+    Rules.all.flatMap { rule in [rule.id] + (rule.pack?.entries.map { "\(rule.id)/\($0.id)" } ?? []) }
+}

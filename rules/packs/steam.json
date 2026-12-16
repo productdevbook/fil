@@ -1,0 +1,175 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "steam",
+  "name": "Steam",
+  "bundleIds": [
+    "com.valvesoftware.steam"
+  ],
+  "homepage": "https://store.steampowered.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Download, shader and web caches, logs and crash dumps of Steam. Installed games and saves are never touched.",
+    "tr": "Steam indirme, gölgelendirici ve web önbellekleri, günlükleri ve çökme dökümleri. Kurulu oyunlara ve kayıtlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Steam/appcache/httpcache"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Steam fetches store and library data again at the next launch."
+      },
+      "evidence": [
+        "Valve's Steamworks guidance for troubleshooting is to close Steam and delete appcache; Steam rebuilds what it needs on launch.",
+        "Only the httpcache folder is named, not the whole appcache."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Steam/appcache/httpcache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Steam/appcache/appinfo.vdf",
+          "Library/Application Support/Steam/steamapps/common",
+          "Library/Application Support/Steam/userdata"
+        ]
+      }
+    },
+    {
+      "id": "shader-cache",
+      "title": {
+        "en": "Shader cache",
+        "tr": "Gölgelendirici önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Steam/steamapps/shadercache"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Games compile their shaders again, so the first start of a game after this can stutter once."
+      },
+      "evidence": [
+        "https://steamcommunity.com/discussions/forum/1/2254560552289612453",
+        "Valve's shader pre-caching only holds compiled shaders derived from the game; steamapps/common and compatdata are different folders."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Steam/steamapps/shadercache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Steam/steamapps/common",
+          "Library/Application Support/Steam/steamapps/compatdata",
+          "Library/Application Support/Steam/steamapps"
+        ]
+      }
+    },
+    {
+      "id": "depot-cache",
+      "title": {
+        "en": "Depot cache",
+        "tr": "Depo önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Steam/depotcache"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "Steam downloads the depot manifests again the next time it updates or verifies a game."
+      },
+      "evidence": [
+        "Valve's Steamworks troubleshooting guidance lists depotcache next to appcache as safe to delete with Steam closed."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Steam/depotcache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Steam/steamapps/common"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Steam/logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Steam writes new log files when it runs."
+      },
+      "evidence": [
+        "Steam writes diagnostics to a logs folder inside its install folder; nothing else lives there."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Steam/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Steam/config"
+        ]
+      }
+    },
+    {
+      "id": "dumps",
+      "title": {
+        "en": "Crash dumps",
+        "tr": "Çökme dökümleri"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Steam/dumps"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Steam writes a new dump only if it crashes again."
+      },
+      "evidence": [
+        "Steam stores crash minidumps in the dumps folder; they are only useful for bug reports already sent."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Steam/dumps"
+        ],
+        "noMatch": [
+          "Library/Application Support/Steam/userdata"
+        ]
+      }
+    }
+  ]
+}

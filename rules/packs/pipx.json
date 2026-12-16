@@ -1,0 +1,47 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "pipx",
+  "name": "pipx",
+  "homepage": "https://pipx.pypa.io",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Temporary environments pipx run creates; installed apps (venvs) are never touched.",
+    "tr": "pipx run'ın oluşturduğu geçici ortamlar; kurulu uygulamalara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "run-cache",
+      "title": {
+        "en": "pipx run cache",
+        "tr": "pipx run önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        ".local/pipx/.cache",
+        "Library/Caches/pipx",
+        "Library/Application Support/pipx/.cache"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "pipx run builds a temporary environment again the next time the app is run."
+      },
+      "evidence": [
+        "https://pipx.pypa.io/stable/",
+        "pipx keeps run environments in a .cache folder next to PIPX_HOME and expires them after 14 days; venvs holds installed apps and is not listed."
+      ],
+      "examples": {
+        "match": [
+          ".local/pipx/.cache"
+        ],
+        "noMatch": [
+          ".local/pipx/venvs",
+          ".local/pipx"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "adobe",
+  "name": "Adobe Creative Cloud",
+  "bundleIds": [
+    "com.adobe"
+  ],
+  "homepage": "https://www.adobe.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Media cache, waveform peak files and extension caches of Adobe video, photo and design apps; the apps rebuild them.",
+    "tr": "Adobe video, fotoğraf ve tasarım uygulamalarının medya önbelleği, ses tepe dosyaları ve eklenti önbellekleri; uygulamalar bunları yeniden oluşturur."
+  },
+  "entries": [
+    {
+      "id": "media-cache",
+      "title": {
+        "en": "Media cache files",
+        "tr": "Medya önbellek dosyaları"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "description": {
+        "en": "Conformed audio and indexed media that Adobe video apps keep so playback is fast. Adobe documents deleting them; opening a project makes them again.",
+        "tr": "Adobe video uygulamalarının hızlı oynatma için tuttuğu uyumlanmış ses ve dizinlenmiş medya. Adobe silinmesini belgeler; proje açılınca yeniden oluşur."
+      },
+      "paths": [
+        "Library/Application Support/Adobe/Common/Media Cache Files",
+        "Library/Application Support/Adobe/Common/Media Cache"
+      ],
+      "when": {
+        "appRunning": "skip"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Premiere Pro, After Effects and Media Encoder re-conform audio and re-index media when a project opens."
+      },
+      "evidence": [
+        "https://community.adobe.com/t5/premiere-pro/faq-how-to-clear-your-cache-in-premiere-pro-2019/m-p/8324672",
+        "https://community.adobe.com/t5/premiere-pro-discussions/faq-how-to-clear-your-media-cache-in-premiere-pro/m-p/13040243"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Adobe/Common/Media Cache Files",
+          "Library/Application Support/Adobe/Common/Media Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Adobe/Common",
+          "Library/Application Support/Adobe/Common/Presets"
+        ]
+      }
+    },
+    {
+      "id": "peak-files",
+      "title": {
+        "en": "Audio peak files",
+        "tr": "Ses tepe dosyaları"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Adobe/Common/Peak Files"
+      ],
+      "when": {
+        "appRunning": "skip"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The apps draw waveforms again and write new .pek files the next time the audio is used."
+      },
+      "evidence": [
+        "https://community.adobe.com/t5/premiere-pro/faq-how-to-clear-your-cache-in-premiere-pro-2019/m-p/8324672",
+        "Peak files (.pek) only hold waveform display data computed from the source audio; the source files are never inside this folder."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Adobe/Common/Peak Files"
+        ],
+        "noMatch": [
+          "Library/Application Support/Adobe/Common/Media Cache Files/x"
+        ]
+      }
+    },
+    {
+      "id": "camera-raw-cache",
+      "title": {
+        "en": "Camera Raw cache",
+        "tr": "Camera Raw önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/Adobe Camera Raw 2"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Camera Raw and Lightroom Classic rebuild the cache of decoded raw data when images are opened again."
+      },
+      "evidence": [
+        "Camera Raw's Preferences > Performance has a Purge Cache button; the cache only holds data derived from the raw files."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Adobe Camera Raw 2"
+        ]
+      }
+    },
+    {
+      "id": "cep-cache",
+      "title": {
+        "en": "Extension panel cache",
+        "tr": "Eklenti paneli önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/CSXS/cep_cache"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The CEP extension host recreates its cache the next time a panel is opened."
+      },
+      "evidence": [
+        "Adobe CEP developer guidance is to delete cep_cache to reload extensions; installed extensions live in Application Support, not here."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/CSXS/cep_cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Adobe/CEP/extensions"
+        ]
+      }
+    },
+    {
+      "id": "adobe-app-caches",
+      "title": {
+        "en": "Adobe app caches",
+        "tr": "Adobe uygulama önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/Adobe"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Adobe apps write their caches again as they run."
+      },
+      "evidence": [
+        "Folder named Caches by macOS convention; contents differ by product, so review rather than safe."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Adobe"
+        ],
+        "noMatch": [
+          "Library/Application Support/Adobe"
+        ]
+      }
+    }
+  ]
+}

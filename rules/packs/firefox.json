@@ -1,0 +1,78 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "firefox",
+  "name": "Firefox",
+  "bundleIds": [
+    "org.mozilla.firefox",
+    "org.mozilla.nightly",
+    "org.mozilla.firefoxdeveloperedition"
+  ],
+  "homepage": "https://www.mozilla.org/firefox/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Firefox; it rebuilds them while it runs. Profiles, logins, history and site data are never touched.",
+    "tr": "Firefox önbellekleri; çalışırken yeniden oluşturur. Profiller, parolalar, geçmiş ve site verileri asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/Firefox/Profiles/*/cache2"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Firefox downloads pages and images again and refills cache2 as you browse."
+      },
+      "evidence": [
+        "https://support.mozilla.org/en-US/kb/how-clear-firefox-cache",
+        "https://support.mozilla.org/en-US/kb/profiles-where-firefox-stores-user-data",
+        "On macOS the cache lives in ~/Library/Caches, apart from the profile that holds bookmarks, logins and history."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Firefox/Profiles/abcd1234.default-release/cache2"
+        ],
+        "noMatch": [
+          "Library/Application Support/Firefox/Profiles/abcd1234.default-release/storage",
+          "Library/Application Support/Firefox/Profiles/abcd1234.default-release"
+        ]
+      }
+    },
+    {
+      "id": "startup-and-thumbnails",
+      "title": {
+        "en": "Startup cache and thumbnails",
+        "tr": "Başlangıç önbelleği ve küçük resimler"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/Firefox/Profiles/*/startupCache",
+        "Library/Caches/Firefox/Profiles/*/thumbnails"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Firefox rebuilds its startup cache on the next launch and page thumbnails as you visit pages."
+      },
+      "evidence": [
+        "https://support.mozilla.org/en-US/kb/profiles-where-firefox-stores-user-data",
+        "startupCache holds precompiled scripts and UI resources that Firefox regenerates (it is rebuilt after every update); thumbnails are page previews."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Firefox/Profiles/abcd1234.default-release/startupCache",
+          "Library/Caches/Firefox/Profiles/abcd1234.default-release/thumbnails"
+        ]
+      }
+    }
+  ]
+}

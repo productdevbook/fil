@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "ios-updates",
+  "name": "iOS firmware downloads",
+  "homepage": "https://support.apple.com/guide/iphone/welcome/ios",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Firmware images (.ipsw) that Finder or iTunes downloaded earlier to update or restore iPhones and iPads.",
+    "tr": "Finder veya iTunes'un iPhone ve iPad'leri güncellemek ya da geri yüklemek için indirdiği eski ürün yazılımı (.ipsw) dosyaları."
+  },
+  "entries": [
+    {
+      "id": "ipsw",
+      "title": {
+        "en": "Firmware images",
+        "tr": "Ürün yazılımı dosyaları"
+      },
+      "kind": "installers",
+      "safety": "review",
+      "match": "file",
+      "paths": [
+        "Library/iTunes/iPhone Software Updates/*.ipsw",
+        "Library/iTunes/iPad Software Updates/*.ipsw",
+        "Library/iTunes/iPod Software Updates/*.ipsw"
+      ],
+      "when": {
+        "minBytes": 52428800
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "Finder downloads the image again the next time a device needs an update or restore."
+      },
+      "evidence": [
+        "Seen in Apple and Jamf guidance: IPSW files are kept in ~/Library/iTunes/<device> Software Updates after an update or restore.",
+        "IPSW files are Apple-signed downloads; backups of devices live in MobileSync, which is excluded."
+      ],
+      "examples": {
+        "match": [
+          "Library/iTunes/iPhone Software Updates/iPhone17,1_26.0_Restore.ipsw"
+        ],
+        "noMatch": [
+          "Library/Application Support/MobileSync/Backup",
+          "Library/iTunes/iPhone Software Updates"
+        ]
+      }
+    }
+  ]
+}

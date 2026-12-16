@@ -3,7 +3,12 @@ import Foundation
 import ScanCore
 
 public enum Rules {
-    public static let all: [Rule] = [
+    /// Every rule in run order (chapter 11 §6): the specific built-in rules up to `project-artifacts`, every valid
+    /// bundled rule pack in id order, then the generic built-in rules.
+    public static let all: [Rule] = ordered(packs: RulePacks.bundled)
+
+    /// The built-in rules in run order, without packs.
+    public static let builtin: [Rule] = [
         Rule(
             id: "xcode-derived", title: "Xcode build data",
             explanation: "Temporary files Xcode creates while building apps; it recreates them when needed."
@@ -151,6 +156,15 @@ public enum Rules {
             ).map { [$0] } ?? []
         },
     ]
+
+    /// The built-in rules with `packs` (sorted by id) right after `project-artifacts`: the rules before know a tool
+    /// and win; the packs claim before the generic rules (D42).
+    static func ordered(packs: [RulePack]) -> [Rule] {
+        Array(builtin[..<packSlot]) + packs.sorted { $0.id < $1.id }.map(RulePacks.rule) + Array(builtin[packSlot...])
+    }
+
+    /// Where the packs go in `builtin`: right after `project-artifacts`.
+    public static let packSlot = (builtin.firstIndex { $0.id == "project-artifacts" } ?? builtin.count - 1) + 1
 
     static let swiftUIDragPrefix = "com.apple.SwiftUI.Drag-"
 

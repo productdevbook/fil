@@ -1,0 +1,44 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "playwright",
+  "name": "Playwright",
+  "homepage": "https://playwright.dev",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Browsers Playwright downloaded for tests; npx playwright install fetches them again.",
+    "tr": "Playwright'ın testler için indirdiği tarayıcılar; npx playwright install bunları yeniden indirir."
+  },
+  "entries": [
+    {
+      "id": "browsers",
+      "title": {
+        "en": "Playwright browsers",
+        "tr": "Playwright tarayıcıları"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/ms-playwright",
+        "Library/Caches/ms-playwright-go"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "playwright install downloads the browsers again (about 400 MB per set); tests fail until it runs."
+      },
+      "evidence": [
+        "https://playwright.dev/docs/browsers#managing-browser-binaries"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/ms-playwright"
+        ],
+        "noMatch": [
+          "Library/Caches/org.webkit.Playwright"
+        ]
+      }
+    }
+  ]
+}

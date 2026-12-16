@@ -5,7 +5,8 @@ Milestones in build order. Each ships on its own and leaves the released `fil` b
 
 Order of need: numbers people can trust, then cleaning that cannot hurt, then releases that cannot ship a broken
 build, then a CLI scripts can rely on, then speed at scale, then the map library, then finishing touches, then the
-app built on all of them, then getting the space back in the app, then finding more space to get back.
+app built on all of them, then getting the space back in the app, then finding more space to get back, then letting everyone add what they
+know about their own apps.
 
 ## M1 · Trustworthy numbers
 
@@ -108,6 +109,26 @@ opus, `/code-review`), F-075 (needs F-070), F-076 (needs F-070), F-077 (needs F-
 that queue. F-083 (project groups, ranking, tool homes, npx cache) after F-075, before F-081. F-081 last. F-082 collects the owner's confirmations and can be answered at any time before the tag. M10
 builds on M9 (PR #69): it starts once that branch is merged or stacks on it.
 
+## M11 · Rule packs
+
+**Goal:** anyone, app makers first, can add cleanup knowledge for an app by pull request as a declarative JSON pack
+(paths, kind, safety, how it comes back, evidence, examples), which Fil compiles in, checks against the same safety
+rules as its own (Trash only, home only, allowed roots, exclusions both ways, in-use and running-app checks, VMs and
+emulators never) and shows with attribution; then the first catalog of packs for browsers, chat apps, editors,
+toolchains, creative apps, games and system items. Spec: [11-rule-packs.md](11-rule-packs.md).
+
+Items: F-085, F-086, F-087, F-088, F-089, F-090, F-091, F-092, F-093, F-094, F-095, F-096, F-097. Not used: F-084
+(pull request #84).
+
+Order: F-085 (format, loader, validation, run-time checks: `model: opus`, `/code-review` before commit) first; then
+F-086 (CLI) and F-087 (app) in parallel, they touch different targets, with F-088 (schema, author guide) at any point
+after F-085; F-089 (CI lint, templates; release-engineer) after F-086, which brings `fil rules lint`. The catalog
+F-090–F-095 starts after F-086 (authors need `fil rules lint` and `fil rules test`); the six issues can run in
+parallel because each pack is its own file and the plugin generates the bundle at build time (no shared generated
+file); when two catalog branches merge, CI lints all packs together and catches overlaps. F-096 last. F-097 collects
+the owner's confirmations and can be answered at any time before the tag. M11 builds on M10 (PR #84): it starts once
+that branch is merged or stacks on it (`feat/rule-packs`).
+
 ## Orders that cannot change
 
 - F-022 (tests before release) and F-039 (checksum file) merge before the next tag, or the next release can ship
@@ -127,6 +148,8 @@ builds on M9 (PR #69): it starts once that branch is merged or stacks on it.
 - F-070 and F-071 ship in the same release: both set snapshot mode bits (03 §6.5), and every pre-M10 snapshot is
   rebuilt once; two releases would rebuild twice.
 - F-072 (file candidates, re-check for files) before F-077; F-073 before F-074 (same rule, the outside-home root last).
+- F-085 before every other M11 item; F-086 before F-089 and the catalog (F-090–F-095): the lint command is what CI and
+  the authors run. No pack merges before CI lints packs (F-089) unless the orchestrator ran `fil rules lint` on it.
 - F-065 (`NSAppleEventsUsageDescription`, entitlement) before F-066 is checked by hand: without the key macOS refuses
   the event without asking, and a release build without the entitlement cannot send it.
 
@@ -139,6 +162,7 @@ builds on M9 (PR #69): it starts once that branch is merged or stacks on it.
 | v0.4.0 | M8 | Fil.app with the CLI inside: a new release asset (`Fil-X.Y.Z-arm64.zip`), the cask installs the app and links `fil`, the CLI's signing identifier changes, `ScanOptions` gains `workerQoS` and the access checks move to ScanCore (public API additions). The CLI tarball stays. |
 | v0.5.0 | M9 | Stop a scan (app button, Ctrl-C in the CLI), free space and Trash size in the app, Empty Trash through Finder. Public API additions in ScanCore: `CancelToken`, a `cancel:` parameter on `Scanner.scan` and `Incremental.update`, and the case `UpdateFailure.cancelled` (an exhaustive `switch` outside ScanCore must handle it). CLI: exit status 130 for an interrupted scan (added to the table; no code changes meaning). The app gets its first entitlement (Apple Events) and asks for the Automation permission the first time Empty Trash is used. |
 | v0.6.0 | M10 | New rule ids in `fil list --json` (`rule` values `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`, `large-old-files`); file candidates; the first Trash move outside home (the per-user cache folder, Metal caches only). Public API additions: `DirNode.markers`/`newestModified`, `DirMarker`, `LargeFile`, `DiskTree.largeFiles`, `ScanOptions.largeFileMin`, `Candidate.isFile`, new `CandidateNote` cases (an exhaustive `switch` outside CleanCore must handle them), `ToolEnvironment.userCacheRoot`, a `userCacheRoot:` parameter on `execute`. Snapshot: mode bits 2 and 3, sections 8 and 9 (format 6 kept); the first run after upgrading does one full scan. `project-artifacts` notes change text and order (stale first). |
+| v0.7.0 | M11 | Rule packs: `rules/packs/*.json` compiled in by a build-tool plugin; one rule per pack (new `rule` values = pack ids in `fil list --json`), new key `candidates[].pack` (null for built-in rules), new command `fil rules` (`list`, `lint`, `test`, `schema`), selector `<pack>/<entry>`. Packs run between `project-artifacts` and the generic rules, so some folders that `app-caches` or `app-data-caches` listed move to a pack rule with a new candidate id (`<pack>:<path>` instead of `app-caches:<path>`) and maybe a stricter safety. Public API additions: `Candidate.pack`, `PackSource`, `PackKind`, `RulePack`, `PackValidator`. No snapshot change. |
 
 ## Role agents
 
@@ -167,4 +191,5 @@ Every agent file gets `disallowedTools: Agent` and only that: no list of unrelat
 | M8 · App | 7 (+1 not used) | F-053–F-059 | 0 | 0 | 0 | 0 | 3 | 3 | 1 |
 | M9 · Space back | 8 (+1 not used) | F-061–F-068 | 1 | 0 | 1 | 0 | 3 | 2 | 1 |
 | M10 · More space | 13 (+1 not used, 1 later) | F-070–F-079, F-081–F-083 (later: F-080) | 2 | 9 | 0 | 0 | 0 | 1 | 1 |
-| **Total** | **77 (+1 withdrawn, 4 not used, 1 later)** | F-001–F-083 | 23 | 16 | 11 | 1 | 6 | 15 | 5 |
+| M11 · Rule packs | 13 (+1 not used) | F-085–F-097 | 0 | 8 | 1 | 0 | 1 | 2 | 1 |
+| **Total** | **90 (+1 withdrawn, 5 not used, 1 later)** | F-001–F-097 | 23 | 24 | 12 | 1 | 7 | 17 | 6 |

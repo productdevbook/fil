@@ -140,6 +140,10 @@ private struct GroupRow: View {
             .disabled(state == .unavailable)
             VStack(alignment: .leading, spacing: 1) {
                 Text(Words.ruleTitle(group)).fontWeight(.semibold)
+                if let pack = group.pack {
+                    Text(Words.packCaption(pack)).font(.caption).foregroundStyle(.secondary)
+                    Text(Words.ruleExplanation(group)).font(.caption).foregroundStyle(.secondary)
+                }
                 Text("\(group.items.count) items", bundle: .module).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -228,7 +232,14 @@ private struct ItemRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(Format.tilde(c.path)).lineLimit(1).truncationMode(.middle)
-                if let n = c.note { Text(CandidateText.text(n)).font(.caption).foregroundStyle(.secondary) }
+                if let label = PackWords.rowLabel(c, note: CandidateText.text, language: Words.language),
+                    let kind = c.pack?.kind
+                {
+                    // A rule pack item: its entry title (or the note) and the kind label (chapter 11 §10).
+                    Text(verbatim: label + " · " + Words.kindLabel(kind)).font(.caption).foregroundStyle(.secondary)
+                } else if let n = c.note {
+                    Text(CandidateText.text(n)).font(.caption).foregroundStyle(.secondary)
+                }
                 switch c.removal {
                 case .trash: Text("Trash", bundle: .module).font(.caption).foregroundStyle(.secondary)
                 case .command(let argv):
@@ -246,6 +257,7 @@ private struct ItemRow: View {
             Text(Format.bytes(c.bytes)).monospacedDigit()
         }
         .padding(.leading, 22)
+        .help(Words.packHelp(c))
         .contextMenu {
             if case .trash = c.removal {
                 Button {

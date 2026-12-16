@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "electron",
+  "name": "Electron",
+  "homepage": "https://www.electronjs.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Electron binaries downloaded by @electron/get when an app's dependencies are installed.",
+    "tr": "Bağımlılıklar kurulurken @electron/get ile indirilen Electron ikilileri."
+  },
+  "entries": [
+    {
+      "id": "downloads",
+      "title": {
+        "en": "Electron downloads",
+        "tr": "Electron indirmeleri"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/electron"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "@electron/get downloads the zip again when a project installs or runs Electron."
+      },
+      "evidence": [
+        "https://github.com/electron/get#usage"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/electron"
+        ],
+        "noMatch": [
+          "Library/Caches/electron-builder"
+        ]
+      }
+    }
+  ]
+}

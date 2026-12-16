@@ -1,0 +1,56 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "lm-studio",
+  "name": "LM Studio",
+  "bundleIds": [
+    "ai.elementlabs.lmstudio"
+  ],
+  "appNames": [
+    "LM Studio"
+  ],
+  "homepage": "https://lmstudio.ai",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Models downloaded by LM Studio; models you imported by hand live here too.",
+    "tr": "LM Studio'nun indirdiği modeller; elle içe aktardıklarınız da burada olabilir."
+  },
+  "entries": [
+    {
+      "id": "models",
+      "title": {
+        "en": "LM Studio models",
+        "tr": "LM Studio modelleri"
+      },
+      "kind": "models",
+      "safety": "careful",
+      "paths": [
+        ".lmstudio/models",
+        ".cache/lm-studio/models"
+      ],
+      "description": {
+        "en": "Careful: models you imported manually sit next to downloaded ones.",
+        "tr": "Dikkat: elle içe aktardığınız modeller indirilenlerin yanında durur."
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "LM Studio downloads a catalog model again; models you copied in yourself are lost for good."
+      },
+      "evidence": [
+        "https://lmstudio.ai/docs/app/basics/download-model"
+      ],
+      "examples": {
+        "match": [
+          ".lmstudio/models",
+          ".cache/lm-studio/models"
+        ],
+        "noMatch": [
+          ".lmstudio/extensions",
+          ".lmstudio"
+        ]
+      }
+    }
+  ]
+}

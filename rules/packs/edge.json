@@ -1,0 +1,230 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "edge",
+  "name": "Microsoft Edge",
+  "bundleIds": [
+    "com.microsoft.edgemac"
+  ],
+  "homepage": "https://www.microsoft.com/edge",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Microsoft Edge; the browser rebuilds them while it runs. Sign-ins, cookies and site data are never touched.",
+    "tr": "Microsoft Edge önbellekleri; tarayıcı çalışırken bunları yeniden oluşturur. Oturumlar, çerezler ve site verileri asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/Microsoft Edge/*/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Microsoft Edge downloads pages and images again and refills its disk cache as you browse."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Chromium keeps the HTTP cache (Cache/Cache_Data) per profile in the user cache dir; it holds copies of web responses only, no sign-ins or site data."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Microsoft Edge/Default/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Default/Local Storage",
+          "Library/Application Support/Microsoft Edge/Default"
+        ]
+      }
+    },
+    {
+      "id": "code-cache",
+      "title": {
+        "en": "Code cache",
+        "tr": "Kod önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Microsoft Edge/*/Code Cache",
+        "Library/Caches/Microsoft Edge/*/Code Cache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Microsoft Edge recompiles cached JavaScript and WebAssembly code when pages need it."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Code Cache stores compiled script bytecode derived from the HTTP cache; Chromium rebuilds it on demand."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft Edge/Default/Code Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Default/Local Storage",
+          "Library/Application Support/Microsoft Edge/Default/IndexedDB"
+        ]
+      }
+    },
+    {
+      "id": "gpu-caches",
+      "title": {
+        "en": "GPU and shader caches",
+        "tr": "GPU ve gölgelendirici önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Microsoft Edge/*/GPUCache",
+        "Library/Application Support/Microsoft Edge/*/DawnGraphiteCache",
+        "Library/Application Support/Microsoft Edge/*/DawnWebGPUCache",
+        "Library/Application Support/Microsoft Edge/*/DawnCache",
+        "Library/Application Support/Microsoft Edge/ShaderCache",
+        "Library/Application Support/Microsoft Edge/GrShaderCache",
+        "Library/Application Support/Microsoft Edge/GraphiteDawnCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Microsoft Edge recompiles GPU shaders and rebuilds these caches the next time it draws a page."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md",
+        "GPU, Dawn and shader caches hold compiled shader programs keyed by GPU and driver; Chromium discards and rebuilds them when missing."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft Edge/Default/GPUCache",
+          "Library/Application Support/Microsoft Edge/ShaderCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Default/Cookies"
+        ]
+      }
+    },
+    {
+      "id": "gpu-persistent-cache",
+      "title": {
+        "en": "GPU persistent cache",
+        "tr": "GPU kalıcı önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Microsoft Edge/GPUPersistentCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Microsoft Edge rebuilds this on-disk GPU cache the next time pages are drawn."
+      },
+      "evidence": [
+        "Chromium's GPU process keeps a persistent disk cache of compiled shaders and pipelines; it is derived data. Kept at review because the folder is new and has little documentation."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft Edge/GPUPersistentCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Local State"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Microsoft Edge/*/Service Worker/CacheStorage",
+        "Library/Application Support/Microsoft Edge/*/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Sites fill Service Worker caches again on the next visit; offline use of those sites needs a visit first."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache are caches owned by service workers; the sites' own data (IndexedDB, Local Storage) is left alone."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft Edge/Default/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Default/Service Worker/Database",
+          "Library/Application Support/Microsoft Edge/Default/IndexedDB"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Microsoft Edge/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Microsoft Edge only keeps these as a record; new reports are written if it crashes again."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md",
+        "Crashpad's completed folder holds reports that were already processed or uploaded."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft Edge/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Crashpad/pending"
+        ]
+      }
+    },
+    {
+      "id": "component-downloads",
+      "title": {
+        "en": "Component update cache",
+        "tr": "Bileşen güncelleme önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Microsoft Edge/component_crx_cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Microsoft Edge downloads its components (certificate lists, dictionaries) again when it next updates them."
+      },
+      "evidence": [
+        "Chromium's component updater keeps downloaded CRX packages here for reuse; they are fetched again from the update server. Review because it needs a download."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft Edge/component_crx_cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft Edge/Local State"
+        ]
+      }
+    }
+  ]
+}

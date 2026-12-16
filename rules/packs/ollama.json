@@ -1,0 +1,54 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "ollama",
+  "name": "Ollama",
+  "bundleIds": [
+    "com.electron.ollama"
+  ],
+  "appNames": [
+    "Ollama"
+  ],
+  "homepage": "https://ollama.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Models pulled by Ollama; models you built yourself live in the same folder and cannot be pulled again.",
+    "tr": "Ollama ile çekilen modeller; kendi oluşturduğunuz modeller de aynı klasördedir."
+  },
+  "entries": [
+    {
+      "id": "models",
+      "title": {
+        "en": "Ollama models",
+        "tr": "Ollama modelleri"
+      },
+      "kind": "models",
+      "safety": "careful",
+      "paths": [
+        ".ollama/models"
+      ],
+      "description": {
+        "en": "Careful: ollama create puts your own models here; the whole folder is one item, so check what it holds first.",
+        "tr": "Dikkat: ollama create kendi modellerinizi buraya koyar; klasörün tamamı tek öğedir, önce içinde ne olduğuna bakın."
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "ollama pull downloads a library model again; models made with ollama create are lost for good."
+      },
+      "evidence": [
+        "https://docs.ollama.com/faq#where-are-models-stored"
+      ],
+      "examples": {
+        "match": [
+          ".ollama/models"
+        ],
+        "noMatch": [
+          ".ollama/id_ed25519",
+          ".ollama"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "sccache",
+  "name": "sccache",
+  "homepage": "https://github.com/mozilla/sccache",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Compiler cache of sccache (Rust, C, C++); it fills up again as you build.",
+    "tr": "sccache derleyici önbelleği; derleme yaptıkça yeniden dolar."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "sccache local disk cache",
+        "tr": "sccache yerel disk önbelleği"
+      },
+      "kind": "build-output",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/Mozilla.sccache"
+      ],
+      "regenerates": {
+        "by": "tool",
+        "how": "sccache stores compiler outputs again on the next cache miss; builds are slower until it refills."
+      },
+      "evidence": [
+        "https://github.com/mozilla/sccache/blob/main/docs/Local.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Mozilla.sccache"
+        ],
+        "noMatch": [
+          "Library/Caches"
+        ]
+      }
+    }
+  ]
+}

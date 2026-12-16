@@ -1,0 +1,98 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "huggingface",
+  "name": "Hugging Face",
+  "homepage": "https://huggingface.co",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Models, datasets and transfer caches downloaded by Hugging Face libraries; they download again from the Hub.",
+    "tr": "Hugging Face kütüphanelerinin indirdiği modeller, veri kümeleri ve aktarım önbellekleri."
+  },
+  "entries": [
+    {
+      "id": "hub",
+      "title": {
+        "en": "Downloaded models",
+        "tr": "İndirilmiş modeller"
+      },
+      "kind": "models",
+      "safety": "review",
+      "paths": [
+        ".cache/huggingface/hub"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "transformers, diffusers and others download the model files again from the Hub (gated models need your token)."
+      },
+      "evidence": [
+        "https://huggingface.co/docs/huggingface_hub/guides/manage-cache"
+      ],
+      "examples": {
+        "match": [
+          ".cache/huggingface/hub"
+        ],
+        "noMatch": [
+          ".cache/huggingface/token",
+          ".cache/huggingface"
+        ]
+      }
+    },
+    {
+      "id": "datasets",
+      "title": {
+        "en": "Downloaded datasets",
+        "tr": "İndirilmiş veri kümeleri"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        ".cache/huggingface/datasets"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "datasets downloads and prepares the data again on the next load."
+      },
+      "evidence": [
+        "https://huggingface.co/docs/datasets/cache"
+      ],
+      "examples": {
+        "match": [
+          ".cache/huggingface/datasets"
+        ],
+        "noMatch": [
+          ".cache/huggingface/token"
+        ]
+      }
+    },
+    {
+      "id": "xet",
+      "title": {
+        "en": "Xet chunk cache",
+        "tr": "Xet parça önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        ".cache/huggingface/xet"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Xet-backed downloads fetch the chunks again from the Hub."
+      },
+      "evidence": [
+        "https://huggingface.co/docs/huggingface_hub/guides/manage-cache"
+      ],
+      "examples": {
+        "match": [
+          ".cache/huggingface/xet"
+        ],
+        "noMatch": [
+          ".cache/huggingface/token"
+        ]
+      }
+    }
+  ]
+}

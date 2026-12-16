@@ -15,7 +15,7 @@ let mainHelp = """
 
     Exit status:
       0  success
-      1  error (doctor: Full Disk Access missing or unknown)
+      1  error (doctor: Full Disk Access missing or unknown; rules lint: errors found)
       2  usage error
       3  clean --yes: one or more items failed
       130  interrupted (Ctrl-C)
@@ -70,8 +70,9 @@ let cleanHelp = """
       --timings    phase and rule timings on stderr
       --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
 
-    A rule id selects its safe and review items; a project group id selects every folder of that group; name a
-    careful item by its candidate id. Most items move to
+    A rule id selects its safe and review items; a rule pack's id is its rule id, and <pack>/<entry> selects one
+    entry of it; a project group id selects every folder of that group; name a careful item by its candidate id.
+    Most items move to
     the Trash; some rules run the tool's own removal command, which is permanent (shown as "would run:").
 
     Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.
@@ -98,6 +99,7 @@ func helpText(for command: String) -> String? {
     case "scan": return scanHelp
     case "list": return listHelp
     case "clean": return cleanHelp
+    case "rules": return rulesHelp
     default: return nil
     }
 }
@@ -242,6 +244,9 @@ do {
     case "list", "clean":
         if wantsHelp(arguments) { print(helpText(for: command)!); exit(0) }
         try await runCleanup(command, arguments)
+    case "rules":
+        if wantsHelp(arguments) { print(rulesHelp); exit(0) }
+        try await runRules(arguments)
     default:
         usageError("unknown command '\(command)'")
     }

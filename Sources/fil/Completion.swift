@@ -67,7 +67,45 @@ private func zshScript(_ commands: [CommandSpec], _ rules: [String]) -> String {
         case .ruleIDs: return shQuote("*:rule id:(\(rules.joined(separator: " ")))")
         case .shells: return shQuote("1:shell:(\(completionShells.joined(separator: " ")))")
         case .commands: return shQuote("1:command:(\(commands.map(\.name).joined(separator: " ")))")
+        case .packFiles: return shQuote("*:pack file:_files -g \"*.json\"")
         }
+    }
+
+    /// `name)`, then the `_arguments` call for a command's options and operands, at `indent`.
+    func arguments(_ c: CommandSpec, _ indent: String) -> [String] {
+        let parts = ([helpOption] + c.options).map(spec) + [operand(c)].compactMap { $0 }
+        return [
+            "\(indent)\(c.name))",
+            "\(indent)  _arguments -s \\",
+            parts.map { "\(indent)    \($0)" }.joined(separator: " \\\n") + " && ret=0",
+            "\(indent)  ;;",
+        ]
+    }
+
+    /// `name)` for a command with subcommands: the subcommand name first, then that subcommand's arguments.
+    func nested(_ c: CommandSpec, _ indent: String) -> [String] {
+        var out = [
+            "\(indent)\(c.name))",
+            "\(indent)  _arguments -C \\",
+            "\(indent)    \(spec(helpOption)) \\",
+            "\(indent)    '1: :->\(c.name)_sub' \\",
+            "\(indent)    '*:: :->\(c.name)_args' && ret=0",
+            "\(indent)  case $state in",
+            "\(indent)    \(c.name)_sub)",
+            "\(indent)      local -a subcommands",
+            "\(indent)      subcommands=(",
+        ]
+        for sub in c.subcommands { out.append("\(indent)        " + shQuote(sub.name + ":" + sub.summary)) }
+        out += [
+            "\(indent)      )",
+            "\(indent)      _describe -t subcommands 'fil \(c.name) subcommand' subcommands && ret=0",
+            "\(indent)      ;;",
+            "\(indent)    \(c.name)_args)",
+            "\(indent)      case $line[1] in",
+        ]
+        for sub in c.subcommands { out += arguments(sub, indent + "        ") }
+        out += ["\(indent)      esac", "\(indent)      ;;", "\(indent)  esac", "\(indent)  ;;"]
+        return out
     }
 
     var out = ["#compdef fil", "", "_fil() {"]
@@ -94,13 +132,7 @@ private func zshScript(_ commands: [CommandSpec], _ rules: [String]) -> String {
         "    args)",
         "      case $line[1] in",
     ]
-    for c in commands {
-        let parts = ([helpOption] + c.options).map(spec) + [operand(c)].compactMap { $0 }
-        out.append("        \(c.name))")
-        out.append("          _arguments -s \\")
-        out.append(parts.map { "            \($0)" }.joined(separator: " \\\n") + " && ret=0")
-        out.append("          ;;")
-    }
+    for c in commands { out += c.subcommands.isEmpty ? arguments(c, "        ") : nested(c, "        ") }
     out += [
         "      esac",
         "      ;;",
@@ -123,12 +155,63 @@ private func bashScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
     func words(_ o: OptionSpec) -> [String] { o.names }
     let top = commands.map(\.name) + helpOption.names + versionOption.names
 
+    /// The completion of one command's options and operands; `position` is the word index of its first operand.
+    func body(_ c: CommandSpec, _ indent: String, position: Int) -> [String] {
+        var out: [String] = []
+        let optionWords = ([helpOption] + c.options).flatMap(words).joined(separator: " ")
+        let valued = c.options.filter { $0.value != nil }
+        if !valued.isEmpty {
+            out.append("\(indent)case \"$prev\" in")
+            for o in valued {
+                let pattern = o.names.joined(separator: "|")
+                if case .directory? = o.value {
+                    out.append("\(indent)  \(pattern)) _fil_dirs \"$cur\"; return 0 ;;")
+                } else {
+                    out.append("\(indent)  \(pattern)) return 0 ;;")
+                }
+            }
+            out.append("\(indent)esac")
+        }
+        out.append("\(indent)if [[ \"$cur\" == -* ]]; then")
+        out.append("\(indent)  COMPREPLY=($(compgen -W \(shQuote(optionWords)) -- \"$cur\"))")
+        switch c.operands {
+        case .none:
+            break
+        case .directory:
+            out.append("\(indent)else")
+            out.append("\(indent)  _fil_dirs \"$cur\"")
+        case .packFiles:
+            out.append("\(indent)else")
+            out.append("\(indent)  _fil_files \"$cur\"")
+        case .ruleIDs:
+            out.append("\(indent)else")
+            out.append("\(indent)  COMPREPLY=($(compgen -W \(shQuote(rules.joined(separator: " "))) -- \"$cur\"))")
+        case .shells:
+            out.append("\(indent)elif [[ $COMP_CWORD -eq \(position) ]]; then")
+            out.append(
+                "\(indent)  COMPREPLY=($(compgen -W \(shQuote(completionShells.joined(separator: " "))) -- \"$cur\"))")
+        case .commands:
+            out.append("\(indent)elif [[ $COMP_CWORD -eq \(position) ]]; then")
+            out.append(
+                "\(indent)  COMPREPLY=($(compgen -W \(shQuote(commands.map(\.name).joined(separator: " "))) -- \"$cur\"))"
+            )
+        }
+        out.append("\(indent)fi")
+        return out
+    }
+
     var out = [
         "# bash completion for fil",
         "",
         "_fil_dirs() {",
         "  local IFS=$'\\n'",
         "  COMPREPLY=($(compgen -d -- \"$1\"))",
+        "  compopt -o filenames 2>/dev/null",
+        "}",
+        "",
+        "_fil_files() {",
+        "  local IFS=$'\\n'",
+        "  COMPREPLY=($(compgen -d -- \"$1\") $(compgen -f -X '!*.json' -- \"$1\"))",
         "  compopt -o filenames 2>/dev/null",
         "}",
         "",
@@ -145,42 +228,25 @@ private func bashScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
         "  case \"$cmd\" in",
     ]
     for c in commands {
-        let optionWords = ([helpOption] + c.options).flatMap(words).joined(separator: " ")
         out.append("    \(c.name))")
-        let valued = c.options.filter { $0.value != nil }
-        if !valued.isEmpty {
-            out.append("      case \"$prev\" in")
-            for o in valued {
-                let pattern = o.names.joined(separator: "|")
-                if case .directory? = o.value {
-                    out.append("        \(pattern)) _fil_dirs \"$cur\"; return 0 ;;")
-                } else {
-                    out.append("        \(pattern)) return 0 ;;")
-                }
+        if c.subcommands.isEmpty {
+            out += body(c, "      ", position: 2)
+        } else {
+            let first = (c.subcommands.map(\.name) + helpOption.names).joined(separator: " ")
+            out += [
+                "      if [[ $COMP_CWORD -eq 2 ]]; then",
+                "        COMPREPLY=($(compgen -W \(shQuote(first)) -- \"$cur\"))",
+                "        return 0",
+                "      fi",
+                "      case \"${COMP_WORDS[2]}\" in",
+            ]
+            for sub in c.subcommands {
+                out.append("        \(sub.name))")
+                out += body(sub, "          ", position: 3)
+                out.append("          ;;")
             }
             out.append("      esac")
         }
-        out.append("      if [[ \"$cur\" == -* ]]; then")
-        out.append("        COMPREPLY=($(compgen -W \(shQuote(optionWords)) -- \"$cur\"))")
-        switch c.operands {
-        case .none:
-            break
-        case .directory:
-            out.append("      else")
-            out.append("        _fil_dirs \"$cur\"")
-        case .ruleIDs:
-            out.append("      else")
-            out.append("        COMPREPLY=($(compgen -W \(shQuote(rules.joined(separator: " "))) -- \"$cur\"))")
-        case .shells:
-            out.append("      elif [[ $COMP_CWORD -eq 2 ]]; then")
-            out.append(
-                "        COMPREPLY=($(compgen -W \(shQuote(completionShells.joined(separator: " "))) -- \"$cur\"))")
-        case .commands:
-            out.append("      elif [[ $COMP_CWORD -eq 2 ]]; then")
-            out.append(
-                "        COMPREPLY=($(compgen -W \(shQuote(commands.map(\.name).joined(separator: " "))) -- \"$cur\"))")
-        }
-        out.append("      fi")
         out.append("      ;;")
     }
     out += ["  esac", "  return 0", "}", "", "complete -F _fil fil"]
@@ -213,6 +279,16 @@ private func fishScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
         "    test (count $words) -ge 2; and test \"$words[2]\" = \"$argv[1]\"",
         "end",
         "",
+        "function __fil_no_subcommand",
+        "    set -l words (commandline -opc)",
+        "    test (count $words) -eq 2; and test \"$words[2]\" = \"$argv[1]\"",
+        "end",
+        "",
+        "function __fil_subcommand",
+        "    set -l words (commandline -opc)",
+        "    test (count $words) -ge 3; and test \"$words[2]\" = \"$argv[1]\"; and test \"$words[3]\" = \"$argv[2]\"",
+        "end",
+        "",
         "complete -c fil -f",
     ]
     for c in commands {
@@ -221,8 +297,9 @@ private func fishScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
     for o in [helpOption, versionOption] {
         out.append(line("__fil_no_command", "\(flags(o)) -d \(q(o.summary))"))
     }
-    for c in commands {
-        let condition = q("__fil_command \(c.name)")
+    /// The options and operands of one command (or subcommand) under `condition`.
+    func lines(_ c: CommandSpec, _ condition: String) -> [String] {
+        var out: [String] = []
         for o in [helpOption] + c.options {
             var rest = flags(o)
             switch o.value {
@@ -235,9 +312,23 @@ private func fishScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
         switch c.operands {
         case .none: break
         case .directory: out.append(line(condition, "-a '(__fish_complete_directories)'"))
+        case .packFiles: out.append(line(condition, "-F"))
         case .ruleIDs: out.append(line(condition, "-a \(q(rules.joined(separator: " ")))"))
         case .shells: out.append(line(condition, "-a \(q(completionShells.joined(separator: " ")))"))
         case .commands: out.append(line(condition, "-a \(q(commands.map(\.name).joined(separator: " ")))"))
+        }
+        return out
+    }
+
+    for c in commands {
+        guard !c.subcommands.isEmpty else {
+            out += lines(c, q("__fil_command \(c.name)"))
+            continue
+        }
+        out.append(line(q("__fil_command \(c.name)"), "\(flags(helpOption)) -d \(q(helpOption.summary))"))
+        for sub in c.subcommands {
+            out.append(line(q("__fil_no_subcommand \(c.name)"), "-a \(sub.name) -d \(q(sub.summary))"))
+            out += lines(sub, q("__fil_subcommand \(c.name) \(sub.name)"))
         }
     }
     return out.joined(separator: "\n") + "\n"

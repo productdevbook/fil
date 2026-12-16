@@ -1,7 +1,7 @@
 import Foundation
 import ScanCore
 
-public enum Safety: String, Sendable, Comparable {
+public enum Safety: String, Sendable, Comparable, CaseIterable {
     case safe, review, careful
     private var order: Int { self == .safe ? 0 : self == .review ? 1 : 2 }
     public static func < (a: Safety, b: Safety) -> Bool { a.order < b.order }
@@ -125,12 +125,15 @@ public struct Candidate: Sendable {
     public let isFile: Bool
     /// The project group of a `project-artifacts` folder (chapter 04 §12.6.2); nil for everything else.
     public let group: CandidateGroup?
+    /// The rule pack entry that found it (chapter 11 §7.1); nil for built-in rules.
+    public let pack: PackSource?
 
     public init(
         id: String, ruleId: String, path: String, bytes: Int64, safety: Safety, note: CandidateNote? = nil,
         removal: Removal = .trash, fileID: FileID? = nil, isFile: Bool = false,
-        group: CandidateGroup? = nil
+        group: CandidateGroup? = nil, pack: PackSource? = nil
     ) {
+        self.pack = pack
         self.group = group
         self.isFile = isFile
         self.id = id
@@ -147,7 +150,7 @@ public struct Candidate: Sendable {
     func withGroup(_ group: CandidateGroup?) -> Candidate {
         Candidate(
             id: id, ruleId: ruleId, path: path, bytes: bytes, safety: safety, note: note, removal: removal,
-            fileID: fileID, isFile: isFile, group: group)
+            fileID: fileID, isFile: isFile, group: group, pack: pack)
     }
 
     /// False for info-only items (e.g. the Trash): there is nothing a client can move or run for them.
@@ -161,6 +164,8 @@ public struct Rule: Sendable {
     public let id: String
     public let title: String
     public let explanation: String
+    /// The rule pack this rule runs (chapter 11, D50); nil for a built-in rule.
+    public var pack: RulePack? = nil
     let run: @Sendable (RuleContext) async -> [Candidate]
 
     public func candidates(_ ctx: RuleContext) async -> [Candidate] { await run(ctx) }
@@ -177,10 +182,14 @@ public final class RuleContext: @unchecked Sendable {
     public let isRealHome: Bool
     let tools: ToolQueries
     public private(set) var skippedCommands: [String] = []
-    private var claimed: Set<String> = []
-    /// Every ancestor (below home) of a claimed path: a folder holding a claimed candidate is not reported
-    /// again as a whole (e.g. `Library/Caches/Yarn` when Yarn reported `Library/Caches/Yarn/v6`).
-    private var claimedAncestors: Set<String> = []
+    /// Claimed paths and the rule that claimed each.
+    private var claimed: [String: String] = [:]
+    /// Every ancestor (below home) of a claimed path, with the first rule that claimed below it: a folder holding a
+    /// claimed candidate is not reported again as a whole (e.g. `Library/Caches/Yarn` when Yarn reported
+    /// `Library/Caches/Yarn/v6`).
+    private var claimedAncestors: [String: String] = [:]
+    /// Children of a node by case-folded name, built on first use (rule pack patterns, chapter 11 §3.3).
+    private var foldedChildIndex: [Int: [String: [Int]]] = [:]
     private var childIndex: [[Int32]]
     private let homeDev: dev_t
     /// True when a process has a file, its working directory or a mapped file at or below the path (§12.2).
@@ -225,14 +234,29 @@ public final class RuleContext: @unchecked Sendable {
         path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
     }
 
-    func isClaimed(_ path: String) -> Bool {
+    func isClaimed(_ path: String) -> Bool { claimant(of: path) != nil }
+
+    /// The rule that claimed `path` or one of its ancestors.
+    func claimant(of path: String) -> String? {
         var p = path
         while p.count > home.count {
-            if claimed.contains(p) { return true }
+            if let rule = claimed[p] { return rule }
             guard let slash = p.lastIndex(of: "/") else { break }
             p = String(p[..<slash])
         }
-        return false
+        return nil
+    }
+
+    /// The rule that claimed something below `path`.
+    func claimantBelow(_ path: String) -> String? { claimedAncestors[path] }
+
+    /// The children of `id` whose case-folded name is `key` (`PackPattern.foldKey`).
+    func children(of id: Int, foldedName key: String) -> [Int] {
+        if let index = foldedChildIndex[id] { return index[key] ?? [] }
+        var index: [String: [Int]] = [:]
+        for c in childIndex[id] { index[PackPattern.foldKey(tree.nodes[Int(c)].name), default: []].append(Int(c)) }
+        foldedChildIndex[id] = index
+        return index[key] ?? []
     }
 
     /// Builds the default in-use check: one `OpenPaths` snapshot, read on first use and kept for this context
@@ -255,11 +279,11 @@ public final class RuleContext: @unchecked Sendable {
         guard bytes >= minBytes, path.hasPrefix(home + "/"), !isClaimed(path) else { return nil }
         if generic, Rules.isExcluded(relative: relative(path)) || holdsExcluded(node: id) { return nil }
         // Info-only candidates (the Trash) may contain claimed ones; anything removable must not.
-        if case .none = removal {} else if claimedAncestors.contains(path) { return nil }
+        if case .none = removal {} else if claimedAncestors[path] != nil { return nil }
         var st = stat()
         guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_dev == homeDev else { return nil }
         if generic, inUse(path) { return nil }
-        claim(path)
+        claim(path, rule: rule)
         return Candidate(
             id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes,
             safety: safety, note: note, removal: removal, fileID: FileID(dev: st.st_dev, ino: st.st_ino))
@@ -279,10 +303,12 @@ public final class RuleContext: @unchecked Sendable {
         return false
     }
 
-    private func claim(_ path: String) {
-        claimed.insert(path)
+    /// Marks `path` as taken by `rule`: later rules skip it, and do not report a folder holding it as a whole.
+    func claim(_ path: String, rule: String) {
+        if claimed[path] == nil { claimed[path] = rule }
         var p = (path as NSString).deletingLastPathComponent
-        while p.count > home.count, claimedAncestors.insert(p).inserted {
+        while p.count > home.count, claimedAncestors[p] == nil {
+            claimedAncestors[p] = rule
             p = (p as NSString).deletingLastPathComponent
         }
     }
@@ -296,14 +322,25 @@ public final class RuleContext: @unchecked Sendable {
         guard bytes >= 1 << 20, path.hasPrefix(home + "/"), !isClaimed(path),
             !Rules.isExcluded(relative: relative(path))
         else { return nil }
-        var st = stat()
-        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_nlink == 1, st.st_dev == homeDev,
-            st.st_dev == fileID.dev, st.st_ino == fileID.ino, !inUse(path)
-        else { return nil }
-        claim(path)
+        guard isSameRegularFile(path, fileID), !inUse(path) else { return nil }
+        claim(path, rule: rule)
         return Candidate(
             id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes, safety: safety, note: note,
             removal: .trash, fileID: fileID, isFile: true)
+    }
+
+    /// `lstat` shows a regular file with one link on the home device with the recorded identity.
+    func isSameRegularFile(_ path: String, _ fileID: FileID) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG && st.st_nlink == 1 && st.st_dev == homeDev
+            && st.st_dev == fileID.dev && st.st_ino == fileID.ino
+    }
+
+    /// `lstat` shows a directory on the home device; its identity, or nil.
+    func plainFolderID(_ path: String) -> FileID? {
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_dev == homeDev else { return nil }
+        return FileID(dev: st.st_dev, ino: st.st_ino)
     }
 
     /// A candidate whose data lives outside the tree (simulator runtimes, Docker): `bytes` comes from the tool,

@@ -1,0 +1,110 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "xcode-extras",
+  "name": "Xcode extras",
+  "bundleIds": [
+    "com.apple.dt.Xcode"
+  ],
+  "homepage": "https://developer.apple.com/xcode/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Xcode folders the built-in Xcode rules do not cover: documentation cache, device logs and Xcode's own cache.",
+    "tr": "Xcode'un yerleşik kurallarca kapsanmayan klasörleri: belge önbelleği, aygıt günlükleri ve Xcode'un kendi önbelleği."
+  },
+  "entries": [
+    {
+      "id": "documentation-cache",
+      "title": {
+        "en": "Documentation cache",
+        "tr": "Belge önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Developer/Xcode/DocumentationCache",
+        "Library/Developer/Xcode/DocumentationIndex"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Xcode downloads and indexes the documentation again when you open the documentation viewer."
+      },
+      "evidence": [
+        "Xcode keeps downloaded documentation sets and their search index here and rebuilds them on demand; folder is absent on the test Mac, so safety stays at review."
+      ],
+      "examples": {
+        "match": [
+          "Library/Developer/Xcode/DocumentationCache",
+          "Library/Developer/Xcode/DocumentationIndex"
+        ],
+        "noMatch": [
+          "Library/Developer/Xcode/DerivedData",
+          "Library/Developer/Xcode/UserData",
+          "Library/Developer/Xcode/Archives",
+          "Library/Developer/Xcode/Products"
+        ]
+      }
+    },
+    {
+      "id": "device-logs",
+      "title": {
+        "en": "iOS device logs",
+        "tr": "iOS aygıt günlükleri"
+      },
+      "kind": "logs",
+      "safety": "review",
+      "paths": [
+        "Library/Developer/Xcode/iOS Device Logs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Xcode copies device logs here when a device is connected; logs the device no longer has do not come back."
+      },
+      "evidence": [
+        "Device logs are copies pulled from the device by Xcode; folder is absent on the test Mac, so safety stays at review."
+      ],
+      "examples": {
+        "match": [
+          "Library/Developer/Xcode/iOS Device Logs"
+        ],
+        "noMatch": [
+          "Library/Developer/Xcode/UserData",
+          "Library/Developer/Xcode/iOS DeviceSupport"
+        ]
+      }
+    },
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "Xcode cache",
+        "tr": "Xcode önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.apple.dt.Xcode"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Xcode rebuilds its caches while it runs."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Library/Caches holds data an app can recreate; at least review because it is an Apple component (D52)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.apple.dt.Xcode"
+        ],
+        "noMatch": [
+          "Library/Developer/Xcode/DerivedData"
+        ]
+      }
+    }
+  ]
+}

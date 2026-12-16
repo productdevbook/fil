@@ -80,7 +80,8 @@ import Testing
 
     @Test func helpFactsAreParsed() throws {
         let facts = try helpFacts()
-        #expect(facts.commands == ["scan", "doctor", "list", "clean", "completion", "help"])
+        #expect(facts.commands == ["scan", "doctor", "list", "clean", "rules", "completion", "help"])
+        #expect(facts.options["rules"] == ["--long", "--json", "--no-color", "--home"])
         #expect(facts.options["scan"]?.contains("--tolerant-hardlinks") == true)
         #expect(facts.options["clean"]?.contains("--yes") == true)
         #expect(facts.exitCodes == ["0", "1", "2", "3"])
@@ -90,7 +91,8 @@ import Testing
         let facts = try helpFacts()
         #expect(facts.commands == commandTable.map(\.name))
         for spec in commandTable where spec.name != "help" {
-            let tabled = Set(spec.options.flatMap(\.names))
+            // A command with subcommands shows its subcommands' options in its help.
+            let tabled = Set((spec.options + spec.subcommands.flatMap(\.options)).flatMap(\.names))
             #expect(tabled == facts.options[spec.name], "options of 'fil \(spec.name)': table and --help differ")
         }
     }
@@ -231,6 +233,16 @@ import Testing
         #expect(try complete(["fil", "help", "cl"]) == ["clean"])
         #expect(try complete(["fil", "clean", "xcode-d"]) == ["xcode-derived", "xcode-device-support"])
         #expect(try complete(["fil", "clean", "--y"]) == ["--yes"])
+        #expect(try complete(["fil", "clean", "discord/"]) == ["discord/web-cache", "discord/update-downloads"])
+        #expect(try complete(["fil", "ru"]) == ["rules"])
+        #expect(try complete(["fil", "rules", ""]) == ["list", "lint", "test", "schema", "-h", "--help"])
+        #expect(try complete(["fil", "rules", "l"]) == ["list", "lint"])
+        #expect(try complete(["fil", "rules", "list", "--"]) == ["--help", "--long", "--json", "--no-color"])
+        #expect(try complete(["fil", "rules", "test", "--h"]) == ["--help", "--home"])
+        #expect(try complete(["fil", "rules", "test", "--home", "sub"]) == ["subdir"])
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: dir + "/pack.json"))
+        try Data().write(to: URL(fileURLWithPath: dir + "/notes.txt"))
+        #expect(try complete(["fil", "rules", "lint", ""]) == ["subdir", "pack.json"])
         let reg = try Self.run(bash, ["-c", "source '\(script)'; complete -p fil"])
         #expect(reg.stdout.contains("-F _fil fil"))
     }

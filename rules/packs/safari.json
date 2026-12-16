@@ -1,0 +1,76 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "safari",
+  "name": "Safari",
+  "bundleIds": [
+    "com.apple.Safari"
+  ],
+  "homepage": "https://www.apple.com/safari/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Web caches of Safari; Safari downloads pages again as you browse. History, passwords and bookmarks are never touched.",
+    "tr": "Safari web önbellekleri; Safari sayfaları gezindikçe yeniden indirir. Geçmiş, parolalar ve yer imleri asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.apple.Safari"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Safari downloads pages, images and previews again as you browse."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Library/Caches holds regenerable data by Apple's convention; WebKitCache is the HTTP cache. Kept at review because it is an Apple component."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.apple.Safari"
+        ],
+        "noMatch": [
+          "Library/Safari",
+          "Library/Cookies"
+        ]
+      }
+    },
+    {
+      "id": "container-cache",
+      "title": {
+        "en": "Sandbox cache",
+        "tr": "Korumalı alan önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Containers/com.apple.Safari/Data/Library/Caches"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Safari fills its sandbox cache again while you browse."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Data/Library/Caches of a sandboxed app's container is its Library/Caches; the container's Library/Safari data stays untouched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Containers/com.apple.Safari/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Containers/com.apple.Safari/Data/Library/Safari"
+        ]
+      }
+    }
+  ]
+}

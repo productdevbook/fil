@@ -1,0 +1,149 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "teams",
+  "name": "Microsoft Teams",
+  "bundleIds": [
+    "com.microsoft.teams2",
+    "com.microsoft.teams"
+  ],
+  "appNames": [
+    "Microsoft Teams"
+  ],
+  "homepage": "https://www.microsoft.com/microsoft-teams/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Microsoft Teams (new and classic); Teams rebuilds them while it runs. Chats, files and sign-ins are never touched.",
+    "tr": "Microsoft Teams (yeni ve klasik) önbellekleri; Teams çalışırken yeniden oluşturur. Sohbetler, dosyalar ve oturumlar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "container-caches",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Containers/com.microsoft.teams2/Data/Library/Caches"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Teams fills its sandbox cache again while it runs."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Containers/com.microsoft.teams2/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Containers/com.microsoft.teams2/Data/Library/Application Support"
+        ]
+      }
+    },
+    {
+      "id": "webview-caches",
+      "title": {
+        "en": "Web view caches",
+        "tr": "Web görünümü önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Cache",
+        "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Code Cache",
+        "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/*/GPUCache",
+        "Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Cache",
+        "Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Code Cache",
+        "Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/GPUCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "The WebView2 engine of new Teams rebuilds its disk, code and GPU caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "New Teams hosts its UI in a Chromium-based WebView2 whose caches live in the EBWebView profile folder; sign-in and site data are separate folders that are not named."
+      ],
+      "examples": {
+        "match": [
+          "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/Default/Cache",
+          "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/Default/GPUCache",
+          "Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/Default/Code Cache"
+        ],
+        "noMatch": [
+          "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/Default/Local Storage",
+          "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/Default/IndexedDB",
+          "Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Microsoft/MSTeams/EBWebView/Default/Cookies"
+        ]
+      }
+    },
+    {
+      "id": "classic-caches",
+      "title": {
+        "en": "Classic Teams caches",
+        "tr": "Klasik Teams önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Microsoft/Teams/Cache",
+        "Library/Application Support/Microsoft/Teams/Code Cache",
+        "Library/Application Support/Microsoft/Teams/GPUCache",
+        "Library/Application Support/Microsoft/Teams/DawnGraphiteCache",
+        "Library/Application Support/Microsoft/Teams/DawnWebGPUCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Classic Teams (Electron) rebuilds its Chromium caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft/Teams/Cache",
+          "Library/Application Support/Microsoft/Teams/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft/Teams/Local Storage",
+          "Library/Application Support/Microsoft/Teams/IndexedDB"
+        ]
+      }
+    },
+    {
+      "id": "classic-service-worker",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Microsoft/Teams/Service Worker/CacheStorage",
+        "Library/Application Support/Microsoft/Teams/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Classic Teams fills its service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Microsoft/Teams/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Microsoft/Teams/Service Worker/Database"
+        ]
+      }
+    }
+  ]
+}

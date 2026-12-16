@@ -1,0 +1,230 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "vivaldi",
+  "name": "Vivaldi",
+  "bundleIds": [
+    "com.vivaldi.Vivaldi"
+  ],
+  "homepage": "https://vivaldi.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Vivaldi; the browser rebuilds them while it runs. Sign-ins, cookies and site data are never touched.",
+    "tr": "Vivaldi önbellekleri; tarayıcı çalışırken bunları yeniden oluşturur. Oturumlar, çerezler ve site verileri asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/Vivaldi/*/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Vivaldi downloads pages and images again and refills its disk cache as you browse."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Chromium keeps the HTTP cache (Cache/Cache_Data) per profile in the user cache dir; it holds copies of web responses only, no sign-ins or site data."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Vivaldi/Default/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Default/Local Storage",
+          "Library/Application Support/Vivaldi/Default"
+        ]
+      }
+    },
+    {
+      "id": "code-cache",
+      "title": {
+        "en": "Code cache",
+        "tr": "Kod önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Vivaldi/*/Code Cache",
+        "Library/Caches/Vivaldi/*/Code Cache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Vivaldi recompiles cached JavaScript and WebAssembly code when pages need it."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Code Cache stores compiled script bytecode derived from the HTTP cache; Chromium rebuilds it on demand."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Vivaldi/Default/Code Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Default/Local Storage",
+          "Library/Application Support/Vivaldi/Default/IndexedDB"
+        ]
+      }
+    },
+    {
+      "id": "gpu-caches",
+      "title": {
+        "en": "GPU and shader caches",
+        "tr": "GPU ve gölgelendirici önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Vivaldi/*/GPUCache",
+        "Library/Application Support/Vivaldi/*/DawnGraphiteCache",
+        "Library/Application Support/Vivaldi/*/DawnWebGPUCache",
+        "Library/Application Support/Vivaldi/*/DawnCache",
+        "Library/Application Support/Vivaldi/ShaderCache",
+        "Library/Application Support/Vivaldi/GrShaderCache",
+        "Library/Application Support/Vivaldi/GraphiteDawnCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Vivaldi recompiles GPU shaders and rebuilds these caches the next time it draws a page."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md",
+        "GPU, Dawn and shader caches hold compiled shader programs keyed by GPU and driver; Chromium discards and rebuilds them when missing."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Vivaldi/Default/GPUCache",
+          "Library/Application Support/Vivaldi/ShaderCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Default/Cookies"
+        ]
+      }
+    },
+    {
+      "id": "gpu-persistent-cache",
+      "title": {
+        "en": "GPU persistent cache",
+        "tr": "GPU kalıcı önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Vivaldi/GPUPersistentCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Vivaldi rebuilds this on-disk GPU cache the next time pages are drawn."
+      },
+      "evidence": [
+        "Chromium's GPU process keeps a persistent disk cache of compiled shaders and pipelines; it is derived data. Kept at review because the folder is new and has little documentation."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Vivaldi/GPUPersistentCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Local State"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Vivaldi/*/Service Worker/CacheStorage",
+        "Library/Application Support/Vivaldi/*/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Sites fill Service Worker caches again on the next visit; offline use of those sites needs a visit first."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache are caches owned by service workers; the sites' own data (IndexedDB, Local Storage) is left alone."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Vivaldi/Default/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Default/Service Worker/Database",
+          "Library/Application Support/Vivaldi/Default/IndexedDB"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Vivaldi/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Vivaldi only keeps these as a record; new reports are written if it crashes again."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md",
+        "Crashpad's completed folder holds reports that were already processed or uploaded."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Vivaldi/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Crashpad/pending"
+        ]
+      }
+    },
+    {
+      "id": "component-downloads",
+      "title": {
+        "en": "Component update cache",
+        "tr": "Bileşen güncelleme önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Vivaldi/component_crx_cache"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Vivaldi downloads its components (certificate lists, dictionaries) again when it next updates them."
+      },
+      "evidence": [
+        "Chromium's component updater keeps downloaded CRX packages here for reuse; they are fetched again from the update server. Review because it needs a download."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Vivaldi/component_crx_cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Vivaldi/Local State"
+        ]
+      }
+    }
+  ]
+}

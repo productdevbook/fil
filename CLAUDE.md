@@ -5,11 +5,14 @@ built on FileManager and its sizes must match `du` exactly.
 
 - Target: macOS 27, Apple Silicon only. No support code for older systems or Intel.
 - Code, comments and CLI output are in English. The user writes to the orchestrator in Turkish; reply in Turkish.
-- Swift Package: `Sources/ScanCore` (engine library), `Sources/MapCore` (treemap layout), `Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`),
+- Swift Package: `Sources/ScanCore` (engine library), `Sources/MapCore` (treemap layout), `Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`, `rules`),
   `Sources/CleanCore` (cleanup rules, spec: `docs/design/04-cleanup.md`),
   `Sources/AppCore` (the app's logic without UI: scan session, tree view, view model, guards) and
   `Sources/FilApp` (the SwiftUI app; spec: `docs/design/09-app.md`). Stop, free space, the Trash and
   Empty Trash: `docs/design/10-space-back.md`.
+- Rule packs (declarative, Trash-only cleanup knowledge per app in `rules/packs/*.json`): `docs/design/11-rule-packs.md`.
+  Packs live in this repository and are compiled in; they are path-only (no commands) and never reach outside home.
+  CI runs `fil rules lint rules/packs/*.json`; `bundledPacksAreValid` must pass. Contributor guide: `rules/README.md`.
 - External commands (`xcrun`, `brew`) run through swift-subprocess, never a shell string.
 - Build: `swift build -c release`. Verify: `.build/release/fil scan <dir> --full --top 0` vs `du -skx <dir>`.
 - App: `scripts/build-app.sh` builds an ad-hoc signed `dist/Fil.app` (bundle layout: 09 §13). The release ships the app
@@ -46,19 +49,19 @@ built on FileManager and its sizes must match `du` exactly.
 ## Agents
 
 - `designer` (Opus): `docs/design/` (chapters, roadmap, backlog) and the GitHub issues; writes no code.
-- `macos-engineer` (Sonnet): every change to `Sources/`, `Tests/` and `Package.swift`.
+- `macos-engineer` (Sonnet): every change to `Sources/`, `Tests/`, `Package.swift`, `Plugins/` and `rules/`.
 - `release-engineer` (Sonnet): `.github/`, `scripts/release.sh`, `packaging/`.
 - `scan-tester` (Haiku): runs `scripts/verify*.sh` and `scripts/bench.sh`, compares against `du`; never edits `Sources/`.
 
 ## Planning
 
 `docs/design/` is the source of every issue (playbook: design → roadmap → backlog → issues → agents build →
-orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M10 in
+orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M11 in
 `docs/design/08-roadmap.md`. Commits say `Refs #<n>`; agents commit, the orchestrator pushes.
 
 Commit messages follow Conventional Commits: `<type>(<scope>): <summary>` in the imperative, lower case, no
 period, at most 72 characters. Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`.
-Scopes: `core` (ScanCore), `clean` (CleanCore), `cli`, `map`, `app` (AppCore, FilApp), `release`, `ci`, `design`. Example:
+Scopes: `core` (ScanCore), `clean` (CleanCore), `rules` (`rules/`), `cli`, `map`, `app` (AppCore, FilApp), `release`, `ci`, `design`. Example:
 `fix(core): never count a volume mounted inside the root`. Body, then `Refs #<n>`, then the co-author line.
 
 ## Orchestration and cost

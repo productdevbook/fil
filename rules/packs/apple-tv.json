@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "apple-tv",
+  "name": "Apple TV",
+  "bundleIds": [
+    "com.apple.TV"
+  ],
+  "homepage": "https://www.apple.com/apple-tv-app/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the TV app. Downloaded movies and the TV library are never offered.",
+    "tr": "TV uygulaması önbellekleri. İndirilen filmler ve TV kütüphanesi sunulmaz."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.apple.TV",
+        "Library/Containers/com.apple.TV/Data/Library/Caches"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The TV app fetches artwork and metadata again when opened."
+      },
+      "evidence": [
+        "Apple component floor is review (D52); downloaded videos live in ~/Movies/TV, an excluded folder."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.apple.TV",
+          "Library/Containers/com.apple.TV/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Movies/TV"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "poetry",
+  "name": "Poetry",
+  "homepage": "https://python-poetry.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Poetry's download and repository metadata caches; virtualenvs are never touched.",
+    "tr": "Poetry indirme ve depo meta verisi önbellekleri; sanal ortamlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Poetry cache",
+        "tr": "Poetry önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/pypoetry/cache",
+        "Library/Caches/pypoetry/artifacts"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Poetry downloads and builds the distributions again on the next install that needs them."
+      },
+      "evidence": [
+        "https://python-poetry.org/docs/configuration/#cache-dir",
+        "https://python-poetry.org/docs/cli/#cache-clear"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/pypoetry/cache",
+          "Library/Caches/pypoetry/artifacts"
+        ],
+        "noMatch": [
+          "Library/Caches/pypoetry/virtualenvs",
+          "Library/Caches/pypoetry"
+        ]
+      }
+    }
+  ]
+}

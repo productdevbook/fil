@@ -25,10 +25,31 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   folders of a project group; Fil.app shows groups as expandable rows (#72, #83).
 - The scan records marker files and the newest change per folder (snapshot mode bits), so the first scan after the
   update is one full scan (#71).
+- Rule packs (M11): declarative, Trash-only cleanup knowledge per app in `rules/packs/*.json`, compiled into `fil` and
+  Fil.app by a SwiftPM build-tool plugin; nothing is read from disk at run time. A pack names folders under home by
+  path pattern, each entry with a kind, a safety no looser than its kind's floor, evidence and examples. Packs can
+  never reach personal data, sign-ins, site data, settings, extensions, cloud folders, `.git`, virtual machines or
+  emulators; every match is checked again at run time (in use, app running, git repository, denied names) (#85).
+- A catalog of 98 packs: browsers (14: Chrome, Brave, Edge, Vivaldi, Opera, Opera GX, Arc, Dia, Chromium, Firefox,
+  Zen, LibreWolf, Floorp, Safari), chat and Electron apps (14, Discord included), editors and IDEs (13, JetBrains and
+  Android Studio old versions keep the newest), developer toolchains (37: package caches, downloaded browsers and
+  models), creative and media apps (11) and games, cloud and system items (9) (#90-#95).
+- `fil rules list [--long] [--json]`, `fil rules lint <file>...`, `fil rules test <file> [--home DIR] [--json]` (lists
+  what one pack finds and why other matches are left out; never moves anything, writes no snapshot) and
+  `fil rules schema` (the JSON Schema, the same bytes as `rules/rule-pack.schema.json`) (#86).
+- Attribution: `fil list` shows a pack group as `<name> · <id> · rule pack by @<maintainers>` and the entry title on
+  each row; `fil list --json` candidates and `fil clean --json` items have `pack` (`null` for built-in rules);
+  `fil clean <pack>/<entry>` selects one entry; completions offer pack selectors. Fil.app shows the pack's name,
+  "Rule pack by @...", the summary and a kind label per row, in English and Turkish (#86, #87).
+- `rules/README.md` (how to write a pack), a rule pack pull request template and request form, and a CI job that
+  lints every pack (#88, #89).
 
 ### Changed
 
 - An exhaustive `switch` over `UpdateFailure` outside ScanCore must handle `.cancelled`.
+- Packs run between `project-artifacts` and the generic rules, so some folders `app-caches` or `app-data-caches`
+  listed now come from a pack rule, with a new candidate id (`<pack>:<path>`) and maybe a stricter safety (#85).
+- Loading the 98 bundled packs takes about 7.5 ms in a release build; `fil rules list` about 14 ms (#85).
 
 ## [0.4.0] - 2026-12-16
 

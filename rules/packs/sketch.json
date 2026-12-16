@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "sketch",
+  "name": "Sketch",
+  "bundleIds": [
+    "com.bohemiancoding.sketch3"
+  ],
+  "homepage": "https://www.sketch.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Sketch; Sketch makes them again while you work. Documents and autosaves are not touched.",
+    "tr": "Sketch önbellekleri; çalışırken Sketch bunları yeniden oluşturur. Belgelere ve otomatik kayıtlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.bohemiancoding.sketch3",
+        "Library/Containers/com.bohemiancoding.sketch3/Data/Library/Caches"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Sketch recreates rendered previews and font and asset caches on next launch."
+      },
+      "evidence": [
+        "Folders named Caches are rebuildable by macOS convention; Sketch documents are .sketch files in the user's own folders and iCloud."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.bohemiancoding.sketch3",
+          "Library/Containers/com.bohemiancoding.sketch3/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Containers/com.bohemiancoding.sketch3/Data/Library/Application Support"
+        ]
+      }
+    }
+  ]
+}

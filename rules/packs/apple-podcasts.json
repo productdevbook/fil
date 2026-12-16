@@ -1,0 +1,52 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "apple-podcasts",
+  "name": "Apple Podcasts",
+  "bundleIds": [
+    "com.apple.podcasts"
+  ],
+  "homepage": "https://www.apple.com/apple-podcasts/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Podcasts app. Downloaded episodes are not offered because packs may not enter that Apple group folder.",
+    "tr": "Podcasts uygulamasının önbellekleri. İndirilen bölümler sunulmaz; paketler o Apple grup klasörüne giremez."
+  },
+  "entries": [
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "App cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Library/Caches",
+        "Library/Caches/com.apple.podcasts",
+        "Library/Containers/com.apple.podcasts/Data/Library/Caches"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Podcasts loads artwork and feeds again when opened."
+      },
+      "evidence": [
+        "Apple component floor is review (D52); only Library/Caches is allowed in Apple group containers."
+      ],
+      "examples": {
+        "match": [
+          "Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Library/Caches",
+          "Library/Caches/com.apple.podcasts"
+        ],
+        "noMatch": [
+          "Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Library/Cache"
+        ]
+      }
+    }
+  ]
+}

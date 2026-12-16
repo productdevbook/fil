@@ -18,7 +18,8 @@ The design is the source of every issue: to change a rule, change the chapter fi
 | [08 · Roadmap](08-roadmap.md) | Milestones in build order |
 | [09 · App](09-app.md) | Fil.app: targets, scan flow and last-known labels, Disk Map, Cleanup tab, Move to Trash, Full Disk Access, light mode, localization, bundle, release and cask |
 | [10 · Space back](10-space-back.md) | M9: stopping a scan or update, free space, the Trash size, Empty Trash through Finder, freed-space feedback |
-| [Backlog](backlog.md) | Every work item, `F-001`…`F-083` |
+| [11 · Rule packs](11-rule-packs.md) | M11: declarative cleanup knowledge per app in `rules/packs/*.json`, safety model, loading, `fil rules`, contributor flow, the catalog |
+| [Backlog](backlog.md) | Every work item, `F-001`…`F-097` |
 
 ## Status tags
 
@@ -86,7 +87,7 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 
 ### Commands and options
 
-`scan`, `doctor`, `list`, `clean`, `help`, `completion` (new, F-027). Options keep their CLI spelling
+`scan`, `doctor`, `list`, `clean`, `help`, `completion` (new, F-027), `rules` (`list`, `lint`, `test`, `schema`; F-086). Options keep their CLI spelling
 (`--full`, `--top`, `-j`, `--private`, `--porcelain`, `--tolerant-hardlinks`, `--naive`, `-q`, `-v`, `--no-color`,
 `--home`, `--json`, `--yes`, `--no-open`, `--timings`).
 
@@ -137,6 +138,13 @@ changed). F-083: artifact kind (`ArtifactKind`: `js`, `cargo`, `maven`, `gradle`
 `python`, `xcode`); project group (`CandidateGroup`, group root, group id `project-artifacts:<root>#<kind>`, a
 selector, never a removal target); staleness buckets (stale ≥ 90 days, idle 30–89, recent < 30); tool homes
 (`Rules.toolHomes`; top-level hidden folders of home); npx cache (`<npm cache>/_npx`).
+M11 (chapter 11): rule pack (pack, `rules/packs/<id>.json`), pack id (= its rule id), entry, entry id, selector
+`<pack>/<entry>`, kind (`PackKind`: `cache`, `logs`, `crash-reports`, `temp`, `update-downloads`, `web-offline-data`,
+`package-cache`, `build-output`, `old-versions`, `models`, `offline-media`, `installers`), safety floor, path pattern,
+owner part, allowed root, minimum depth, pack exclusions (`Rules.packExcludedSubtrees`), denied component names,
+built-in claims (`Rules.builtinClaims`), conditions (`when`), `keepNewest`, product name, `regenerates`, evidence,
+examples, maintainers, bundled packs (`RulePacks.bundled`, `RulePacksPlugin`), `PackValidator`, `PackSource`
+(`Candidate.pack`), schema file `rules/rule-pack.schema.json`.
 
 ### CLI
 
@@ -168,6 +176,6 @@ Developer ID, notarization, stapling, Gatekeeper wait, tap (`productdevbook/tap`
 | ID | Meaning |
 |---|---|
 | `F-NNN` | Backlog item; F-N is GitHub issue #N. Never reused; withdrawn items stay listed. A number GitHub gives to something else first (e.g. a Dependabot PR) is listed as **not used** and skipped. |
-| `M1`…`M10` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
+| `M1`…`M11` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
 | `P0`…`P3` | Milestone fails without it / expected / welcome / later. |
 | Areas | `scan`, `clean`, `cli`, `map`, `app` (new with M8: `AppCore`, `FilApp`), `ops`, `design`. |
