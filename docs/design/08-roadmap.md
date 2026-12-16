@@ -4,7 +4,8 @@ Milestones in build order. Each ships on its own and leaves the released `fil` b
 [backlog.md](backlog.md); F-N is GitHub issue #N.
 
 Order of need: numbers people can trust, then cleaning that cannot hurt, then releases that cannot ship a broken
-build, then a CLI scripts can rely on, then speed at scale, then the map library, then finishing touches.
+build, then a CLI scripts can rely on, then speed at scale, then the map library, then finishing touches, then the
+app built on all of them.
 
 ## M1 · Trustworthy numbers
 
@@ -61,6 +62,19 @@ Items: F-027, F-045, F-050.
 F-050 (concurrent tool query test) is placed here because M2, where the test was written, is closed and `fil`
 already behaves correctly: only the test's proof is missing. It is not scan speed, so it does not belong in M5.
 
+## M8 · App
+
+**Goal:** Fil.app shows any scan as a Disk Map with sizes that match `fil scan`, cleans with the rules and the
+Trash-only removal of `fil clean`, and installs together with the CLI from one cask. Spec:
+[09-app.md](09-app.md).
+
+Items: F-053, F-054, F-055, F-056, F-057, F-058, F-059. Not used: F-052 (Dependabot pull request #52).
+
+Order: F-053 (target, scan flow, map) first; then F-054 (cleanup, Trash) and F-055 (Full Disk Access, light mode,
+Turkish) in parallel, they touch different files; F-056 (bundle) can start after F-053; F-057 (release, cask) needs
+all three; F-058 (README, sponsor) last. F-059 collects the owner's confirmations and can be answered at any time
+before the tag.
+
 ## Orders that cannot change
 
 - F-022 (tests before release) and F-039 (checksum file) merge before the next tag, or the next release can ship
@@ -73,15 +87,17 @@ already behaves correctly: only the test's proof is missing. It is not scan spee
 - F-043 (benchmark harness) before F-016, F-017, F-018: their acceptance is measured with it.
 - F-027 (CLI) before F-045 (packaging).
 - F-019 changes the public MapCore API: it ships in a minor release.
+- F-057 (release and cask) merges before the v0.4.0 tag: the cask template it brings needs the app zip, and a tag
+  without it would publish a CLI-only release under the app's cask.
+- F-055 moves `Permissions` and `FullDiskAccess` from the CLI to ScanCore; F-054 must not copy them in the meantime.
 
 ## Releases
 
 | Release | Carries | Why |
 |---|---|---|
-| v0.2.0 | M1, M2, M3 | Snapshot format 6 and safety fixes; M3 gates the tag itself. |
-| v0.3.0 | M4 | Exit codes and option validation change behaviour scripts see. |
-| v0.4.0 | M5, M6 | Performance and a MapCore API change. |
-| v0.5.0 | M7 | Completions and man page in the tarball and cask. |
+| v0.2.0 | M1, M2, M3 | Snapshot format 6 and safety fixes; M3 gates the tag itself. Released 2026-10-18. |
+| v0.3.0 | M4, M5, M6, M7 | Exit codes and option validation, faster updates, the clone-aware MapCore API change, completions and man page. Planned as three releases; shipped together 2026-10-19 (CHANGELOG `[0.3.0]`). |
+| v0.4.0 | M8 | Fil.app with the CLI inside: a new release asset (`Fil-X.Y.Z-arm64.zip`), the cask installs the app and links `fil`, the CLI's signing identifier changes, `ScanOptions` gains `workerQoS` and the access checks move to ScanCore (public API additions). The CLI tarball stays. |
 
 ## Role agents
 
@@ -98,13 +114,14 @@ Every agent file gets `disallowedTools: Agent` and only that: no list of unrelat
 
 ## Summary
 
-| Milestone | Items | IDs | scan | clean | cli | map | ops | design |
-|---|---|---|---|---|---|---|---|---|
-| M1 · Trustworthy numbers | 16 | F-001, F-004–F-007, F-011, F-015, F-020, F-032–F-037, F-047, F-048 | 13 | 0 | 2 | 0 | 0 | 1 |
-| M2 · Safe cleaning | 7 | F-002, F-003, F-008, F-013, F-014, F-021, F-038 | 0 | 6 | 1 | 0 | 0 | 0 |
-| M3 · Releases you can trust | 9 (+1 withdrawn) | F-022–F-025, F-028–F-031, F-039, F-040 | 0 | 0 | 0 | 0 | 8 | 1 |
-| M4 · Scriptable CLI | 6 | F-009, F-010, F-012, F-026, F-041, F-042 | 0 | 0 | 6 | 0 | 0 | 0 |
-| M5 · Scales | 7 | F-016–F-018, F-043, F-044, F-049, F-051 | 7 | 0 | 0 | 0 | 0 | 0 |
-| M6 · Map | 1 | F-019 | 0 | 0 | 0 | 1 | 0 | 0 |
-| M7 · Finishing touches | 3 | F-027, F-045, F-050 | 0 | 1 | 1 | 0 | 1 | 0 |
-| **Total** | **49 (+1 withdrawn, 1 not used)** | F-001–F-051 | 20 | 7 | 10 | 1 | 9 | 2 |
+| Milestone | Items | IDs | scan | clean | cli | map | app | ops | design |
+|---|---|---|---|---|---|---|---|---|---|
+| M1 · Trustworthy numbers | 16 | F-001, F-004–F-007, F-011, F-015, F-020, F-032–F-037, F-047, F-048 | 13 | 0 | 2 | 0 | 0 | 0 | 1 |
+| M2 · Safe cleaning | 7 | F-002, F-003, F-008, F-013, F-014, F-021, F-038 | 0 | 6 | 1 | 0 | 0 | 0 | 0 |
+| M3 · Releases you can trust | 9 (+1 withdrawn) | F-022–F-025, F-028–F-031, F-039, F-040 | 0 | 0 | 0 | 0 | 0 | 8 | 1 |
+| M4 · Scriptable CLI | 6 | F-009, F-010, F-012, F-026, F-041, F-042 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
+| M5 · Scales | 7 | F-016–F-018, F-043, F-044, F-049, F-051 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+| M6 · Map | 1 | F-019 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
+| M7 · Finishing touches | 3 | F-027, F-045, F-050 | 0 | 1 | 1 | 0 | 0 | 1 | 0 |
+| M8 · App | 7 (+1 not used) | F-053–F-059 | 0 | 0 | 0 | 0 | 3 | 3 | 1 |
+| **Total** | **56 (+1 withdrawn, 2 not used)** | F-001–F-059 | 20 | 7 | 10 | 1 | 3 | 12 | 3 |

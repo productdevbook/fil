@@ -51,6 +51,8 @@ public struct ScanOptions: Sendable {
     /// Firmlinks of the volume group; a scan that covers both a firmlink and its data-volume directory
     /// descends only through the firmlink. Injectable for tests.
     public var firmlinks: FirmlinkTable
+    /// Quality of service of the scan's worker threads. Light mode of the app uses `.background`; sizes do not change.
+    public var workerQoS: QualityOfService = .userInitiated
 
     // Measured on M-series + APFS: throughput plateaus around 8 threads (kernel-bound beyond that).
     public init(

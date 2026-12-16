@@ -18,9 +18,9 @@ If you distribute a modified version of this software, you must:
 
 You may use the name "Fil" without permission to refer accurately to this project or its official app (nominative use). Examples: "compatible with Fil", "a fork of Fil", a blog post or review about Fil. Keep such use factual and do not imply affiliation.
 
-## The Fil desktop app
+## The Fil app
 
-The official Fil app for macOS is a separate, proprietary product by the same author, built on this engine. It is not part of this repository and is not covered by the GPL. Its name, logo, and binaries are likewise covered by this policy.
+The official Fil app for macOS (Fil.app) is part of this repository and is released under the GPL-3.0 with the CLI. The GPL covers its code; its name, logo and the official signed binaries are covered by this policy. A fork may ship the code, but under its own name and icon.
 
 ## Questions
 

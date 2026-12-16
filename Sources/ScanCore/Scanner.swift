@@ -234,7 +234,7 @@ private final class ParallelScan: @unchecked Sendable {
         let threads = (0..<options.threads).map { _ in
             let t = Thread { self.workerLoop() }
             t.stackSize = 1 << 20
-            t.qualityOfService = .userInitiated
+            t.qualityOfService = options.workerQoS
             return t
         }
         threads.forEach { $0.start() }

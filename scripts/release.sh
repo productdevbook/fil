@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Build, sign and notarize the fil CLI, and write the release tarball to dist/.
+# Build, sign and notarize Fil.app and the fil CLI, and write the release archives to dist/:
+# fil-X.Y.Z-arm64.tar.gz (the CLI) and Fil-X.Y.Z-arm64.zip (the app), each with a .sha256.
 #
 #   scripts/release.sh 0.1.0
 #
@@ -19,6 +20,7 @@ fi
 ROOT=${0:A:h:h}
 DIST="$ROOT/dist"
 NAME="fil-$VERSION-arm64"
+APPZIP="Fil-$VERSION-arm64"
 STAGE="$DIST/$NAME"
 
 cd "$ROOT"
@@ -31,13 +33,13 @@ IDENTITY=${FIL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | awk '/"Developer ID Application/ { print $2; exit }')}
 [[ -n "$IDENTITY" ]] || { echo "no Developer ID Application identity found" >&2; exit 1; }
 
-swift build -c release --arch arm64
+swift build -c release --arch arm64   # all products: fil and FilApp
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/fil"
 
 rm -rf -- "$STAGE" && mkdir -p "$STAGE"
 cp "$BIN" "$STAGE/fil"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" \
-  --identifier com.productdevbook.fil "$STAGE/fil"
+  --identifier com.productdevbook.fil.cli "$STAGE/fil"
 codesign --verify --strict --verbose=2 "$STAGE/fil"
 [[ "$("$STAGE/fil" --version)" == "fil $VERSION" ]] || { echo "version check failed" >&2; exit 1; }
 
@@ -52,18 +54,36 @@ for f in _fil fil.bash fil.fish; do
 done
 cp man/fil.1 "$STAGE/man/fil.1"
 
-# notarytool takes a zip; a bare Mach-O cannot be stapled, Gatekeeper checks the ticket online.
-ditto -c -k "$STAGE/fil" "$DIST/$NAME.zip"
-xcrun notarytool submit "$DIST/$NAME.zip" "${NOTARY_AUTH[@]}" --wait
-rm -f -- "$DIST/$NAME.zip"
+# The app embeds the CLI signed above (build-app.sh does not re-sign a CLI given with --cli), so
+# Contents/Helpers/fil is byte-identical to the tarball's.
+"$ROOT/scripts/build-app.sh" --cli "$STAGE/fil" --identity "$IDENTITY" --out "$DIST"
+cmp -s "$STAGE/fil" "$DIST/Fil.app/Contents/Helpers/fil" \
+  || { echo "the app's fil differs from the tarball's" >&2; exit 1; }
 
-# "Accepted" comes minutes before Gatekeeper's online lookup finds the ticket; a release published
-# earlier is killed on first run. Wait until the ticket is visible.
+# One notarization for the app; its ticket covers every signed code inside, Helpers/fil included, so the
+# tarball's fil (same code signature) is covered too. notarytool takes a zip.
+ditto -c -k --keepParent "$DIST/Fil.app" "$DIST/Fil-notarize.zip"
+xcrun notarytool submit "$DIST/Fil-notarize.zip" "${NOTARY_AUTH[@]}" --wait
+rm -f -- "$DIST/Fil-notarize.zip"
+
+# Staple the app, then check what Gatekeeper will check.
+xcrun stapler staple "$DIST/Fil.app"
+xcrun stapler validate "$DIST/Fil.app"
+spctl --assess --type execute --verbose=2 "$DIST/Fil.app"
+
+# A bare Mach-O cannot be stapled, Gatekeeper checks the ticket online. "Accepted" comes minutes before
+# that lookup finds the ticket; a release published earlier is killed on first run. Wait until it is visible.
 for i in {1..40}; do
   codesign -v --check-notarization -R=notarized "$STAGE/fil" 2>/dev/null && break
   (( i == 40 )) && { echo "notarization ticket not visible after 20 minutes" >&2; exit 1; }
   sleep 30
 done
 
+# Archives. The app zip is made after stapling, so the ticket is inside it.
 tar -C "$STAGE" -czf "$DIST/$NAME.tar.gz" fil completions man
+ditto -c -k --keepParent "$DIST/Fil.app" "$DIST/$APPZIP.zip"
+
+# Relative names, one file each, so `cd dist && shasum -c` works.
 (cd "$DIST" && shasum -a 256 "$NAME.tar.gz") | tee "$DIST/$NAME.tar.gz.sha256"
+(cd "$DIST" && shasum -a 256 "$APPZIP.zip") | tee "$DIST/$APPZIP.zip.sha256"
+(cd "$DIST" && shasum -a 256 -c "$NAME.tar.gz.sha256" "$APPZIP.zip.sha256")

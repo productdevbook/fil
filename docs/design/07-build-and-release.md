@@ -36,9 +36,9 @@ dependency `https://github.com/apple/swift-system` at `1.8.1` (`869129b7bf4ecc57
   Apple Swift 6.4, target `arm64-apple-macosx27.0.0` on the maintainer's machine). The bundled `swift format`
   is available (`swift format --version` prints `main`).
 - **[Exists]** CI and release: GitHub-hosted runner label `xcode-27`, a preview image (macOS 27.0.1; Xcode 27.0,
-  27.1 RC, 27.2 beta; arm64), the only hosted image with the macOS 27 SDK. Preview images are outside the Actions
+  27.1, 27.2; arm64), the only hosted image with the macOS 27 SDK. Preview images are outside the Actions
   SLA. The `macos-*` labels (latest macOS 26) cannot build the package. Both workflows set
-  `DEVELOPER_DIR=/Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer`
+  `DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer`
   (`.github/workflows/ci.yml:17-21`, `release.yml:25`).
 - **[Change]** When Xcode 27.1 is released, the image path changes. Keep the path in one place per workflow
   (job-level or workflow-level `env.DEVELOPER_DIR`, as now) and let the "Toolchain" step fail loudly:
@@ -82,7 +82,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@<sha> # v4.x.y
         with:
@@ -434,7 +434,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
   test:
@@ -949,6 +949,21 @@ the CLA check on Your first pull request".
   - `build` lists the tarball (`tar -tzvf`) in its log, and the `release` artifact also holds the unpacked
     `completions` and `man` directories, so a manual run shows the files without extracting. `publish` still
     uploads only the tarball and its `.sha256`.
+- #57 (09 §14): the release ships `Fil.app` with the CLI.
+  - `scripts/release.sh` signs the CLI as `com.productdevbook.fil.cli`, runs `scripts/build-app.sh --cli ... --identity ...`
+    (the app embeds that signed `fil`; `build-app.sh` no longer re-signs a CLI given with `--cli`, so
+    `Contents/Helpers/fil` is byte-identical to the tarball's, and `release.sh` checks it with `cmp`), notarizes the app
+    once, staples it, runs `stapler validate` and `spctl --assess --type execute`, waits for the Gatekeeper lookup of the
+    bare CLI, then writes `fil-X.Y.Z-arm64.tar.gz` and `Fil-X.Y.Z-arm64.zip` (zipped after stapling) with one
+    `.sha256` each, checked with `shasum -c` from `dist/`.
+  - `release.yml`: `build` has 60 minutes and outputs `app_sha256` and `cli_sha256`; the artifact and the release hold
+    four assets; the notes carry both SHA-256 values; `tap` uses the zip's checksum, recovery downloads
+    `Fil-X.Y.Z-arm64.zip.sha256` and refuses a version below 0.4.0, and the install smoke test is the one of 09 §14.2.
+  - Cask template: the stanzas follow Homebrew's order (`manpage`, `bash_completion`, `zsh_completion`,
+    `fish_completion`), which `brew style` requires, not the order printed in 09 §14.3; the content is the same.
+  - Checked locally without signing: `zsh -n`, the workflow's `run` blocks with `bash -n`, `ruby -c` and `brew style` on
+    the rendered cask, an ad-hoc `build-app.sh`. Signing, notarization, `brew audit --online` and the smoke test run only in
+    CI.
 
 ## Glossary additions
 

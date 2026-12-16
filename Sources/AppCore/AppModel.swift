@@ -1,0 +1,588 @@
+import CleanCore
+import CoreGraphics
+import Foundation
+import MapCore
+import Observation
+import ScanCore
+
+/// One row of the list beside the map.
+public struct FolderRow: Identifiable, Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        case folder
+        /// The files directly inside the shown folder.
+        case files
+    }
+    public let id: Int32
+    public let kind: Kind
+    public let name: String
+    public let bytes: Int64
+    /// Share of the shown folder, 0 to 1.
+    public let share: Double
+    public let safety: Safety?
+    /// Moved to the Trash or removed, until the update after it publishes a new view (09 §9.5).
+    public let removed: Bool
+}
+
+/// The window's two tabs (09 §6).
+public enum AppTab: Sendable, Equatable {
+    case diskMap
+    case cleanup
+}
+
+public enum CleanupPhase: Sendable, Equatable {
+    /// No current home tree yet.
+    case scanning
+    case ready
+    /// The home session has no current tree (its scan failed): nothing is listed, and Try Again is offered.
+    case failed
+}
+
+/// A removal waiting for the user's "Move to Trash" or "Clean" (09 §8.3, §9.3).
+public struct RemovalRequest: Sendable, Identifiable {
+    public enum Origin: Sendable { case map, cleanup }
+    public let id = UUID()
+    public let origin: Origin
+    public let plan: RemovalPlan
+}
+
+/// A removal that runs or has run: one outcome per item, filled when `executeReporting` returns.
+public struct RemovalRun: Sendable, Identifiable {
+    public let id = UUID()
+    public let origin: RemovalRequest.Origin
+    public let plan: RemovalPlan
+    public var outcomes: [String: Cleanup.Outcome] = [:]
+    public var isFinished = false
+    /// Cancelled: the remaining items were not touched.
+    public var stoppedEarly = false
+}
+
+/// Why Move to Trash is not offered, in typed form so the app can translate it; `english` is the source text.
+public enum TrashNotice: Sendable, Equatable {
+    case selectFolder
+    case waitForScan
+    /// `path` (with `~`) is set when several folders were selected, to name the one that was refused.
+    case refused(TrashGuard.Refusal, path: String?)
+
+    public var english: String {
+        switch self {
+        case .selectFolder: "Select a folder first."
+        case .waitForScan:
+            "Wait until the scan has finished; Fil never moves items on numbers that may be out of date."
+        case .refused(let why, let path): path.map { "\($0): \(why.reason)" } ?? why.reason
+        }
+    }
+}
+
+/// What the window shows and does. Views read it and call one method per user action (09 §3.1).
+@MainActor @Observable
+public final class AppModel {
+    public private(set) var scope: Scope
+    public private(set) var state = SessionState()
+    public private(set) var progress = ProgressSnapshot()
+    /// The folder whose content the map lays out.
+    public private(set) var shown: Int32 = 0
+    public var selection: Set<Int32> = []
+    public private(set) var sizeMode: MapSizeMode
+    public var tab: AppTab = .diskMap {
+        didSet { if tab == .cleanup { loadCleanupIfNeeded() } }
+    }
+
+    // Cleanup tab (09 §9)
+    public private(set) var candidates: [Candidate] = []
+    public private(set) var skippedCommands: [String] = []
+    public private(set) var cleanupPhase = CleanupPhase.scanning
+    public var cleanupSelection = CleanupSelection()
+    // Removal (09 §8, §9)
+    public internal(set) var removalRequest: RemovalRequest?
+    public private(set) var removalRun: RemovalRun?
+    /// Text for an alert: a refusal, or why nothing happened.
+    public var notice: TrashNotice?
+    /// Light mode (09 §11): the next scans run slowly in the background. Kept in `UserDefaults` key `lightMode`.
+    public var lightMode: Bool {
+        didSet { defaults.set(lightMode, forKey: "lightMode") }
+    }
+    /// The run in progress started with light mode on (the status line says so).
+    public private(set) var runIsLight = false
+    /// Full Disk Access of this app (09 §10); `unknown` shows no banner.
+    public private(set) var fullDiskAccess = FullDiskAccess.Status.unknown
+    /// Unreadable and incomplete folders of the current tree, privacy-protected first.
+    public private(set) var unreadable: [UnreadableFolder] = []
+    public var accessBannerDismissed = false
+    public var unreadableBannerDismissed = false
+    private var removedPaths: Set<String> = []
+    private var removalBusy = false
+    private var cleanupBusy = false
+
+    /// `realpath` of the home folder: what removal is allowed inside.
+    public let home: String
+    @ObservationIgnored private let trasher: any Trasher
+    @ObservationIgnored private let probe: @Sendable () -> FullDiskAccess.Status
+    @ObservationIgnored private var tools: ToolQueries?
+    @ObservationIgnored private var removalTask: Task<Void, Never>?
+    @ObservationIgnored private var cleanupTask: Task<Void, Never>?
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let engine: any ScanEngine
+    @ObservationIgnored private var sessions: [String: ScanSession] = [:]
+    @ObservationIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var layoutKey: LayoutKey?
+    @ObservationIgnored private var cachedLayout = MapLayout()
+
+    private struct LayoutKey: Equatable {
+        var view: UInt64
+        var shown: Int32
+        var width: Double
+        var height: Double
+        var mode: MapSizeMode
+    }
+
+    public init(
+        scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard,
+        home: String? = nil, trasher: any Trasher = SystemTrasher(),
+        probe: @escaping @Sendable () -> FullDiskAccess.Status = AppModel.systemProbe,
+        arguments: [String] = CommandLine.arguments
+    ) {
+        self.probe = probe
+        self.lightMode = defaults.bool(forKey: "lightMode")
+        self.home = home ?? Scope.homePath
+        self.trasher = trasher
+        self.scope = scope
+        self.engine = engine
+        self.defaults = defaults
+        self.sizeMode = defaults.string(forKey: "sizeMode") == "allocated" ? .allocated : .cloneAware
+        // `-FilTab cleanup` opens the Cleanup tab (a way to look at it without clicking, like `-FilHome`).
+        // Launch arguments only, never the stored defaults.
+        if LaunchArguments.value(for: "FilTab", in: arguments) == "cleanup" { self.tab = .cleanup }
+    }
+
+    /// The probe of 09 §10. It asks about this app, so it looks at the real home folder, not `-FilHome`.
+    /// `-FilFullDiskAccess denied|granted` stands in for it, to look at the banner without taking the permission away.
+    public static let systemProbe: @Sendable () -> FullDiskAccess.Status = {
+        switch LaunchArguments.value(for: "FilFullDiskAccess") {
+        case "denied": return .denied
+        case "granted": return .granted
+        default: return FullDiskAccess.probe()
+        }
+    }
+
+    /// At launch and whenever the app becomes active (09 §10).
+    public func checkAccess() {
+        let status = probe()
+        if status != fullDiskAccess { fullDiskAccess = status }
+    }
+
+    public var showsAccessBanner: Bool { fullDiskAccess == .denied && !accessBannerDismissed }
+    public var showsUnreadableBanner: Bool { !unreadable.isEmpty && !unreadableBannerDismissed && !isRunning }
+
+    // MARK: State the views read
+
+    public var view: TreeView? { state.view }
+    /// A scan, an update, a cleanup scan or a removal is in progress: scopes, Refresh and removal are off.
+    public var isRunning: Bool { state.isRunning || cleanupBusy || removalBusy }
+    public var scopeTitle: String { scope.title }
+    public var statusLine: StatusLine {
+        StatusLine.make(state: state, progress: progress, allocated: sizeMode == .allocated)
+    }
+    /// The last-known label is showing: the map repeats it and removal is off (09 §5.3).
+    public var isLastKnown: Bool { state.view.map { !$0.isCurrent } ?? false }
+    public var lastKnownTime: String? {
+        state.view.flatMap { $0.isCurrent ? nil : LastKnownTime.text(scanStart: $0.scanStart) }
+    }
+
+    /// Scope title, then the folders down to the shown one.
+    public var breadcrumb: [Int32] { view?.ancestry(of: shown) ?? [] }
+
+    public var canZoomOut: Bool { shown != 0 }
+
+    // MARK: Scans
+
+    @ObservationIgnored private var started = false
+
+    /// The first open of a launch: always Home (09 D8). Later calls do nothing.
+    public func start() {
+        guard !started else { return }
+        started = true
+        checkAccess()
+        tools = Cleanup.startToolQueries(home: home)
+        open(.home)
+    }
+
+    public func setSizeMode(_ mode: MapSizeMode) {
+        sizeMode = mode
+        defaults.set(mode == .allocated ? "allocated" : "onDisk", forKey: "sizeMode")
+    }
+
+    /// Opens a scope: load, update or scan (09 §5.1). Ignored while a scan runs (09 §5.4).
+    public func open(_ newScope: Scope, forceFull: Bool = false) {
+        guard !isRunning else { return }
+        if newScope != scope || sessions[newScope.root] == nil {
+            scope = newScope
+            state = SessionState()
+            progress = ProgressSnapshot()
+            shown = 0
+            selection = []
+            layoutKey = nil
+        }
+        run(session(for: newScope.root), forceFull: forceFull)
+    }
+
+    /// Refresh (step 1 to 5 again) and Rescan (full scan only) of the current scope.
+    public func refresh() { restartTools(); open(scope) }
+    public func rescan() { restartTools(); open(scope, forceFull: true) }
+
+    /// Tool queries start again on Refresh (09 §9.1).
+    private func restartTools() {
+        guard !isRunning else { return }
+        tools = Cleanup.startToolQueries(home: home)
+    }
+
+    /// Waits for the running scan, cleanup scan and removal to finish (tests).
+    public func finished() async {
+        await runTask?.value
+        await cleanupTask?.value
+        await removalTask?.value
+        await runTask?.value
+    }
+
+    private enum Job: Equatable {
+        case open(forceFull: Bool)
+        case afterRemoval
+    }
+
+    private func session(for root: String) -> ScanSession {
+        if let s = sessions[root] { return s }
+        let s = ScanSession(rootPath: root, engine: engine)
+        sessions[root] = s
+        return s
+    }
+
+    private func run(_ session: ScanSession, forceFull: Bool) { run(session, job: .open(forceFull: forceFull)) }
+
+    private func run(_ session: ScanSession, job: Job) {
+        let live = ScanProgress()
+        let light = lightMode
+        runIsLight = light
+        let (stream, continuation) = AsyncStream.makeStream(of: SessionState.self)
+        // The first state is "running" at once, so Refresh and the scope menu are off before the session starts.
+        state.phase = .scanning(reason: nil)
+        if state.view != nil { state.phase = .updating }
+        runTask = Task { [weak self] in
+            let worker = Task.detached {
+                switch job {
+                case .open(let forceFull):
+                    await session.open(forceFull: forceFull, lightMode: light, progress: live) {
+                        continuation.yield($0)
+                    }
+                case .afterRemoval:
+                    await session.refreshAfterRemoval(lightMode: light, progress: live) { continuation.yield($0) }
+                }
+                continuation.finish()
+            }
+            let ticker = Task { [weak self] in
+                while !Task.isCancelled {
+                    self?.progress = ProgressSnapshot(live)
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            for await next in stream { self?.apply(next) }
+            ticker.cancel()
+            await worker.value
+            self?.progress = ProgressSnapshot(live)
+            await self?.finishJob(job, session: session)
+        }
+    }
+
+    /// After a scan or an update: forget the removed marks once the run is over, then bring the Cleanup tab up to
+    /// date, in whatever scope the run was (09 §9.5). The tab never keeps old candidates as current.
+    private func finishJob(_ job: Job, session: ScanSession) async {
+        guard case .current = state.phase else {
+            // No new view: the removed folders are still in the last-known one, but the marks were for the update.
+            if job == .afterRemoval { removedPaths = [] }
+            // The home folder has no current tree now, so the tab has nothing it may list.
+            if session.rootPath == home { invalidateCleanup() }
+            return
+        }
+        removedPaths = []
+        unreadable = await session.unreadableFolders(home: home)
+        unreadableBannerDismissed = false
+        if job == .afterRemoval { restartTools() }
+        if session.rootPath == home {
+            await refreshCleanup(homeJob: nil)
+        } else if cleanupPhase != .scanning || tab == .cleanup {
+            // Another scope: the home session is brought up to date as well.
+            switch job {
+            case .open(let forceFull): await refreshCleanup(homeJob: .open(forceFull: forceFull))
+            case .afterRemoval: await refreshCleanup(homeJob: .afterRemoval)
+            }
+        }
+    }
+
+    /// The Cleanup tab has no current home tree: it lists nothing and says so (it has no spinner to wait on).
+    private func invalidateCleanup() {
+        candidates = []
+        skippedCommands = []
+        cleanupSelection.update(candidates: [])
+        cleanupPhase = .failed
+    }
+
+    /// Cleanup tab, Try Again: the home folder's scan runs again, and then the rules.
+    public func retryCleanup() {
+        guard !isRunning, cleanupPhase == .failed else { return }
+        cleanupPhase = .scanning
+        if scope.root != home {
+            cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+        } else if case .current = state.phase {
+            cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: nil) }
+        } else {
+            restartTools()
+            open(scope)
+        }
+    }
+
+    private func loadCleanupIfNeeded() {
+        guard scope.root != home, cleanupPhase == .scanning, !cleanupBusy, !state.isRunning, view != nil else {
+            return
+        }
+        cleanupTask = Task { [weak self] in await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+    }
+
+    /// Runs `Cleanup.scan` on the home session, which has to hold a current tree: the map's own session in the
+    /// Home scope, a second one otherwise (09 §9.1, D3). `homeJob` first brings that second session up to date.
+    private func refreshCleanup(homeJob: Job?) async {
+        cleanupBusy = true
+        defer { cleanupBusy = false }
+        let home = home
+        let light = lightMode
+        let hs = session(for: home)
+        if scope.root != home, let homeJob {
+            await Task.detached {
+                switch homeJob {
+                case .open(let full): _ = await hs.open(forceFull: full, lightMode: light) { _ in }
+                case .afterRemoval: _ = await hs.refreshAfterRemoval(lightMode: light) { _ in }
+                }
+            }.value
+        }
+        if tools == nil { tools = Cleanup.startToolQueries(home: home) }
+        guard let tools, let scan = await hs.cleanupScan(home: home, tools: tools) else {
+            invalidateCleanup()
+            return
+        }
+        candidates = scan.candidates
+        skippedCommands = scan.skippedCommands
+        cleanupSelection.update(candidates: scan.candidates)
+        cleanupPhase = .ready
+        // The map colours its folders wherever a candidate's path is one of them.
+        if let coloured = await session(for: scope.root).colour(scan.candidates) {
+            apply(SessionState(view: coloured, phase: state.phase))
+        }
+    }
+
+    private func apply(_ next: SessionState) {
+        if let old = state.view, let new = next.view, old.id != new.id {
+            // The same folders are shown and selected in the new tree, found again by path.
+            let shownPath = old.path(of: shown)
+            let selectedPaths = selection.map { old.path(of: $0) }
+            shown = new.node(at: shownPath) ?? 0
+            selection = Set(selectedPaths.compactMap { new.node(at: $0) })
+        } else if state.view == nil, next.view != nil {
+            shown = 0
+            selection = []
+        }
+        state = next
+    }
+
+    // MARK: Navigation
+
+    /// Zoom in (double-click, Return, the list's primary action). Only folders with something in them.
+    public func zoom(into id: Int32) {
+        guard let v = view, v.contains(id) else { return }
+        shown = id
+        selection = []
+    }
+
+    public func zoomOut() {
+        guard let v = view, let p = v.parent(of: shown) else { return }
+        shown = p
+        selection = []
+    }
+
+    public func zoom(toBreadcrumb id: Int32) {
+        guard let v = view, v.contains(id) else { return }
+        shown = id
+        selection = []
+    }
+
+    /// Return and Escape belong to the Disk Map; the Cleanup tab's list has its own keys.
+    public func returnPressed() { if tab == .diskMap { zoomIntoSelection() } }
+    public func escapePressed() { if tab == .diskMap { zoomOut() } }
+
+    /// Return: zoom into the selected folder when exactly one is selected.
+    public func zoomIntoSelection() {
+        guard selection.count == 1, let id = selection.first else { return }
+        zoom(into: id)
+    }
+
+    // MARK: Selection
+
+    /// A click on a map tile: select it, or with `extend` (⌘) add or remove it. A nil folder clears.
+    public func select(folder: Int32?, extend: Bool) {
+        guard let folder else {
+            if !extend { selection = [] }
+            return
+        }
+        if extend {
+            if selection.contains(folder) { selection.remove(folder) } else { selection.insert(folder) }
+        } else {
+            selection = [folder]
+        }
+    }
+
+    // MARK: Layout and list
+
+    /// The layout of the shown folder for a canvas size, cached per (view, folder, size, mode).
+    public func layout(size: CGSize) -> MapLayout {
+        guard let v = view else { return MapLayout() }
+        let key = LayoutKey(
+            view: v.id, shown: shown, width: Double(size.width), height: Double(size.height), mode: sizeMode)
+        if key == layoutKey { return cachedLayout }
+        cachedLayout = MapLayouter.build(v, node: shown, size: size, mode: sizeMode)
+        layoutKey = key
+        return cachedLayout
+    }
+
+    /// The shown folder's live children, largest first in the current mode, then its own files.
+    public var rows: [FolderRow] {
+        guard let v = view else { return [] }
+        let total = max(v.total(of: shown, mode: sizeMode), 1)
+        let gone = removedNodes
+        var out: [FolderRow] = v.children(of: shown).map { c in
+            let b = v.total(of: c, mode: sizeMode)
+            return FolderRow(
+                id: c, kind: .folder, name: v.name(of: c), bytes: b, share: Double(b) / Double(total),
+                safety: v.safety(of: c), removed: gone.contains(c))
+        }
+        out.sort { $0.bytes > $1.bytes }
+        let own = v.own(of: shown, mode: sizeMode)
+        if own > 0 {
+            out.append(
+                FolderRow(
+                    id: -1, kind: .files, name: "", bytes: own, share: Double(own) / Double(total), safety: nil,
+                    removed: false))
+        }
+        return out
+    }
+}
+
+extension ProgressSnapshot {
+    init(_ p: ScanProgress) {
+        self.init()
+        dirs = p.dirs.load(ordering: .relaxed)
+        files = p.files.load(ordering: .relaxed)
+        bytes = p.bytes.load(ordering: .relaxed)
+    }
+}
+
+// MARK: Removal (09 §8, §9)
+
+extension AppModel {
+    /// Folders of the shown tree whose removal went through and whose update has not been published yet.
+    public var removedNodes: Set<Int32> {
+        guard !removedPaths.isEmpty, let v = view else { return [] }
+        return Set(removedPaths.compactMap { v.node(at: $0) })
+    }
+
+    /// Why the selected folders cannot go to the Trash; nil when they can. An empty selection is refused too.
+    public func trashNotice(for ids: Set<Int32>) -> TrashNotice? {
+        let ids = ids.filter { $0 >= 0 }
+        guard let v = view, !ids.isEmpty else { return .selectFolder }
+        if isRunning || isLastKnown { return .waitForScan }
+        guard let (path, why) = MapRemoval.refusal(of: ids, in: v, shown: shown, home: home) else { return nil }
+        return .refused(why, path: ids.count > 1 ? Scope.tilde(path, home: home) : nil)
+    }
+
+    /// `trashNotice` in English.
+    public func trashRefusal(for ids: Set<Int32>) -> String? { trashNotice(for: ids)?.english }
+
+    /// Move to Trash… for the selection (⌘⌫, the menus): the confirmation sheet, or the reason as a notice.
+    public func requestTrash(_ ids: Set<Int32>) {
+        let ids = ids.filter { $0 >= 0 }
+        if let why = trashNotice(for: ids) {
+            notice = why
+            return
+        }
+        guard let v = view else { return }
+        let items = MapRemoval.candidates(for: ids, in: v, home: home, mode: sizeMode)
+        removalRequest = RemovalRequest(origin: .map, plan: RemovalPlan(selected: items))
+    }
+
+    /// Clean… for the Cleanup tab's checked rows.
+    public func requestCleanup() {
+        guard !isRunning else { return }
+        let plan = RemovalPlan(selected: cleanupSelection.selected(in: candidates))
+        guard !plan.isEmpty else { return }
+        removalRequest = RemovalRequest(origin: .cleanup, plan: plan)
+    }
+
+    public func cancelRequest() { removalRequest = nil }
+
+    /// Cleanup tab: the bytes of the checked rows.
+    public var selectedBytes: Int64 { cleanupSelection.totalBytes(in: candidates) }
+    public var selectedCount: Int { cleanupSelection.selected(in: candidates).count }
+    /// Everything the tab could clean, for its label.
+    public var cleanupTotal: Int64? {
+        cleanupPhase == .ready ? candidates.filter(\.isActionable).reduce(0) { $0 + $1.bytes } : nil
+    }
+
+    /// Clean or Move to Trash was pressed: only `Cleanup.executeReporting` removes anything (09 §9.4).
+    public func confirmRemoval() {
+        guard let request = removalRequest, !removalBusy else { return }
+        removalRequest = nil
+        removalRun = RemovalRun(origin: request.origin, plan: request.plan)
+        removalBusy = true
+        let (items, home, trasher) = (request.plan.items, home, trasher)
+        removalTask = Task { [weak self] in
+            let report = await Cleanup.executeReporting(items, home: home, trasher: trasher)
+            self?.finishRemoval(report.results, stoppedEarly: report.stoppedEarly)
+        }
+    }
+
+    /// Stop: the running command is stopped and nothing further is touched.
+    public func stopRemoval() { removalTask?.cancel() }
+
+    public func dismissRun() {
+        guard removalRun?.isFinished == true else { return }
+        removalRun = nil
+    }
+
+    private func finishRemoval(_ results: [(Candidate, Cleanup.Outcome)], stoppedEarly: Bool) {
+        removalRun?.outcomes = Dictionary(results.map { ($0.0.id, $0.1) }, uniquingKeysWith: { a, _ in a })
+        removalRun?.stoppedEarly = stoppedEarly
+        removalRun?.isFinished = true
+        removalBusy = false
+        var changed = false
+        for (c, outcome) in results {
+            switch outcome {
+            case .trashed:
+                removedPaths.insert(c.path)
+                changed = true
+            case .commandRan, .commandShared:
+                // A tool changed what is on disk; the folder was not moved, so the update shows the new sizes.
+                changed = true
+            case .failed(let why):
+                if why != .pathChanged { changed = true }
+            case .nothingToDo: break
+            }
+        }
+        selection = []
+        // The update comes next; until it publishes a new view the removed folders are drawn as removed.
+        if changed { run(session(for: scope.root), job: .afterRemoval) }
+    }
+
+    /// Show in Disk Map: the node's parent is shown, the node selected.
+    public func showInDiskMap(path: String) {
+        guard let v = view, let node = v.node(at: path), let parent = v.parent(of: node) else { return }
+        tab = .diskMap
+        shown = parent
+        selection = [node]
+    }
+}

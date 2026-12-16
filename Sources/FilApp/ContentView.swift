@@ -1,0 +1,207 @@
+import AppCore
+import AppKit
+import SwiftUI
+
+/// The window: toolbar, status line, then the Disk Map with its list. The Cleanup tab and the banners of 09 §6 slot
+/// in between the status line and the content.
+struct ContentView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StatusBar(model: model)
+            Divider()
+            Banners(model: model)
+            content
+        }
+        .sheet(item: Binding(get: { model.removalRequest }, set: { if $0 == nil { model.cancelRequest() } })) {
+            ConfirmSheet(model: model, request: $0)
+        }
+        .sheet(item: Binding(get: { model.removalRun }, set: { if $0 == nil { model.dismissRun() } })) {
+            RunSheet(model: model, run: $0)
+        }
+        .alert(
+            Text("Cannot move to the Trash", bundle: .module),
+            isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
+        ) {
+            Button {
+            } label: {
+                Text("OK", bundle: .module)
+            }
+        } message: {
+            Text(model.notice.map(Words.text) ?? "")
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) { ScopeMenu(model: model) }
+            ToolbarItem(placement: .principal) {
+                Picker(selection: $model.tab) {
+                    Text("Disk Map", bundle: .module).tag(AppTab.diskMap)
+                    Text(cleanupLabel).tag(AppTab.cleanup)
+                } label: {
+                    Text("View", bundle: .module)
+                }
+                .pickerStyle(.segmented)
+            }
+            ToolbarItemGroup {
+                Button {
+                    model.refresh()
+                } label: {
+                    Label {
+                        Text("Refresh", bundle: .module)
+                    } icon: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .help(Text("Look for changes since the last scan", bundle: .module))
+                .disabled(model.isRunning)
+                Button {
+                    model.rescan()
+                } label: {
+                    Label {
+                        Text("Rescan", bundle: .module)
+                    } icon: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .help(Text("Scan everything again", bundle: .module))
+                .disabled(model.isRunning)
+                Picker(selection: sizeMode) {
+                    Text("On Disk", bundle: .module).tag(SizeChoice.onDisk)
+                    Text("Allocated", bundle: .module).tag(SizeChoice.allocated)
+                } label: {
+                    Text("Size", bundle: .module)
+                }
+                .pickerStyle(.segmented)
+                Toggle(isOn: $model.lightMode) {
+                    Label {
+                        Text("Light Mode", bundle: .module)
+                    } icon: {
+                        Image(systemName: "leaf")
+                    }
+                }
+                .toggleStyle(.button)
+                .help(Text("Scan slower in the background so other apps stay fast", bundle: .module))
+            }
+        }
+        .background { KeyShortcuts(model: model) }
+    }
+
+    private var cleanupLabel: String {
+        guard let total = model.cleanupTotal, total > 0 else { return String(localized: "Cleanup", bundle: .module) }
+        return String(localized: "Cleanup · \(Format.bytes(total))", bundle: .module)
+    }
+
+    private var sizeMode: Binding<SizeChoice> {
+        Binding(get: { SizeChoice(model.sizeMode) }, set: { model.setSizeMode($0.mode) })
+    }
+
+    @ViewBuilder private var content: some View {
+        if model.tab == .cleanup {
+            CleanupView(model: model)
+        } else if model.view != nil {
+            HSplitView {
+                DiskMapView(model: model)
+                    .frame(minWidth: 420)
+                FolderList(model: model)
+                    .frame(minWidth: 280, idealWidth: 340, maxWidth: 420)
+            }
+        } else if case .failed(let message) = model.state.phase {
+            VStack(spacing: 12) {
+                Text(message).foregroundStyle(.secondary)
+                Button {
+                    chooseFolder(model)
+                } label: {
+                    Text("Choose Folder…", bundle: .module)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 12) {
+                ProgressView()
+                Text(model.statusLine.text).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// Return zooms into the selected folder, Escape out of the shown one (09 §7.3).
+private struct KeyShortcuts: View {
+    let model: AppModel
+
+    var body: some View {
+        ZStack {
+            Button("") { model.returnPressed() }.keyboardShortcut(.return, modifiers: [])
+            Button("") { model.escapePressed() }.keyboardShortcut(.escape, modifiers: [])
+            Button("") { if model.tab == .diskMap { model.requestTrash(model.selection) } }
+                .keyboardShortcut(.delete, modifiers: .command)
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+}
+
+struct StatusBar: View {
+    let model: AppModel
+
+    var body: some View {
+        let line = model.statusLine
+        HStack(spacing: 8) {
+            if model.isRunning { ProgressView().controlSize(.small) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(statusText(line)).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                if let shared = line.sharedText { Text(shared).foregroundStyle(.secondary).font(.caption) }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    /// While a run started in light mode is going, the line says so (09 §11).
+    private func statusText(_ line: StatusLine) -> String {
+        guard model.runIsLight, model.state.isRunning else { return line.text }
+        return String(localized: "\(line.text) · light mode", bundle: .module)
+    }
+}
+
+/// Home, Macintosh HD, Choose Folder… (09 §4). Disabled while a scan runs.
+struct ScopeMenu: View {
+    let model: AppModel
+
+    var body: some View {
+        Menu {
+            Button {
+                model.open(.home)
+            } label: {
+                Text("Home", bundle: .module)
+            }
+            Button {
+                model.open(.disk)
+            } label: {
+                Text("Macintosh HD", bundle: .module)
+            }
+            Divider()
+            Button {
+                chooseFolder(model)
+            } label: {
+                Text("Choose Folder…", bundle: .module)
+            }
+        } label: {
+            Label(model.scopeTitle, systemImage: "internaldrive")
+        }
+        .disabled(model.isRunning)
+        .help(model.scope.root)
+    }
+}
+
+@MainActor func chooseFolder(_ model: AppModel) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.allowsMultipleSelection = false
+    panel.prompt = String(localized: "Scan", bundle: .module)
+    guard panel.runModal() == .OK, let url = panel.url, let root = Scope.resolved(url.path) else { return }
+    model.open(.folder(root))
+}

@@ -1,8 +1,9 @@
 # Fil design
 
 The whole of Fil in this repository: the scan engine, size accounting, incremental updates, cleanup rules, the
-`fil` command line, the treemap layout library, and how it is built and released. Each chapter starts from the
-code as it is today. Work is planned in [08-roadmap.md](08-roadmap.md) and itemised in [backlog.md](backlog.md).
+`fil` command line, the treemap layout library, the app, and how it is built and released. Each chapter starts
+from the code as it is today. Work is planned in [08-roadmap.md](08-roadmap.md) and itemised in
+[backlog.md](backlog.md).
 The design is the source of every issue: to change a rule, change the chapter first.
 
 | Chapter | Covers |
@@ -15,7 +16,8 @@ The design is the source of every issue: to change a rule, change the chapter fi
 | [06 · Map layout](06-map-layout.md) | MapCore: squarified treemap and two-level layout |
 | [07 · Build and release](07-build-and-release.md) | Package, CI, verify scripts, signing, notarization, GitHub release, Homebrew cask, repository files |
 | [08 · Roadmap](08-roadmap.md) | Milestones in build order |
-| [Backlog](backlog.md) | Every work item, `F-001`…`F-049` |
+| [09 · App](09-app.md) | Fil.app: targets, scan flow and last-known labels, Disk Map, Cleanup tab, Move to Trash, Full Disk Access, light mode, localization, bundle, release and cask |
+| [Backlog](backlog.md) | Every work item, `F-001`…`F-059` |
 
 ## Status tags
 
@@ -132,6 +134,14 @@ porcelain line, dry run, usage error, partial failure, responsible app (the term
 
 `MapSource`, tile, rest tile, files tile, expanded tile, size mode (`MapSizeMode`).
 
+### App
+
+`Fil.app`, `FilApp` (executable target), `AppCore` (UI-free library target), scope (Home, Macintosh HD = `/`,
+chosen folder), scan session (`ScanSession`), tree view (`TreeView`), shown folder, last-known label, hover bar,
+protected folder (`TrashGuard`), removal plan (`RemovalPlan`), light mode (`ScanOptions.workerQoS`,
+`IOPOL_THROTTLE`), Full Disk Access banner (`FullDiskAccess`, moved to ScanCore by F-055), app zip
+(`Fil-X.Y.Z-arm64.zip`). Chapter 09.
+
 ### Build and release
 
 Developer ID, notarization, stapling, Gatekeeper wait, tap (`productdevbook/tap`), cask, cask template
@@ -142,6 +152,6 @@ Developer ID, notarization, stapling, Gatekeeper wait, tap (`productdevbook/tap`
 | ID | Meaning |
 |---|---|
 | `F-NNN` | Backlog item; F-N is GitHub issue #N. Never reused; withdrawn items stay listed. A number GitHub gives to something else first (e.g. a Dependabot PR) is listed as **not used** and skipped. |
-| `M1`…`M7` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
+| `M1`…`M8` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
 | `P0`…`P3` | Milestone fails without it / expected / welcome / later. |
-| Areas | `scan`, `clean`, `cli`, `map`, `ops`, `design`. |
+| Areas | `scan`, `clean`, `cli`, `map`, `app` (new with M8: `AppCore`, `FilApp`), `ops`, `design`. |
