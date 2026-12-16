@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Fil</string>
+	<key>CFBundleDisplayName</key>
+	<string>Fil</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.productdevbook.fil</string>
+	<key>CFBundleExecutable</key>
+	<string>Fil</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundleIconFile</key>
+	<string>Fil</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>tr</string>
+	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>27.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © productdevbook. GPL-3.0.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+</dict>
+</plist>

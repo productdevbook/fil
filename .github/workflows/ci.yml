@@ -42,3 +42,11 @@ jobs:
         # The incremental-update tests replay real FSEvents history (suite "Incremental update vs full scan
         # (FSEvents)"). If fseventsd misbehaves on the runner, add `--skip FSEvents` here.
         run: swift test
+
+      - name: App bundle (ad hoc)
+        # Docs 09 section 14.4: the bundle assembles, the icon renders on the runner, Info.plist is valid
+        # (the script runs plutil -lint). No secrets: the signature is ad hoc.
+        run: |
+          scripts/build-app.sh
+          codesign --verify --strict dist/Fil.app
+          test -f dist/Fil.app/Contents/Resources/Fil.icns
