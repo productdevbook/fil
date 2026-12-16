@@ -115,12 +115,12 @@ public final class RuleContext: @unchecked Sendable {
     private var claimedAncestors: Set<String> = []
     private var childIndex: [[Int32]]
     private let homeDev: dev_t
-    /// True when a process has a file, its working directory or a mapped file below the path (§12.2).
+    /// True when a process has a file, its working directory or a mapped file at or below the path (§12.2).
     private let inUse: @Sendable (String) -> Bool
 
     public init(
         home: String, tree: DiskTree, runningBundleIds: Set<String>, isRealHome: Bool, tools: ToolQueries,
-        isInUse: @escaping @Sendable (String) -> Bool = RuleContext.processHasOpen
+        isInUse: @escaping @Sendable (String) -> Bool = RuleContext.defaultInUse()
     ) {
         self.inUse = isInUse
         self.tools = tools
@@ -165,15 +165,11 @@ public final class RuleContext: @unchecked Sendable {
         return false
     }
 
-    /// Whether a process of this user uses anything at or below `path`: `proc_listpidspath` without the
-    /// event-only opens of Finder and FSEvents. Used by default for `isInUse`.
-    public static func processHasOpen(_ path: String) -> Bool {
-        let flags = UInt32(PROC_LISTPIDSPATH_EXCLUDE_EVTONLY)
-        // With no buffer the call returns the size of the whole process list, whatever matches; a small buffer
-        // returns the bytes of the matching pids written, so any positive result is a match.
-        var pids = [Int32](repeating: 0, count: 16)
-        return proc_listpidspath(
-            UInt32(PROC_ALL_PIDS), 0, path, flags, &pids, Int32(pids.count * MemoryLayout<Int32>.stride)) > 0
+    /// Builds the default in-use check: one `OpenPaths` snapshot, read on first use and kept for this context
+    /// (a rule run), so the process table is walked once whatever the number of candidates.
+    public static func defaultInUse() -> @Sendable (String) -> Bool {
+        let box = OpenPathsBox()
+        return { box.snapshot.contains($0) }
     }
 
     public func isInUse(_ path: String) -> Bool { inUse(path) }
@@ -187,7 +183,7 @@ public final class RuleContext: @unchecked Sendable {
         let path = tree.path(of: id)
         let bytes = tree.nodes[id].totalAlloc
         guard bytes >= minBytes, path.hasPrefix(home + "/"), !isClaimed(path) else { return nil }
-        if generic, Rules.isExcluded(relative: relative(path)) { return nil }
+        if generic, Rules.isExcluded(relative: relative(path)) || holdsExcluded(node: id) { return nil }
         // Info-only candidates (the Trash) may contain claimed ones; anything removable must not.
         if case .none = removal {} else if claimedAncestors.contains(path) { return nil }
         var st = stat()
@@ -197,6 +193,20 @@ public final class RuleContext: @unchecked Sendable {
         return Candidate(
             id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes,
             safety: safety, note: note, removal: removal, fileID: FileID(dev: st.st_dev, ino: st.st_ino))
+    }
+
+    /// Whether an excluded subtree or package lies below the node. Uses the scan tree: every descendant folder
+    /// name is checked against the package suffixes, and the node's own path against the start of each excluded
+    /// subtree pattern (so a folder that is an ancestor of one, such as `Library/Parallels`'s parent
+    /// `Library`, is dropped whether or not the subtree exists).
+    func holdsExcluded(node id: Int) -> Bool {
+        if Rules.isAncestorOfExcluded(relative: relative(tree.path(of: id))) { return true }
+        var stack = childIndex[id].map(Int.init)
+        while let n = stack.popLast() {
+            if Rules.hasPackageSuffix(tree.nodes[n].name) { return true }
+            stack += childIndex[n].map(Int.init)
+        }
+        return false
     }
 
     private func claim(_ path: String) {
@@ -236,5 +246,19 @@ public final class RuleContext: @unchecked Sendable {
         return Candidate(
             id: "\(rule):\(key)", ruleId: rule, path: path, bytes: bytes, safety: safety, note: note,
             removal: removal)
+    }
+}
+
+/// Holds the lazily read snapshot of `RuleContext.defaultInUse()`.
+final class OpenPathsBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: OpenPaths?
+    var snapshot: OpenPaths {
+        lock.withLock {
+            if let value { return value }
+            let s = OpenPaths.snapshot()
+            value = s
+            return s
+        }
     }
 }

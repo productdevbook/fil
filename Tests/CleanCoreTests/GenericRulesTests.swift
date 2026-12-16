@@ -70,16 +70,83 @@ struct GenericRulesTests {
         }
     }
 
-    @Test("the default in-use check sees a file this process holds open")
+    /// Runs `exe` with `args` in `cwd` and waits until `ready` holds (the child has exec'ed and opened its files).
+    func spawn(_ exe: String, _ args: [String], cwd: String, until ready: () -> Bool) throws -> Process {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = args
+        p.currentDirectoryURL = URL(fileURLWithPath: cwd)
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        for _ in 0..<100 where !ready() { Thread.sleep(forTimeInterval: 0.05) }
+        return p
+    }
+
+    @Test("the default in-use check sees a child's working directory and a nested open file, below the candidate")
     func realInUse() throws {
         try Fixture.with("home") { f in
-            try f.mk("held.bin", bytes: 4096)
-            try f.mk("free.bin", bytes: 4096)
-            let h = try FileHandle(forReadingFrom: URL(fileURLWithPath: f.path("held.bin")))
-            defer { try? h.close() }
-            #expect(RuleContext.processHasOpen(f.path("held.bin")))
-            #expect(!RuleContext.processHasOpen(f.path("free.bin")))
+            try f.mk("cwdcase/sub/deeper/x", bytes: 4096)
+            try f.mk("opencase/sub/nested/held.bin", bytes: 3 << 20)
+            try f.mk("idle/sub/x", bytes: 3 << 20)
+            let probe = { OpenPaths.snapshot().contains(f.path("cwdcase")) }
+            let sleeper = try spawn("/bin/sleep", ["60"], cwd: f.path("cwdcase/sub/deeper"), until: probe)
+            defer { sleeper.terminate() }
+            let tail = try spawn(
+                "/usr/bin/tail", ["-f", "sub/nested/held.bin"], cwd: f.path("opencase"),
+                until: { OpenPaths.snapshot().contains(f.path("opencase/sub/nested/held.bin")) })
+            defer { tail.terminate() }
+            let snap = OpenPaths.snapshot()
+            #expect(snap.contains(f.path("cwdcase")))
+            #expect(snap.contains(f.path("cwdcase/sub")))
+            #expect(snap.contains(f.path("opencase/sub")))  // a file open two levels down
+            #expect(snap.contains(f.path("opencase/sub/nested/held.bin")))
+            #expect(!snap.contains(f.path("idle")))
+            // Boundary: a sibling whose name only starts with the same letters is not in use.
+            #expect(!snap.contains(f.path("cwdcase/su")))
+            // Through a context with the default check, a folder candidate with a busy child is not reported.
+            let ctx = try context(f, inUse: RuleContext.defaultInUse())
+            let busy = try #require(ctx.node("opencase"))
+            let idle = try #require(ctx.node("idle"))
+            #expect(ctx.make(rule: "r", node: busy, safety: .safe, generic: true) == nil)
+            #expect(!snap.contains(f.path("idle")))
+            #expect(ctx.make(rule: "r", node: idle, safety: .safe, generic: true) != nil, "tree path \(ctx.tree.path(of: idle)) \(ctx.home)")
         }
+    }
+
+    @Test("an unreadable process list counts as in use")
+    func unreadableFailsSafe() {
+        #expect(OpenPaths(paths: [], unreadable: true).contains("/anything"))
+        #expect(!OpenPaths(paths: ["/a/b"]).contains("/a/bc"))
+        #expect(OpenPaths(paths: ["/a/b/c"]).contains("/a/b"))
+    }
+
+    @Test("a candidate holding an excluded package or subtree below it is dropped")
+    func excludedBelow() throws {
+        try Fixture.with("home") { f in
+            try f.mk("proj/vm.utm/Data/disk", bytes: 3 << 20)
+            try f.mk("Library/Application Support/Claude/vm_bundles/b/disk", bytes: 3 << 20)
+            try f.mk("emu/x.avd/f", bytes: 3 << 20)
+            try f.mk("fine/sub/f", bytes: 3 << 20)
+            for r in ["proj", "emu", "Library/Application Support/Claude", "Library/Application Support", "Library"] {
+                let ctx = try context(f)  // fresh claims for each folder
+                let id = try #require(ctx.node(r), "no node \(r)")
+                #expect(ctx.make(rule: "r", node: id, safety: .safe, generic: true) == nil, "\(r)")
+                #expect(ctx.make(rule: "old", node: id, safety: .safe) != nil, "\(r) (not generic)")
+            }
+            let ctx = try context(f)
+            let fine = try #require(ctx.node("fine"))
+            #expect(ctx.make(rule: "r", node: fine, safety: .safe, generic: true) != nil)
+        }
+    }
+
+    @Test("excluded subtree patterns match case-insensitively")
+    func caseInsensitive() {
+        #expect(Rules.isExcluded(relative: ".trash/a"))
+        #expect(Rules.isExcluded(relative: "library/containers/COM.UTMAPP.UTM/Data"))
+        #expect(Rules.isExcluded(relative: "Library/Group Containers/X.COM.UTMAPP.utm/y"))
+        #expect(Rules.isExcluded(relative: "LIBRARY/PARALLELS/win"))
+        #expect(!Rules.isExcluded(relative: "Library/Containers/com.example.tool"))
     }
 
     @Test("generic rules never report anything in an excluded subtree or package")
@@ -95,6 +162,7 @@ struct GenericRulesTests {
             try f.mk("Library/Caches/ok/f", bytes: 3 << 20)
             let ctx = try context(f)
             for r in rels {
+                let ctx = try context(f)  // fresh claims for each folder
                 let id = try #require(ctx.node(r), "no node \(r)")
                 #expect(ctx.make(rule: "r", node: id, safety: .safe, generic: true) == nil, "\(r)")
                 #expect(Rules.isExcluded(relative: r), "\(r)")

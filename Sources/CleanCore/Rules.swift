@@ -126,21 +126,37 @@ public enum Rules {
     /// A folder or file whose name ends with one of these (case-insensitive) is a package or bundle, and nothing
     /// inside it is reported by a generic rule.
     public static let excludedPackageSuffixes: [String] = [
-        ".utm", ".vmwarevm", ".pvm", ".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle",
+        ".utm", ".avd", ".vmwarevm", ".pvm", ".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle",
         ".imovielibrary", ".logicx", ".band", ".xcarchive", ".sparsebundle", ".bundle", ".framework",
     ]
 
-    /// Whether a path relative to home is in an excluded subtree or at or below an excluded package.
+    private static func matches(_ pattern: String, _ name: String) -> Bool {
+        fnmatch(pattern, name, FNM_CASEFOLD) == 0
+    }
+
+    static func hasPackageSuffix(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return excludedPackageSuffixes.contains { lower.hasSuffix($0) }
+    }
+
+    /// Whether a path relative to home is in an excluded subtree or at or below an excluded package. Subtree
+    /// patterns match case-insensitively, like the suffixes.
     public static func isExcluded(relative: String) -> Bool {
         let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         for pattern in excludedSubtrees {
             let pp = pattern.split(separator: "/").map(String.init)
             guard parts.count >= pp.count else { continue }
-            if zip(pp, parts).allSatisfy({ fnmatch($0, $1, 0) == 0 }) { return true }
+            if zip(pp, parts).allSatisfy({ matches($0, $1) }) { return true }
         }
-        return parts.contains { name in
-            let lower = name.lowercased()
-            return excludedPackageSuffixes.contains { lower.hasSuffix($0) }
+        return parts.contains(where: hasPackageSuffix)
+    }
+
+    /// Whether the path is a proper ancestor of an excluded subtree (a folder that would contain one).
+    static func isAncestorOfExcluded(relative: String) -> Bool {
+        let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        return excludedSubtrees.contains { pattern in
+            let pp = pattern.split(separator: "/").map(String.init)
+            return pp.count > parts.count && zip(parts, pp).allSatisfy { matches($1, $0) }
         }
     }
 
