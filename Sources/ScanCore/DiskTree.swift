@@ -30,8 +30,15 @@ public struct DirNode: Sendable {
     public var totalCloneAware: Int64 = 0
     /// The directory's identity: `ATTR_CMN_FILEID` from the listing that found it (the root: `st_ino`). An update tells
     /// a folder deleted and recreated under the same name from the old one by it. 0 = unknown, never compared.
-    /// At offset 96; the stride is 104 bytes.
+    /// At offset 96.
     public var fileID: UInt64 = 0
+    /// Folder facts for cleanup (chapter 04 §12.1): the `DirMarker` bits of the marker names among this directory's own
+    /// non-directory entries. Set by every listing of the directory (full scan, re-read, rescan); 0 until it is listed.
+    /// At offset 104.
+    public var markers: UInt32 = 0
+    /// The newest `ATTR_CMN_MODTIME` (seconds since 1970, clamped to `UInt32`) of this directory's own non-directory
+    /// entries; 0 when it has none or was never listed. At offset 108; the stride is 112 bytes.
+    public var newestModified: UInt32 = 0
 
     public var isDead: Bool { parent == DirNode.dead }
 }

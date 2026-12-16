@@ -305,6 +305,8 @@ public enum Incremental {
                     tree.nodes[Int(id)].ownCloneAware = 0
                     tree.nodes[Int(id)].unreadable = true
                     tree.nodes[Int(id)].incomplete = false
+                    tree.nodes[Int(id)].markers = 0
+                    tree.nodes[Int(id)].newestModified = 0
                     tree.stats.openErrors += 1
                     changed.append(id)
                     unreadable.append(id)
@@ -318,6 +320,9 @@ public enum Incremental {
             tree.nodes[Int(id)].ownCloneAware = out.cloneAware + out.selfAlloc
             tree.nodes[Int(id)].unreadable = false
             tree.nodes[Int(id)].incomplete = out.incomplete
+            // Folder facts from the new listing, as a full scan sets them (chapter 03 §5.2).
+            tree.nodes[Int(id)].markers = out.markers
+            tree.nodes[Int(id)].newestModified = out.newestModified
             changed.append(id)
             // Children are matched by their bytes: display forms of names that are not UTF-8 can collide.
             let rawAt = Dictionary(out.rawChildDirs.map { ($0.index, $0.bytes) }, uniquingKeysWith: { a, _ in a })
@@ -369,6 +374,8 @@ public enum Incremental {
                     tree.nodes[Int(c)].ownCloneAware = 0
                     tree.nodes[Int(c)].unreadable = true
                     tree.nodes[Int(c)].incomplete = false
+                    tree.nodes[Int(c)].markers = 0
+                    tree.nodes[Int(c)].newestModified = 0
                     changed.append(c)
                     unreadable.append(c)
                 } else if !denied && n.unreadable {

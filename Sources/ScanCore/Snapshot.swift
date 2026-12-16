@@ -12,7 +12,8 @@ public enum Snapshot {
     /// per hard-link entry; the clone-family table at the end.
     /// 6: byte 8 is the mode byte (bit 0 `privateSize`, bit 1 `crossDevices`); after the aliases the body is a list of
     /// sections (`Section`), each `tag u32 | size u64 | payload`, ended by tag 0; adds the skipped mount points.
-    /// Later additions without a version bump: the optional `stats` section (#15), the optional `fileIDs` section (#49).
+    /// Later additions without a version bump: the optional `stats` section (#15), the optional `fileIDs` section (#49),
+    /// mode bit 2 with the must-understand `folderFacts` section (F-070).
     /// Directory names that are not UTF-8 go in a must-understand section (`rawNames`), present only when there are any.
     /// Older versions are not read: a full scan rebuilds what they lack.
     private static let version: UInt32 = 6
@@ -38,11 +39,25 @@ public enum Snapshot {
         /// Written when any node has one. A file without it loads with `fileID = 0` everywhere: no identity check until
         /// the next read of the folder (chapter 03 §6.5).
         case fileIDs = 7
+        /// Must be understood (F-070): `DirNode.markers` and `newestModified` of every node (count u32, equal to the node
+        /// count; then u32 + u32 per node in id order). Present in every file whose mode byte has bit 2 (all of them now),
+        /// and required there: a reader that dropped it would save a tree without facts.
+        case folderFacts = 0x8000_0008
         static let mustUnderstand: UInt32 = 0x8000_0000
     }
 
-    /// Header byte 8: bit 0 `privateSize`, bit 1 `crossDevices`, other bits 0. A snapshot is used only in its own mode.
+    /// Header byte 8: bit 0 `privateSize`, bit 1 `crossDevices`, bit 2 folder facts recorded (F-070, every tree has
+    /// them), other bits 0. A snapshot is used only in its own mode, so one written before the folder facts (bit 2 clear)
+    /// is rejected as `otherMode` and rebuilt by one full scan (chapter 03 §6.5).
     static func modeByte(privateSize: Bool, crossDevices: Bool) -> UInt8 {
+        scanMode(privateSize: privateSize, crossDevices: crossDevices) | folderFactsBit
+    }
+
+    static let folderFactsBit: UInt8 = 4
+
+    /// Bits 0 and 1 of the mode byte: the user-visible scan mode, which alone names the file (`url(for:)`). The format
+    /// bits stay out of the name, so a file written before them is found under the same name and replaced, not orphaned.
+    private static func scanMode(privateSize: Bool, crossDevices: Bool) -> UInt8 {
         (privateSize ? 1 : 0) | (crossDevices ? 2 : 0)
     }
 
@@ -56,7 +71,7 @@ public enum Snapshot {
     ) -> URL {
         // FNV-1a: stable across runs, unlike Hasher. NUL cannot occur in a path, so no two keys share their bytes.
         var h = fnv1a(rootPath.utf8)
-        for b in [0, modeByte(privateSize: privateSize, crossDevices: crossDevices)] { h = (h ^ UInt64(b)) &* fnvPrime }
+        for b in [0, scanMode(privateSize: privateSize, crossDevices: crossDevices)] { h = (h ^ UInt64(b)) &* fnvPrime }
         return (directory ?? Self.directory).appendingPathComponent(String(h, radix: 16) + ".bin")
     }
 
@@ -88,7 +103,8 @@ public enum Snapshot {
 
     // Header layout: magic u32 | version u32 | mode u8 | rootDev i32 | eventId u64 | scanStart i64 |
     // uncertainBytes i64 | volumeUUID | rootPath | aliases | sections (nodes, hard links, clone families,
-    // mount points, folder identities if known, stats if known, raw names if any, end). Chapter 03 §6.2 and §6.5.
+    // mount points, folder identities if known, folder facts, stats if known, raw names if any, end).
+    // Chapter 03 §6.2 and §6.5.
     private static let eventIdOffset = 13
 
     /// Records a new event id and scan start in an existing snapshot without rewriting the tree.
@@ -195,6 +211,14 @@ public enum Snapshot {
             for n in tree.nodes { w.put(n.fileID) }
             w.end(section)
         }
+
+        section = w.begin(.folderFacts)
+        w.put(UInt32(tree.nodes.count))
+        for n in tree.nodes {
+            w.put(n.markers)
+            w.put(n.newestModified)
+        }
+        w.end(section)
 
         if let fullScanStart = tree.fullScanStart {
             section = w.begin(.stats)
@@ -361,12 +385,13 @@ public enum Snapshot {
                     r.offset = sectionEnd
                 case .rawNames: ok = r.getRawNames(into: &rawNames, nodeCount: nodes.count)
                 case .fileIDs: ok = r.getFileIDs(into: &nodes)
+                case .folderFacts: ok = r.getFolderFacts(into: &nodes)
                 case .end: ok = false
                 }
                 guard ok, r.ok, r.offset == sectionEnd else { return .failure(.corrupt) }
                 t.lap("\(section)")
             }
-            let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints]
+            let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints, .folderFacts]
             guard r.ok, required.allSatisfy({ seen.contains($0.rawValue) }) else { return .failure(.corrupt) }
             let tree = DiskTree(
                 rootPath: rootPath, rootDev: dev, privateSize: privateSize, crossDevices: crossDevices,
@@ -569,6 +594,20 @@ private struct Reader {
         let base = raw.baseAddress! + offset
         for i in 0..<n {
             nodes[i].fileID = UInt64(littleEndian: base.loadUnaligned(fromByteOffset: i * 8, as: UInt64.self))
+        }
+        offset += n * 8
+        return true
+    }
+
+    /// count u32 (the node count), then `markers` u32 and `newestModified` u32 per node in id order.
+    mutating func getFolderFacts(into nodes: inout [DirNode]) -> Bool {
+        let n = Int(get(UInt32.self))
+        guard ok, n == nodes.count, n <= (raw.count - offset) / 8 else { return false }
+        let base = raw.baseAddress! + offset
+        for i in 0..<n {
+            nodes[i].markers = UInt32(littleEndian: base.loadUnaligned(fromByteOffset: i * 8, as: UInt32.self))
+            nodes[i].newestModified = UInt32(
+                littleEndian: base.loadUnaligned(fromByteOffset: i * 8 + 4, as: UInt32.self))
         }
         offset += n * 8
         return true

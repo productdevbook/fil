@@ -112,6 +112,8 @@ public enum Scanner {
             tree.nodes[Int(id)].ownCloneAware = job.nodes[i].ownCloneAware
             tree.nodes[Int(id)].unreadable = job.nodes[i].unreadable
             tree.nodes[Int(id)].incomplete = job.nodes[i].incomplete
+            tree.nodes[Int(id)].markers = job.nodes[i].markers
+            tree.nodes[Int(id)].newestModified = job.nodes[i].newestModified
         }
         let base = Int32(tree.nodes.count)
         // One bulk append: grows geometrically, unlike an exact reserveCapacity on every update.
@@ -340,6 +342,8 @@ private final class ParallelScan: @unchecked Sendable {
             nodes[Int(item.id)].ownLogical = out.logical
             nodes[Int(item.id)].ownFiles = out.files
             nodes[Int(item.id)].ownCloneAware = out.cloneAware + own
+            nodes[Int(item.id)].markers = out.markers
+            nodes[Int(item.id)].newestModified = out.newestModified
             if vanished {
                 // Removed (or replaced by a file or symlink) after its parent listed it. `openErrors` still counts it.
                 if parentLost { nodes[Int(nodes[Int(item.id)].parent)].incomplete = true }
@@ -420,6 +424,10 @@ struct DirOutcome {
     var cloneAware: Int64 = 0
     /// Full-clone files counted here (not hard-linked); the caller claims them in the `CloneRegistry`.
     var cloneMembers: [CloneMember] = []
+    /// `DirMarker` bits of the marker names among the non-directory entries (chapter 04 §12.1).
+    var markers: UInt32 = 0
+    /// Newest modification time (seconds, clamped to `UInt32`) of the non-directory entries; 0 when there are none.
+    var newestModified: UInt32 = 0
     var childDirs: [String] = []
     /// `ATTR_CMN_FILEID` of each entry of `childDirs` (0 when the listing did not return it), in the same order.
     var childIDs: [UInt64] = []
@@ -566,7 +574,8 @@ struct DirReader {
         al.commonattr =
             attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_ERROR)
             | attrgroup_t(ATTR_CMN_NAME) | attrgroup_t(ATTR_CMN_DEVID) | attrgroup_t(ATTR_CMN_OBJTYPE)
-            | attrgroup_t(ATTR_CMN_FLAGS) | attrgroup_t(ATTR_CMN_FILEID)
+            | attrgroup_t(ATTR_CMN_MODTIME) | attrgroup_t(ATTR_CMN_ACCTIME)
+            | attrgroup_t(ATTR_CMN_FLAGS) | attrgroup_t(ATTR_CMN_FILEID) | attrgroup_t(ATTR_CMN_ADDEDTIME)
         al.fileattr =
             attrgroup_t(ATTR_FILE_LINKCOUNT) | attrgroup_t(ATTR_FILE_ALLOCSIZE)
             | attrgroup_t(ATTR_FILE_DATALENGTH)
@@ -675,9 +684,12 @@ struct DirReader {
             }
         }
         var namePtr: UnsafeRawPointer?
+        var nameLength = 0
         if common & attrgroup_t(ATTR_CMN_NAME) != 0 {
             let ref = f.loadUnaligned(as: attrreference_t.self)
             namePtr = f + Int(ref.attr_dataoffset)
+            // `attr_length` counts the terminating NUL.
+            nameLength = max(Int(ref.attr_length) - 1, 0)
             f += MemoryLayout<attrreference_t>.size
         }
         var dev = config.rootDev
@@ -689,6 +701,16 @@ struct DirReader {
         if common & attrgroup_t(ATTR_CMN_OBJTYPE) != 0 {
             type = f.loadUnaligned(as: UInt32.self)
             f += 4
+        }
+        // Times are `timespec` (16 bytes); only the seconds are kept. Directory records carry them too, unused there.
+        var modified: Int64 = 0
+        if common & attrgroup_t(ATTR_CMN_MODTIME) != 0 {
+            modified = f.loadUnaligned(as: Int64.self)
+            f += MemoryLayout<timespec>.size
+        }
+        if common & attrgroup_t(ATTR_CMN_ACCTIME) != 0 {
+            // Read by the large-file table (F-071); requested now so both share one request layout.
+            f += MemoryLayout<timespec>.size
         }
         var flags: UInt32 = 0
         if common & attrgroup_t(ATTR_CMN_FLAGS) != 0 {
@@ -712,6 +734,10 @@ struct DirReader {
         if common & attrgroup_t(ATTR_CMN_FILEID) != 0 {
             fileID = f.loadUnaligned(as: UInt64.self)
             f += 8
+        }
+        if common & attrgroup_t(ATTR_CMN_ADDEDTIME) != 0 {
+            // Read by the large-file table (F-071), like ACCTIME.
+            f += MemoryLayout<timespec>.size
         }
         var mountStatus: UInt32 = 0
         if returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS) != 0 {
@@ -821,6 +847,11 @@ struct DirReader {
             f += 8
         }
 
+        // Folder facts (chapter 01 §3.4): every non-directory entry that is not dropped, dataless ones included.
+        if let namePtr, nameLength > 0 { out.markers |= DirMarker.bits(name: namePtr, length: nameLength) }
+        if modified > 0 {
+            out.newestModified = max(out.newestModified, UInt32(truncatingIfNeeded: min(modified, Int64(UInt32.max))))
+        }
         if flags & UInt32(SF_DATALESS) != 0 {
             out.stats.datalessLogical += logical
             out.files += 1

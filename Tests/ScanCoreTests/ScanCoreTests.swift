@@ -17,7 +17,11 @@ struct Totals: Equatable, CustomStringConvertible {
         unreadable = []
         for i in tree.nodes.indices where !tree.nodes[i].isDead {
             let n = tree.nodes[i]
-            perDir[tree.path(of: i)] = [n.totalAlloc, n.totalLogical, n.totalFiles, n.totalDirs, n.totalCloneAware]
+            // Folder facts (F-070) too: an update must leave the same ones as a full scan.
+            perDir[tree.path(of: i)] = [
+                n.totalAlloc, n.totalLogical, n.totalFiles, n.totalDirs, n.totalCloneAware, Int64(n.markers),
+                Int64(n.newestModified),
+            ]
             if n.unreadable { unreadable.insert(tree.path(of: i)) }
         }
     }
@@ -194,7 +198,7 @@ struct FullScanTests {
                 try Snapshot.save(try Scanner.scan(f.root), in: dir)
                 let url = Snapshot.url(for: f.root, in: dir)
                 let good = try Data(contentsOf: url)
-                #expect(good[4] == 6 && good[8] == 0)
+                #expect(good[4] == 6 && good[8] == 4)
 
                 var old = good
                 old[4] = 5
