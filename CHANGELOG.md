@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 
 - Fil.app: a macOS app with a Disk Map, a Cleanup tab, Move to Trash from the map, a Full Disk Access banner, light
@@ -14,6 +16,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   next to the CLI tarball (#53-#58).
 - `scripts/build-app.sh` builds `Fil.app`; the `fil` CLI is signed as `com.productdevbook.fil.cli` (#56, #57).
 - A GitHub Sponsor button (`.github/FUNDING.yml`).
+
+### Changed
+
+- Fil.app is part of this GPL-3.0 repository; `TRADEMARK.md` and `CONTRIBUTING.md` say so.
+- A scan option sets the worker priority, used by the app's light mode; sizes are unchanged (#55).
 
 ## [0.3.0] - 2026-10-19
 
@@ -113,7 +120,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - `scripts/release.sh` to build, sign with a Developer ID and notarize the arm64 tarball.
 - Homebrew install instructions.
 
-[Unreleased]: https://github.com/productdevbook/fil/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/productdevbook/fil/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/productdevbook/fil/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/productdevbook/fil/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/productdevbook/fil/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/productdevbook/fil/compare/v0.1.0...v0.1.1
