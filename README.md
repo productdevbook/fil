@@ -56,7 +56,7 @@ Fil.app shows where your disk space went, in the same sizes as `fil scan`.
 - **Scopes:** Home, Macintosh HD or a folder you choose.
 - **Disk Map:** a treemap of the scanned folder with a size-sorted list beside it. Open a folder to look inside it.
 - **Cleanup tab:** the same rules as `fil clean`. A confirmation sheet lists exactly what goes before anything is touched.
-- **Trash only:** the app moves files to the Trash and never deletes them for good. Protected folders are refused.
+- **Trash first:** the app moves files to the Trash. A few cleanup rules (simulators, Go caches, Docker, Homebrew) run the tool's own removal command instead; that is permanent, and the confirmation says so before anything runs. Protected folders, cloud-sync folders and app data containers are refused.
 - **Full Disk Access:** give it to Fil.app (not to your terminal) in System Settings → Privacy & Security → Full Disk Access, then quit and reopen Fil. The app shows a banner when it is missing.
 - **Light mode:** scans slower in the background so other apps stay fast.
 - Languages: English and Turkish. The app follows the system appearance.

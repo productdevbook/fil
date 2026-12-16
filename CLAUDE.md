@@ -21,7 +21,8 @@ built on FileManager and its sizes must match `du` exactly.
 
 - Logic that needs a test lives in `AppCore`, which has no UI; `FilApp` only draws. The app calls ScanCore, CleanCore and
   MapCore as the CLI does and adds no engine rules of its own.
-- Removal from the app is Trash only; no permanent deletion. Protected folders are refused (09 §8.2).
+- The app moves user files to the Trash only; it never unlinks them. Tool-command cleanup rules (permanent) run only
+  after a confirmation that says so, as in the CLI. Protected folders are refused (09 §8.2).
 - The app is not sandboxed. Full Disk Access is for Fil.app, not the terminal.
 - A scan cannot be cancelled (ScanCore has no cancellation); the UI disables what would start another one.
 - Strings go in the String Catalog (English and Turkish); sizes and labels follow chapter 09.
@@ -52,7 +53,7 @@ orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is Gi
 
 Commit messages follow Conventional Commits: `<type>(<scope>): <summary>` in the imperative, lower case, no
 period, at most 72 characters. Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`.
-Scopes: `core` (ScanCore), `clean` (CleanCore), `cli`, `map`, `release`, `ci`, `design`. Example:
+Scopes: `core` (ScanCore), `clean` (CleanCore), `cli`, `map`, `app` (AppCore, FilApp), `release`, `ci`, `design`. Example:
 `fix(core): never count a volume mounted inside the root`. Body, then `Refs #<n>`, then the co-author line.
 
 ## Orchestration and cost
