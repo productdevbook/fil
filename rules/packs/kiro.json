@@ -1,0 +1,171 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "kiro",
+  "name": "Kiro",
+  "appNames": [
+    "Kiro"
+  ],
+  "homepage": "https://kiro.dev",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches, logs and downloaded updates of Kiro; never settings, extensions or workspaces.",
+    "tr": "Kiro önbellekleri, günlükleri ve indirilmiş güncellemeleri; ayarlara ve eklentilere dokunmaz."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": {
+        "en": "Web and code caches",
+        "tr": "Web ve kod önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Kiro/Cache",
+        "Library/Application Support/Kiro/CachedData",
+        "Library/Application Support/Kiro/CachedProfilesData",
+        "Library/Application Support/Kiro/Code Cache",
+        "Library/Application Support/Kiro/GPUCache",
+        "Library/Application Support/Kiro/DawnGraphiteCache",
+        "Library/Application Support/Kiro/DawnWebGPUCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Chromium and the editor rebuild these caches (compiled extension host code included) on the next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Kiro is an Electron app: Chromium keeps its disk, code and GPU caches in the userData folder; settings live in User and are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Kiro/Cache",
+          "Library/Application Support/Kiro/CachedData",
+          "Library/Application Support/Kiro/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Kiro/User",
+          "Library/Application Support/Kiro/Local Storage",
+          "Library/Application Support/Kiro/Session Storage",
+          "Library/Application Support/Kiro/Cookies",
+          "Library/Application Support/Kiro"
+        ]
+      }
+    },
+    {
+      "id": "extension-downloads",
+      "title": {
+        "en": "Downloaded extension packages",
+        "tr": "İndirilmiş eklenti paketleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Kiro/CachedExtensionVSIXs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Kiro downloads an extension's VSIX again from the marketplace when it is installed or updated."
+      },
+      "evidence": [
+        "Kiro's CachedExtensionVSIXs holds .vsix files kept only to speed up installs and updates; installed extensions live in the editor's own extensions folder in home and are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Kiro/CachedExtensionVSIXs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Kiro/User/globalStorage"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Kiro/logs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Kiro writes a new log folder for every session."
+      },
+      "evidence": [
+        "https://code.visualstudio.com/docs/configure/settings",
+        "Logs are rotated per session and contain no settings or documents."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Kiro/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Kiro/User"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Kiro/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Crashpad moves a report here after it was processed; it writes new ones only on a crash."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Kiro/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Kiro/Crashpad"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-cache",
+      "title": {
+        "en": "Offline web data (webviews)",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Kiro/Service Worker/CacheStorage",
+        "Library/Application Support/Kiro/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Webview service workers download their scripts and cached responses again when a webview opens."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/docs/Web/API/CacheStorage",
+        "Only CacheStorage and ScriptCache are listed; the Service Worker folder's registrations stay."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Kiro/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Kiro/Service Worker",
+          "Library/Application Support/Kiro/IndexedDB"
+        ]
+      }
+    }
+  ]
+}

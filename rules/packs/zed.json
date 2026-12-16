@@ -1,0 +1,107 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "zed",
+  "name": "Zed",
+  "bundleIds": [
+    "dev.zed.Zed",
+    "dev.zed.Zed-Preview"
+  ],
+  "homepage": "https://zed.dev",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches, logs and re-downloadable language servers of the Zed editor; never settings, extensions or threads.",
+    "tr": "Zed düzenleyicisinin önbellekleri, günlükleri ve yeniden indirilebilen dil sunucuları."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/Zed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Zed creates its cache folder again on the next launch."
+      },
+      "evidence": [
+        "Library/Caches is the macOS location for data an app can recreate; Zed keeps its disk cache there (folder exists, empty, on a test Mac)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Zed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Zed"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Logs/Zed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Zed starts a new Zed.log on every launch and rotates the old one."
+      },
+      "evidence": [
+        "https://zed.dev/docs/troubleshooting"
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/Zed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Zed/db"
+        ]
+      }
+    },
+    {
+      "id": "downloaded-servers",
+      "title": {
+        "en": "Downloaded language servers and Node",
+        "tr": "İndirilmiş dil sunucuları ve Node"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Zed/languages",
+        "Library/Application Support/Zed/node",
+        "Library/Application Support/Zed/prettier"
+      ],
+      "regenerates": {
+        "by": "download",
+        "how": "Zed downloads language servers, its managed Node runtime and Prettier again when a language needs them."
+      },
+      "evidence": [
+        "https://zed.dev/docs/languages",
+        "These folders only hold binaries and npm packages Zed installed on demand; db, extensions and threads are separate and not listed."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Zed/languages",
+          "Library/Application Support/Zed/node"
+        ],
+        "noMatch": [
+          "Library/Application Support/Zed/db",
+          "Library/Application Support/Zed/extensions",
+          "Library/Application Support/Zed/threads"
+        ]
+      }
+    }
+  ]
+}

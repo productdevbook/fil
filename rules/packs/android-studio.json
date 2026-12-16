@@ -1,0 +1,105 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "android-studio",
+  "name": "Android Studio",
+  "bundleIds": [
+    "com.google.android.studio"
+  ],
+  "homepage": "https://developer.android.com/studio",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches, logs and old-version leftovers of Android Studio; never the emulator or the .android folder.",
+    "tr": "Android Studio önbellekleri, günlükleri ve eski sürüm artıkları; emülatöre dokunmaz."
+  },
+  "entries": [
+    {
+      "id": "old-caches",
+      "title": {
+        "en": "Caches of old Android Studio versions",
+        "tr": "Eski Android Studio önbellekleri"
+      },
+      "kind": "old-versions",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/Google/AndroidStudio*"
+      ],
+      "keepNewest": 1,
+      "regenerates": {
+        "by": "app",
+        "how": "Android Studio rebuilds indexes and caches for a project the next time it opens it."
+      },
+      "evidence": [
+        "https://developer.android.com/studio/intro/studio-config",
+        "Android Studio is built on the IntelliJ platform and keeps one cache folder per version under Library/Caches/Google."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Google/AndroidStudio2025.1"
+        ],
+        "noMatch": [
+          "Library/Caches/Google/Chrome",
+          "Library/Caches/Google"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Logs/Google/AndroidStudio*"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Android Studio writes new log files each session."
+      },
+      "evidence": [
+        "https://developer.android.com/studio/intro/studio-config"
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/Google/AndroidStudio2025.1"
+        ],
+        "noMatch": [
+          "Library/Logs/Google"
+        ]
+      }
+    },
+    {
+      "id": "old-settings",
+      "title": {
+        "en": "Settings of old versions",
+        "tr": "Eski sürümlerin ayarları"
+      },
+      "kind": "old-versions",
+      "safety": "careful",
+      "paths": [
+        "Library/Application Support/Google/AndroidStudio*"
+      ],
+      "keepNewest": 1,
+      "regenerates": {
+        "by": "download",
+        "how": "Not made again: only needed if you go back to that Android Studio version."
+      },
+      "evidence": [
+        "https://developer.android.com/studio/intro/studio-config"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Google/AndroidStudio2025.1"
+        ],
+        "noMatch": [
+          "Library/Application Support/Google/DriveFS",
+          "Library/Application Support/Google/Chrome"
+        ]
+      }
+    }
+  ]
+}

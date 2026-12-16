@@ -1,0 +1,46 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "bbedit",
+  "name": "BBEdit",
+  "bundleIds": [
+    "com.barebones.BBEdit"
+  ],
+  "homepage": "https://www.barebones.com/products/bbedit/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of BBEdit; documents and auto-saved untitled files are never touched.",
+    "tr": "BBEdit önbellekleri; belgelere ve otomatik kaydedilmiş dosyalara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "cache",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.barebones.bbedit"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "BBEdit creates its caches again on the next launch."
+      },
+      "evidence": [
+        "Library/Caches holds data an app can recreate (Apple File System Programming Guide); the generic app-caches rule already finds it, the pack adds attribution. Not installed on the test Mac."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.barebones.bbedit"
+        ],
+        "noMatch": [
+          "Library/Application Support/BBEdit"
+        ]
+      }
+    }
+  ]
+}

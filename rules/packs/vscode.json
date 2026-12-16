@@ -1,0 +1,222 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "vscode",
+  "name": "Visual Studio Code",
+  "bundleIds": [
+    "com.microsoft.VSCode"
+  ],
+  "homepage": "https://code.visualstudio.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches, logs and downloaded updates of Visual Studio Code; never settings, extensions or workspaces.",
+    "tr": "Visual Studio Code önbellekleri, günlükleri ve indirilmiş güncellemeleri; ayarlara ve eklentilere dokunmaz."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": {
+        "en": "Web and code caches",
+        "tr": "Web ve kod önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Code/Cache",
+        "Library/Application Support/Code/CachedData",
+        "Library/Application Support/Code/CachedProfilesData",
+        "Library/Application Support/Code/Code Cache",
+        "Library/Application Support/Code/GPUCache",
+        "Library/Application Support/Code/DawnGraphiteCache",
+        "Library/Application Support/Code/DawnWebGPUCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Chromium and the editor rebuild these caches (compiled extension host code included) on the next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Visual Studio Code is an Electron app: Chromium keeps its disk, code and GPU caches in the userData folder; settings live in User and are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Code/Cache",
+          "Library/Application Support/Code/CachedData",
+          "Library/Application Support/Code/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Code/User",
+          "Library/Application Support/Code/Local Storage",
+          "Library/Application Support/Code/Session Storage",
+          "Library/Application Support/Code/Cookies",
+          "Library/Application Support/Code"
+        ]
+      }
+    },
+    {
+      "id": "extension-downloads",
+      "title": {
+        "en": "Downloaded extension packages",
+        "tr": "İndirilmiş eklenti paketleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Code/CachedExtensionVSIXs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Visual Studio Code downloads an extension's VSIX again from the marketplace when it is installed or updated."
+      },
+      "evidence": [
+        "Visual Studio Code's CachedExtensionVSIXs holds .vsix files kept only to speed up installs and updates; installed extensions live in the editor's own extensions folder in home and are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Code/CachedExtensionVSIXs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Code/User/globalStorage"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Code/logs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Visual Studio Code writes a new log folder for every session."
+      },
+      "evidence": [
+        "https://code.visualstudio.com/docs/configure/settings",
+        "Logs are rotated per session and contain no settings or documents."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Code/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Code/User"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Code/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Crashpad moves a report here after it was processed; it writes new ones only on a crash."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Code/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Code/Crashpad"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-cache",
+      "title": {
+        "en": "Offline web data (webviews)",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Code/Service Worker/CacheStorage",
+        "Library/Application Support/Code/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Webview service workers download their scripts and cached responses again when a webview opens."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/docs/Web/API/CacheStorage",
+        "Only CacheStorage and ScriptCache are listed; the Service Worker folder's registrations stay."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Code/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Code/Service Worker",
+          "Library/Application Support/Code/IndexedDB"
+        ]
+      }
+    },
+    {
+      "id": "app-cache",
+      "title": {
+        "en": "Shared app cache",
+        "tr": "Uygulama önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.microsoft.VSCode"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "macOS caches of the app (URL cache, ShipIt metadata) are created again when the editor runs."
+      },
+      "evidence": [
+        "Library/Caches/com.microsoft.VSCode is the app's NSURLCache folder; macOS documents Library/Caches as data an app can recreate: https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.microsoft.VSCode"
+        ],
+        "noMatch": [
+          "Library/Application Support/Code/User"
+        ]
+      }
+    },
+    {
+      "id": "update-downloads",
+      "title": {
+        "en": "Downloaded updates",
+        "tr": "İndirilmiş güncellemeler"
+      },
+      "kind": "update-downloads",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.microsoft.VSCode.ShipIt"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Squirrel.Mac downloads the next update again when one is available."
+      },
+      "evidence": [
+        "https://github.com/Squirrel/Squirrel.Mac"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.microsoft.VSCode.ShipIt"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "jetbrains",
+  "name": "JetBrains IDEs",
+  "bundleIds": [
+    "com.jetbrains"
+  ],
+  "homepage": "https://www.jetbrains.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches, logs and leftovers of older versions of JetBrains IDEs (IntelliJ, PyCharm, WebStorm, ...); the newest version of each is kept.",
+    "tr": "JetBrains IDE'lerinin önbellekleri, günlükleri ve eski sürümlerin artıkları; her ürünün en yenisi korunur."
+  },
+  "entries": [
+    {
+      "id": "old-caches",
+      "title": {
+        "en": "Caches of old IDE versions",
+        "tr": "Eski IDE sürümlerinin önbellekleri"
+      },
+      "kind": "old-versions",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/JetBrains/*"
+      ],
+      "description": {
+        "en": "One folder per IDE version. The newest folder of each product is kept; unversioned folders are never listed.",
+        "tr": "IDE sürümü başına bir klasör. Her ürünün en yeni klasörü kalır; sürümsüz klasörler hiç listelenmez."
+      },
+      "keepNewest": 1,
+      "regenerates": {
+        "by": "app",
+        "how": "Each IDE rebuilds its indexes and caches for a project the next time it opens it."
+      },
+      "evidence": [
+        "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html",
+        "https://www.jetbrains.com/help/idea/invalidate-caches.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/JetBrains/IntelliJIdea2025.2"
+        ],
+        "noMatch": [
+          "Library/Caches/JetBrains",
+          "Library/Application Support/JetBrains/Toolbox"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Logs/JetBrains/*"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "IDEs write new log files each session."
+      },
+      "evidence": [
+        "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/JetBrains/PyCharm2025.3"
+        ],
+        "noMatch": [
+          "Library/Logs/JetBrains"
+        ]
+      }
+    },
+    {
+      "id": "old-settings",
+      "title": {
+        "en": "Settings of old IDE versions",
+        "tr": "Eski IDE sürümlerinin ayarları"
+      },
+      "kind": "old-versions",
+      "safety": "careful",
+      "paths": [
+        "Library/Application Support/JetBrains/*"
+      ],
+      "description": {
+        "en": "Old versions' settings, keymaps and plugins. Careful: the newest version of each product is kept, but check before removing.",
+        "tr": "Eski sürümlerin ayarları, tuş haritaları ve eklentileri. Dikkat: her ürünün en yeni sürümü kalır, yine de kaldırmadan önce kontrol edin."
+      },
+      "keepNewest": 1,
+      "regenerates": {
+        "by": "download",
+        "how": "Not made again: an old version's settings and plugins are only needed if you go back to that version."
+      },
+      "evidence": [
+        "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html",
+        "A new IDE version imports settings from the previous one at first launch; older folders are kept by JetBrains."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/JetBrains/IntelliJIdea2025.2"
+        ],
+        "noMatch": [
+          "Library/Application Support/JetBrains"
+        ]
+      }
+    }
+  ]
+}
