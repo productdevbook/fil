@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Fil.app: a macOS app with a Disk Map, a Cleanup tab, Move to Trash from the map, a Full Disk Access banner, light
+  mode, English and Turkish. The Homebrew cask installs the app and the `fil` command; the release has the app zip
+  next to the CLI tarball (#53-#58).
+- `scripts/build-app.sh` builds `Fil.app`; the `fil` CLI is signed as `com.productdevbook.fil.cli` (#56, #57).
+- A GitHub Sponsor button (`.github/FUNDING.yml`).
+
 ## [0.3.0] - 2026-10-19
 
 ### Added

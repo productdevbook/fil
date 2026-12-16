@@ -4,7 +4,9 @@
 
 # Fil
 
-A very fast disk scanner and cleaner for macOS 27 (Apple Silicon only).
+A very fast disk scanner and cleaner for macOS 27 (Apple Silicon only), as an app and as a command line.
+
+<!-- screenshot: docs/images/fil-app.png (owner adds it, F-059) -->
 
 "Fil" is Turkish for elephant. An elephant never forgets; Fil remembers your disk.
 
@@ -24,14 +26,15 @@ Benchmark, 1.46M files:
 
 ## Install
 
-Requires macOS 27 on Apple Silicon. The binary is signed with a Developer ID and notarized by Apple.
+Requires macOS 27 on Apple Silicon. The app and the command line are signed with a Developer ID and notarized by Apple.
 
 ```sh
 brew install --cask productdevbook/tap/fil
 ```
 
+This installs Fil.app and the `fil` command (with its shell completions and man page).
 Homebrew asks you to trust third-party taps; installing by the full name trusts only this cask.
-Prebuilt binaries are also attached to each [GitHub release](https://github.com/productdevbook/fil/releases).
+Each [GitHub release](https://github.com/productdevbook/fil/releases) also has the app as `Fil-X.Y.Z-arm64.zip` and the command line as `fil-X.Y.Z-arm64.tar.gz`.
 
 ## Build
 
@@ -43,6 +46,22 @@ cd fil
 swift build -c release
 .build/release/fil --help
 ```
+
+`scripts/build-app.sh` builds an ad-hoc signed `dist/Fil.app` for local use.
+
+## App
+
+Fil.app shows where your disk space went, in the same sizes as `fil scan`.
+
+- **Scopes:** Home, Macintosh HD or a folder you choose.
+- **Disk Map:** a treemap of the scanned folder with a size-sorted list beside it. Open a folder to look inside it.
+- **Cleanup tab:** the same rules as `fil clean`. A confirmation sheet lists exactly what goes before anything is touched.
+- **Trash only:** the app moves files to the Trash and never deletes them for good. Protected folders are refused.
+- **Full Disk Access:** give it to Fil.app (not to your terminal) in System Settings → Privacy & Security → Full Disk Access, then quit and reopen Fil. The app shows a banner when it is missing.
+- **Light mode:** scans slower in the background so other apps stay fast.
+- Languages: English and Turkish. The app follows the system appearance.
+
+The app and `fil` share their snapshots: a scan in one makes the next scan of the same folder in the other incremental.
 
 ## Usage
 
@@ -126,11 +145,16 @@ Without Full Disk Access, macOS hides folders such as `~/Library/Mail`, `~/Libra
 
 ## Repository layout
 
-The engine libraries (ScanCore, CleanCore, MapCore) and the `fil` command-line tool.
+- `Sources/ScanCore`: the scan engine. `Sources/CleanCore`: cleanup rules. `Sources/MapCore`: treemap layout.
+- `Sources/fil`: the `fil` command-line tool.
+- `Sources/AppCore`: the app's logic without UI (scan session, tree view, view model, guards).
+- `Sources/FilApp`: the SwiftUI app, built into `Fil.app` by `scripts/build-app.sh`.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Contributors sign a [CLA](CLA.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+Fil is free. If it saves you time, you can [sponsor its development on GitHub](https://github.com/sponsors/productdevbook).
 
 ## License
 
@@ -138,6 +162,6 @@ This repository is licensed under the GNU General Public License v3.0. See [LICE
 
 The name "Fil" and the elephant logo are trademarks of productdevbook and are not covered by the GPL. See [TRADEMARK.md](TRADEMARK.md).
 
-The Fil desktop app for macOS is a separate, proprietary, closed-source product by the same author, built on this engine and licensed commercially. It is not part of this repository.
+Fil.app is part of this repository and is licensed the same way.
 
 Copyright (c) 2026 productdevbook.

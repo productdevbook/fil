@@ -6,12 +6,25 @@ built on FileManager and its sizes must match `du` exactly.
 - Target: macOS 27, Apple Silicon only. No support code for older systems or Intel.
 - Code, comments and CLI output are in English. The user writes to the orchestrator in Turkish; reply in Turkish.
 - Swift Package: `Sources/ScanCore` (engine library), `Sources/MapCore` (treemap layout), `Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`),
-  `Sources/CleanCore` (cleanup rules, spec: `docs/design/04-cleanup.md`).
+  `Sources/CleanCore` (cleanup rules, spec: `docs/design/04-cleanup.md`),
+  `Sources/AppCore` (the app's logic without UI: scan session, tree view, view model, guards) and
+  `Sources/FilApp` (the SwiftUI app; spec: `docs/design/09-app.md`).
 - External commands (`xcrun`, `brew`) run through swift-subprocess, never a shell string.
 - Build: `swift build -c release`. Verify: `.build/release/fil scan <dir> --full --top 0` vs `du -skx <dir>`.
+- App: `scripts/build-app.sh` builds an ad-hoc signed `dist/Fil.app` (bundle layout: 09 §13). The release ships the app
+  zip and the CLI tarball; the cask installs Fil.app and links `fil` from `Contents/Helpers`.
 - Release: `docs/design/07-build-and-release.md`; never run `scripts/release.sh` or push tags unless asked.
 - Deleting user files means moving them to the Trash; never unlink user data.
-- This repository is public (GPL-3.0). Do not add references to the separate, proprietary desktop app.
+- This repository is public (GPL-3.0) and contains both the CLI and Fil.app.
+
+## App rules
+
+- Logic that needs a test lives in `AppCore`, which has no UI; `FilApp` only draws. The app calls ScanCore, CleanCore and
+  MapCore as the CLI does and adds no engine rules of its own.
+- Removal from the app is Trash only; no permanent deletion. Protected folders are refused (09 §8.2).
+- The app is not sandboxed. Full Disk Access is for Fil.app, not the terminal.
+- A scan cannot be cancelled (ScanCore has no cancellation); the UI disables what would start another one.
+- Strings go in the String Catalog (English and Turkish); sizes and labels follow chapter 09.
 
 ## Engine rules
 
@@ -34,7 +47,7 @@ built on FileManager and its sizes must match `du` exactly.
 ## Planning
 
 `docs/design/` is the source of every issue (playbook: design → roadmap → backlog → issues → agents build →
-orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M7 in
+orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M8 in
 `docs/design/08-roadmap.md`. Commits say `Refs #<n>`; agents commit, the orchestrator pushes.
 
 Commit messages follow Conventional Commits: `<type>(<scope>): <summary>` in the imperative, lower case, no
