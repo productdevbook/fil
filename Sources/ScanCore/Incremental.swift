@@ -380,6 +380,8 @@ public enum Incremental {
                     changed.append(c)
                     unreadable.append(c)
                 } else if !denied && n.unreadable {
+                    // Walked below; its totals must be recomputed from what the walk finds in it.
+                    changed.append(c)
                     readable.append(c)
                 }
             }
