@@ -1,0 +1,54 @@
+name: Rule pack request
+description: Ask for Fil to recognise the safely deletable folders of an app or tool
+labels: [rule-pack]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A rule pack only ever moves folders to the Trash. Never paste file contents, tokens or personal data.
+        You can also write the pack yourself: see [rules/README.md](https://github.com/productdevbook/fil/blob/main/rules/README.md).
+  - type: input
+    id: app
+    attributes:
+      label: App or tool, and version
+      placeholder: Slack 4.41
+    validations:
+      required: true
+  - type: textarea
+    id: folders
+    attributes:
+      label: Folder(s) under your home folder
+      description: Paths relative to home, for example `Library/Application Support/Slack/Cache`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: Size seen
+      description: Output of `du -sh <folder>` or what Fil's Disk Map shows.
+      placeholder: 3.2 GB
+    validations:
+      required: true
+  - type: textarea
+    id: regenerates
+    attributes:
+      label: What happens after deleting it
+      description: Does the app rebuild it by itself, or do you have to download or sign in again? Link evidence if you have it.
+    validations:
+      required: false
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Output of `sw_vers`.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checks
+      options:
+        - label: The folder holds no documents, messages, sign-ins or settings.
+          required: true
+        - label: I would be willing to review a pack for this app.
