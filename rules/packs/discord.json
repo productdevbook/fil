@@ -5,7 +5,7 @@
   "name": "Discord",
   "bundleIds": ["com.hnc.Discord"],
   "homepage": "https://discord.com",
-  "maintainers": ["octocat"],
+  "maintainers": ["productdevbook"],
   "summary": {
     "en": "Caches of the Discord app; Discord downloads or rebuilds them while it runs.",
     "tr": "Discord uygulamasının önbellekleri; Discord çalışırken bunları yeniden indirir veya oluşturur."

@@ -61,8 +61,8 @@ public enum Cleanup {
         await scan(home: home, tree: tree, tools: simulators)
     }
 
-    /// Runs every rule in order against the tree of `home`.
-    public static func scan(home: String, tree: DiskTree, tools: ToolQueries) async -> Scan {
+    /// The context every rule of one run shares: the tree, the running apps, the tool queries.
+    private static func context(home: String, tree: DiskTree, tools: ToolQueries) -> RuleContext {
         let apps = NSWorkspace.shared.runningApplications
         let running = Set(apps.compactMap(\.bundleIdentifier))
         let runningApps = apps.compactMap { app -> RunningApp? in
@@ -74,6 +74,31 @@ public enum Cleanup {
             home: tree.rootPath, tree: tree, runningBundleIds: running, isRealHome: isRealHome(home),
             tools: tools, runningApps: runningApps)
         if let why = tools.skippedReason { ctx.noteSkippedCommand(why) }
+        return ctx
+    }
+
+    /// What `fil rules test` shows for one pack (chapter 11 §7.2).
+    public struct PackTest: Sendable {
+        public let home: String
+        /// The pack's candidates, ordered as `fil list` orders them.
+        public let candidates: [Candidate]
+        /// Every path a pattern matched that was not listed, with the reason, in match order.
+        public let misses: [PackMiss]
+    }
+
+    /// Runs the specific built-in rules (up to `project-artifacts`, the rules that claim before any pack) and then
+    /// only `pack`, as `scan` would place it; a bundled pack with the same id does not run. Lists only: nothing
+    /// is moved (chapter 11 §7.2, D44).
+    public static func testPack(_ pack: RulePack, home: String, tree: DiskTree, tools: ToolQueries) async -> PackTest {
+        let ctx = context(home: home, tree: tree, tools: tools)
+        for rule in Rules.builtin[..<Rules.packSlot] { _ = await rule.candidates(ctx) }
+        let result = RulePacks.run(pack, ctx)
+        return PackTest(home: ctx.home, candidates: orderForListing(result.candidates), misses: result.misses)
+    }
+
+    /// Runs every rule in order against the tree of `home`.
+    public static func scan(home: String, tree: DiskTree, tools: ToolQueries) async -> Scan {
+        let ctx = context(home: home, tree: tree, tools: tools)
         var all: [Candidate] = []
         var times: [(String, Double)] = []
         let clock = ContinuousClock()

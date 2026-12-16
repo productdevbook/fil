@@ -22,6 +22,11 @@ public struct PackValidation: Sendable {
     /// The pack, only when there is no error.
     public let pack: RulePack?
     public let findings: [PackFinding]
+    public init(pack: RulePack?, findings: [PackFinding]) {
+        self.pack = pack
+        self.findings = findings
+    }
+
     public var errors: [PackFinding] { findings.filter { $0.severity == .error } }
     public var warnings: [PackFinding] { findings.filter { $0.severity == .warning } }
 }

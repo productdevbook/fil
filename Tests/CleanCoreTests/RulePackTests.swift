@@ -118,7 +118,7 @@ struct RulePackTests {
         #expect(v.errors.isEmpty, "\(v.errors)")
         let p = try #require(v.pack)
         #expect(p.id == "discord" && p.name == "Discord" && p.bundleIds == ["com.hnc.Discord"])
-        #expect(p.maintainers == ["octocat"] && p.summary.tr != nil)
+        #expect(p.maintainers == ["productdevbook"] && p.summary.tr != nil)
         #expect(p.entries.map(\.id) == ["web-cache", "update-downloads"])
         #expect(p.entries[0].paths.count == 3 && p.entries[0].kind == .cache && p.entries[0].safety == .safe)
         #expect(p.entries[1].kind == .updateDownloads && p.entries[0].when.appRunning == .review)
@@ -490,7 +490,7 @@ struct RulePackTests {
                 ship.pack
                     == PackSource(
                         id: "discord", entry: "update-downloads", name: "Discord", kind: .updateDownloads,
-                        title: "Downloaded updates", maintainers: ["octocat"]))
+                        title: "Downloaded updates", maintainers: ["productdevbook"]))
             // Only the pack offers these; nothing else lists the same folders or site data.
             #expect(all.filter { $0.path.hasSuffix("ShipIt") }.count == 1)
             #expect(!all.contains { $0.ruleId == "app-data-caches" && $0.path.contains("/discord/") })

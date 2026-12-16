@@ -86,6 +86,12 @@ fil list --json
 fil clean <id|rule>...      # dry run: shows what would move to the Trash or which command would run
 fil clean <id|rule>... --yes
 fil clean <id|rule>... --json
+
+fil rules list              # every rule in run order, built-in and rule packs; also --long, --json
+fil rules lint rules/packs/*.json
+fil rules test rules/packs/discord.json   # what one pack finds here; never moves anything
+fil rules schema            # the JSON Schema of rule packs
+
 fil help <command>          # same as fil <command> --help
 fil completion zsh          # print a completion script; also bash and fish
 fil --version               # prints "fil 0.3.0"; also -V
@@ -114,7 +120,9 @@ Options of `fil doctor`: `--no-open` only prints and does not open System Settin
 
 Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json` prints machine-readable output, `--expand` lists every folder of a project group, `--timings` prints phase and rule timings on stderr, `--no-color` gives plain output.
 
-Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; a project group id selects every folder of that group; name a careful item by its candidate id.
+Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; a rule pack's id is its rule id and `<pack>/<entry>` selects one entry of it; a project group id selects every folder of that group; name a careful item by its candidate id.
+
+Options of `fil rules`: `fil rules list` takes `--long` (each pack entry with its kind, safety and paths), `--json` and `--no-color`; `fil rules lint <file>...` prints one line per finding (`<file>: <JSON path>: error: <message>` or `warning:`) and exits 1 when there is an error; `fil rules test <file>` takes `--home DIR`, `--json` and `--no-color`, lints the file, then lists what it finds and why other matches are not listed, and never moves anything. Rule packs are JSON files in `rules/packs/`, compiled into `fil`; to write one, see [rules/README.md](rules/README.md).
 
 `fil completion <shell>` takes `zsh`, `bash` or `fish` and prints the completion script on stdout. It completes commands, options, directories and the rule ids of `fil clean`. For zsh, write it to a file named `_fil` in a directory on your `fpath`; for bash, add `source <(fil completion bash)` to `~/.bashrc`; for fish, write it to `~/.config/fish/completions/fil.fish`. The manual page is `man/fil.1`.
 
@@ -126,14 +134,14 @@ The first line of `fil scan` shows the clone-aware size (each APFS clone family 
 
 `fil scan --porcelain` prints one `key=value` line on stdout: `mode`, `alloc` (du-compatible), `logical`, `files`, `dirs`, `uncertain` (only with `--tolerant-hardlinks`), `cloneaware`, `shared` (not with `--private`) and `unreadable` (folders that could not be read). Fields are only ever appended, never removed, renamed or reordered, so read them by key.
 
-`fil list --json` prints `{"home", "candidates"}`; each candidate has `id`, `rule`, `path`, `bytes`, `safety`, `note` and `removal`. `fil clean --json` prints one document at the end, for a dry run and for `--yes`: `dryRun`, `home`, `items`, `leftOut` and `totals`. Each item has `id`, `rule`, `path`, `bytes`, `safety`, `removal`, `argv` (the command for a command removal, else null), `outcome`, `trashPath` and `error`. `totals` has `trashBytes`, `commandBytes`, `handled` and `failed`. Keys are only ever added.
+`fil list --json` prints `{"home", "candidates"}`; each candidate has `id`, `rule`, `path`, `bytes`, `safety`, `note`, `removal` and `pack` (`null` for built-in rules, else `id`, `entry`, `name`, `kind` and `title` of the rule pack entry). `fil clean --json` prints one document at the end, for a dry run and for `--yes`: `dryRun`, `home`, `items`, `leftOut` and `totals`. Each item has `id`, `rule`, `path`, `bytes`, `safety`, `removal`, `argv` (the command for a command removal, else null), `outcome`, `trashPath`, `error` and `pack`. `totals` has `trashBytes`, `commandBytes`, `handled` and `failed`. Keys are only ever added.
 
 ### Exit status
 
 | Code | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | error: `DIR` or `--home` missing or not a directory, `clean` matches nothing, or `fil doctor` finds Full Disk Access missing or unknown |
+| 1 | error: `DIR` or `--home` missing or not a directory, `clean` matches nothing, `fil doctor` finds Full Disk Access missing or unknown, or `fil rules lint` or `fil rules test` finds an error in a pack file |
 | 2 | usage error: unknown command or option, missing or invalid value, more than one `DIR`, `--naive` with `--porcelain`, a `fil completion` shell that is not `zsh`, `bash` or `fish` |
 | 3 | `clean --yes`: one or more items failed (others may have succeeded) |
 | 130 | interrupted with Ctrl-C: `scan`, `list` and the scan phase of `clean` save no snapshot and print nothing on stdout; during `clean --yes` the remaining items were not touched |

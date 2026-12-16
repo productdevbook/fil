@@ -49,7 +49,9 @@ import Testing
         let items = try #require(top["candidates"] as? [[String: Any]])
         #expect(items.count >= 3)
         for item in items {
-            #expect(Set(item.keys) == ["id", "rule", "path", "bytes", "safety", "note", "removal", "group"], "\(item)")
+            #expect(
+                Set(item.keys) == ["id", "rule", "path", "bytes", "safety", "note", "removal", "group", "pack"],
+                "\(item)")
             #expect(item["id"] is String && item["rule"] is String && item["path"] is String)
             #expect(item["bytes"] is NSNumber)
             #expect(["safe", "review", "careful"].contains(item["safety"] as? String ?? ""))
@@ -270,6 +272,8 @@ import Testing
             "list": "Exit status: 0 success, 1 error, 2 usage error, 130 interrupted.",
             "clean":
                 "Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.",
+            "rules":
+                "Exit status: 0 success, 1 lint errors (or a file that cannot be read), 2 usage error, 130 interrupted.",
         ]
         for (command, line) in expected {
             let r = try cli.run([command, "--help"], snapshotDir: root)
@@ -279,7 +283,7 @@ import Testing
         let main = try cli.run(["--help"], snapshotDir: root)
         #expect(
             main.stdout.contains(
-                "Exit status:\n  0  success\n  1  error (doctor: Full Disk Access missing or unknown)\n"
+                "Exit status:\n  0  success\n  1  error (doctor: Full Disk Access missing or unknown; rules lint: errors found)\n"
                     + "  2  usage error\n  3  clean --yes: one or more items failed\n  130  interrupted (Ctrl-C)\n"))
         #expect(main.stdout.contains("--version, -V"))
     }

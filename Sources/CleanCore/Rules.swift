@@ -160,9 +160,11 @@ public enum Rules {
     /// The built-in rules with `packs` (sorted by id) right after `project-artifacts`: the rules before know a tool
     /// and win; the packs claim before the generic rules (D42).
     static func ordered(packs: [RulePack]) -> [Rule] {
-        let cut = (builtin.firstIndex { $0.id == "project-artifacts" } ?? builtin.count - 1) + 1
-        return Array(builtin[..<cut]) + packs.sorted { $0.id < $1.id }.map(RulePacks.rule) + Array(builtin[cut...])
+        Array(builtin[..<packSlot]) + packs.sorted { $0.id < $1.id }.map(RulePacks.rule) + Array(builtin[packSlot...])
     }
+
+    /// Where the packs go in `builtin`: right after `project-artifacts`.
+    public static let packSlot = (builtin.firstIndex { $0.id == "project-artifacts" } ?? builtin.count - 1) + 1
 
     static let swiftUIDragPrefix = "com.apple.SwiftUI.Drag-"
 
