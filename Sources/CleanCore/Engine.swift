@@ -91,20 +91,62 @@ public enum Cleanup {
             skippedCommands: ctx.skippedCommands, ruleTimes: times)
     }
 
-    /// Largest first, except `project-artifacts`, which keep their slots in that order but are filled stalest
-    /// project first, then by size (chapter 04 §12.6).
+    /// Largest first, except `project-artifacts`, which keep their slots in that order but are filled by the
+    /// ranking of chapter 04 §12.6.4: untouched 90 days or more, then 30 to 89, then under 30; largest first
+    /// within each; the members of a group right after it.
     static func orderForListing(_ all: [Candidate]) -> [Candidate] {
         var sorted = all.sorted { $0.bytes > $1.bytes }
         let slots = sorted.indices.filter { sorted[$0].ruleId == "project-artifacts" }
         func days(_ c: Candidate) -> Int {
+            if let g = c.group { return g.daysSinceChange }
             if case .projectArtifact(_, let d)? = c.note { return d }
             return 0
         }
-        let stale = slots.map { sorted[$0] }.sorted {
-            days($0) != days($1) ? days($0) > days($1) : $0.bytes > $1.bytes
+        func bucket(_ days: Int) -> Int { days >= 90 ? 0 : days >= 30 ? 1 : 2 }
+        func before(_ a: Candidate, _ b: Candidate) -> Bool {
+            a.bytes != b.bytes ? a.bytes > b.bytes : a.id < b.id
         }
-        for (slot, c) in zip(slots, stale) { sorted[slot] = c }
+        struct Unit {
+            let id: String
+            let bucket: Int
+            let bytes: Int64
+            let members: [Candidate]
+        }
+        var units: [Unit] = []
+        var byGroup: [String: [Candidate]] = [:]
+        for i in slots {
+            let c = sorted[i]
+            if let g = c.group {
+                byGroup[g.id, default: []].append(c)
+            } else {
+                units.append(Unit(id: c.id, bucket: bucket(days(c)), bytes: c.bytes, members: [c]))
+            }
+        }
+        for (id, members) in byGroup {
+            units.append(
+                Unit(
+                    id: id, bucket: bucket(days(members[0])), bytes: members.reduce(0) { $0 + $1.bytes },
+                    members: members.sorted(by: before)))
+        }
+        units.sort { a, b in
+            a.bucket != b.bucket ? a.bucket < b.bucket : a.bytes != b.bytes ? a.bytes > b.bytes : a.id < b.id
+        }
+        for (slot, c) in zip(slots, units.flatMap(\.members)) { sorted[slot] = c }
         return sorted
+    }
+
+    /// The candidates in order with each project group's members gathered at the group's first member:
+    /// `group` is nil for a candidate on its own. Chapter 04 §12.6.2.
+    public static func grouped(_ items: [Candidate]) -> [(group: CandidateGroup?, members: [Candidate])] {
+        var membersOf: [String: [Candidate]] = [:]
+        for c in items { if let g = c.group { membersOf[g.id, default: []].append(c) } }
+        var out: [(group: CandidateGroup?, members: [Candidate])] = []
+        var placed: Set<String> = []
+        for c in items {
+            guard let g = c.group else { out.append((nil, [c])); continue }
+            if placed.insert(g.id).inserted { out.append((g, membersOf[g.id] ?? [c])) }
+        }
+        return out
     }
 
     public enum Outcome: Sendable {
@@ -153,13 +195,18 @@ public enum Cleanup {
     }
 
     /// Turns command-line selectors into candidates. A candidate id selects that candidate (careful ones
-    /// included); a rule id selects its safe and review candidates only. Throws `NoMatch` for an unknown selector.
+    /// included); a project group id selects its members, a rule id its safe and review candidates only. Throws `NoMatch` for an unknown selector.
     public static func resolve(_ selectors: [String], in candidates: [Candidate]) throws -> Resolution {
         var chosen: [Candidate] = []
         var leftOut: [Candidate] = []
         for s in selectors {
             var m = candidates.filter { $0.id == s }
             if m.isEmpty {
+                let ofGroup = candidates.filter { $0.group?.id == s }
+                m = ofGroup.filter { $0.safety != .careful }
+                leftOut += ofGroup.filter { $0.safety == .careful }
+            }
+            if m.isEmpty, !candidates.contains(where: { $0.group?.id == s }) {
                 let ofRule = candidates.filter { $0.ruleId == s }
                 m = ofRule.filter { $0.safety != .careful }
                 leftOut += ofRule.filter { $0.safety == .careful }

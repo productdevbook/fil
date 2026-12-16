@@ -15,33 +15,47 @@ extension Rules {
     /// Queries running at the same time.
     static let gitParallel = 4
 
-    /// Whether the folder `name` below a folder with the marker bits `parent` (and the file marker bits `own`
-    /// inside itself) is a project artifact (the table of chapter 04 §12.6). `siblings` is read only for the
-    /// Xcode rows.
-    static func isArtifact(
+    /// First components below home that are tool homes besides every hidden one (chapter 04 §12.6.3): installed
+    /// tools and their environments, not the user's projects.
+    public static let toolHomes: [String] = ["go", "miniconda3", "miniforge3", "mambaforge", "anaconda3"]
+
+    /// Whether a path relative to home starts in a hidden folder or one of `toolHomes`.
+    static func isToolHome(relative: String) -> Bool {
+        let first = relative.prefix { $0 != "/" }
+        return first.hasPrefix(".") || toolHomes.contains(String(first))
+    }
+
+    /// The kind of project artifact the folder `name` is below a folder with the marker bits `parent` (and the
+    /// file marker bits `own` inside itself), or nil (the table of chapter 04 §12.6 and §12.6.1). `siblings` is
+    /// read only for the Xcode rows.
+    static func artifactKind(
         name: String, parent: DirMarker, own: DirMarker, siblings: () -> [String]
-    ) -> Bool {
+    ) -> ArtifactKind? {
         let gradle: DirMarker = [.buildGradle, .buildGradleKts, .settingsGradle, .settingsGradleKts]
         func xcode() -> Bool {
             siblings().contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }
         }
         switch name {
-        case "node_modules", ".turbo", ".parcel-cache": return parent.contains(.packageJSON)
-        case ".next": return parent.contains(.packageJSON) && parent.contains(.nextConfig)
-        case ".nuxt", ".output": return parent.contains(.nuxtConfig)
-        case ".svelte-kit": return parent.contains(.svelteConfig)
-        case ".angular": return parent.contains(.angularJSON)
-        case "target": return !parent.isDisjoint(with: [.cargoToml, .pomXML])
-        case ".gradle": return !parent.isDisjoint(with: gradle)
+        case "node_modules", ".turbo", ".parcel-cache": return parent.contains(.packageJSON) ? .js : nil
+        case ".next": return parent.contains(.packageJSON) && parent.contains(.nextConfig) ? .js : nil
+        case ".nuxt", ".output": return parent.contains(.nuxtConfig) ? .js : nil
+        case ".svelte-kit": return parent.contains(.svelteConfig) ? .js : nil
+        case ".angular": return parent.contains(.angularJSON) ? .js : nil
+        case "target":
+            if parent.contains(.cargoToml) { return .cargo }
+            return parent.contains(.pomXML) ? .maven : nil
+        case ".gradle": return !parent.isDisjoint(with: gradle) ? .gradle : nil
         case "build":
-            return !parent.isDisjoint(with: gradle) || parent.contains(.pubspecYaml) || xcode()
-        case ".dart_tool": return parent.contains(.pubspecYaml)
-        case "Pods": return parent.contains(.podfile)
-        case ".build": return parent.contains(.packageSwift)
-        case ".venv", "venv": return own.contains(.pyvenvCfg)
-        case "__pycache__": return true
-        case "DerivedData": return xcode()
-        default: return false
+            if !parent.isDisjoint(with: gradle) { return .gradle }
+            if parent.contains(.pubspecYaml) { return .dart }
+            return xcode() ? .xcode : nil
+        case ".dart_tool": return parent.contains(.pubspecYaml) ? .dart : nil
+        case "Pods": return parent.contains(.podfile) ? .cocoapods : nil
+        case ".build": return parent.contains(.packageSwift) ? .swiftpm : nil
+        case ".venv", "venv": return own.contains(.pyvenvCfg) ? .python : nil
+        case "__pycache__": return .python
+        case "DerivedData": return xcode() ? .xcode : nil
+        default: return nil
         }
     }
 
@@ -52,65 +66,119 @@ extension Rules {
         // at a match and below it.
         var inside = [Bool](repeating: false, count: nodes.count)
         var matches: [Int] = []
-        let gradleHome = ctx.home + "/.gradle"
+        var kinds: [Int: ArtifactKind] = [:]
         for i in nodes.indices.dropFirst() where !nodes[i].isDead {
             let p = Int(nodes[i].parent)
             if inside[p] { inside[i] = true; continue }
             let name = nodes[i].name
             guard
-                isArtifact(
+                let kind = artifactKind(
                     name: name, parent: DirMarker(rawValue: nodes[p].markers),
                     own: DirMarker(rawValue: nodes[i].markers),
                     siblings: { ctx.children(of: p).map { nodes[$0].name } })
             else { continue }
             let path = tree.path(of: i)
-            // Never `~/.gradle` itself, `Library`, or an excluded subtree (the Trash, VMs, packages).
+            // Never a tool home (§12.6.3), `Library`, or an excluded subtree (the Trash, VMs, packages).
             let rel = ctx.relative(path)
-            if path == gradleHome || rel == "Library" || rel.hasPrefix("Library/") || Rules.isExcluded(relative: rel) {
+            if rel == "Library" || rel.hasPrefix("Library/") || isToolHome(relative: rel)
+                || Rules.isExcluded(relative: rel)
+            {
                 continue
             }
             inside[i] = true
+            kinds[i] = kind
             if nodes[i].totalAlloc >= 1 << 20 { matches.append(i) }
         }
         guard !matches.isEmpty else { return [] }
 
-        let tracked = await gitTrackedMatches(ctx, matches)
-        let days = daysSinceChange(ctx, inside: inside, matches: matches)
-        var out: [Candidate] = []
-        for i in matches where !tracked.contains(i) {
-            if let c = ctx.make(
-                rule: "project-artifacts", node: i, safety: .review,
-                note: .projectArtifact(kind: nodes[i].name, daysSinceManifest: days[i] ?? 0), generic: true)
-            {
-                out.append(c)
-            }
+        var memo: [Int: Int] = [:]
+        var repoOf: [Int: Int] = [:]
+        for m in matches {
+            if let r = repository(of: Int(nodes[m].parent), ctx, memo: &memo) { repoOf[m] = r }
         }
-        return out
+        let tracked = await gitTrackedMatches(ctx, matches, repoOf: repoOf)
+        let newest = newestChange(ctx, inside: inside)
+        var made: [(candidate: Candidate, root: Int, kind: ArtifactKind, repo: Int?)] = []
+        for i in matches where !tracked.contains(i) {
+            guard let kind = kinds[i] else { continue }
+            let project = Int(nodes[i].parent)
+            let days = daysSince(newest, of: project, ctx)
+            guard
+                let c = ctx.make(
+                    rule: "project-artifacts", node: i, safety: .review,
+                    note: .projectArtifact(kind: nodes[i].name, daysSinceManifest: days), generic: true)
+            else { continue }
+            // A repository at home groups nothing (rule 2 of §12.6.2).
+            let repo = repoOf[i].flatMap { $0 == 0 ? nil : $0 }
+            made.append((c, groupRoot(project: project, kind: kind, repo: repo, ctx), kind, repo))
+        }
+
+        struct Key: Hashable { let root: Int; let kind: ArtifactKind }
+        var counts: [Key: Int] = [:]
+        for m in made where m.root != 0 { counts[Key(root: m.root, kind: m.kind), default: 0] += 1 }
+        var groups: [Key: CandidateGroup] = [:]
+        for m in made where m.root != 0 {
+            let key = Key(root: m.root, kind: m.kind)
+            guard counts[key, default: 0] >= 2, groups[key] == nil else { continue }
+            let rootPath = tree.path(of: m.root)
+            groups[key] = CandidateGroup(
+                id: "project-artifacts:\(ctx.relative(rootPath))#\(m.kind.rawValue)",
+                label: groupLabel(root: m.root, repo: m.repo, ctx), kind: m.kind, root: rootPath,
+                daysSinceChange: daysSince(newest, of: m.root, ctx))
+        }
+        return made.map { m in
+            m.candidate.withGroup(m.root == 0 ? nil : groups[Key(root: m.root, kind: m.kind)])
+        }
     }
 
-    /// Days since the project's sources last changed, per match: the newest `newestModified` in the project
-    /// folder's subtree, leaving out every matched folder's subtree and `.git`. One reverse pass computes it for
-    /// every folder (a child's id is larger than its parent's).
-    private static func daysSinceChange(_ ctx: RuleContext, inside: [Bool], matches: [Int]) -> [Int: Int] {
+    /// The group root of a match (§12.6.2): the nearest `settings.gradle(.kts)` folder for Gradle (up to the
+    /// repository root inside a repository, else up to below home), else the repository root, else the project.
+    private static func groupRoot(project: Int, kind: ArtifactKind, repo: Int?, _ ctx: RuleContext) -> Int {
+        if kind == .gradle {
+            let settings: DirMarker = [.settingsGradle, .settingsGradleKts]
+            var n = project
+            while n != 0 {
+                if !DirMarker(rawValue: ctx.tree.nodes[n].markers).isDisjoint(with: settings) { return n }
+                if n == repo { break }
+                n = Int(ctx.tree.nodes[n].parent)
+            }
+        }
+        return repo ?? project
+    }
+
+    private static func groupLabel(root: Int, repo: Int?, _ ctx: RuleContext) -> String {
+        let nodes = ctx.tree.nodes
+        if let repo {
+            guard root != repo else { return nodes[repo].name }
+            let inRepo = String(ctx.tree.path(of: root).dropFirst(ctx.tree.path(of: repo).count + 1))
+            return nodes[repo].name + "/" + inRepo
+        }
+        let parent = Int(nodes[root].parent)
+        return parent == 0 ? nodes[root].name : nodes[parent].name + "/" + nodes[root].name
+    }
+
+    /// The newest `newestModified` below each folder, leaving out every matched folder's subtree and `.git`. One
+    /// reverse pass computes it for every folder (a child's id is larger than its parent's).
+    private static func newestChange(_ ctx: RuleContext, inside: [Bool]) -> [UInt32] {
         let nodes = ctx.tree.nodes
         var newest = nodes.map(\.newestModified)
         for i in nodes.indices.reversed().dropLast() where !nodes[i].isDead && !inside[i] && nodes[i].name != ".git" {
             let p = Int(nodes[i].parent)
             if newest[i] > newest[p] { newest[p] = newest[i] }
         }
+        return newest
+    }
+
+    /// Days since the folder's sources last changed: `floor((now - newest) / 86,400)`.
+    private static func daysSince(_ newest: [UInt32], of folder: Int, _ ctx: RuleContext) -> Int {
         let now = Date().timeIntervalSince1970
-        var out: [Int: Int] = [:]
-        for m in matches {
-            let project = Int(nodes[m].parent)
-            var seconds = Double(newest[project])
-            if newest[project] == 0 {
-                // A project folder without files of its own anywhere: its own change time.
-                var st = stat()
-                seconds = lstat(ctx.tree.path(of: project), &st) == 0 ? Double(st.st_mtimespec.tv_sec) : now
-            }
-            out[m] = max(0, Int((now - seconds) / 86_400))
+        var seconds = Double(newest[folder])
+        if newest[folder] == 0 {
+            // A folder without files of its own anywhere: its own change time.
+            var st = stat()
+            seconds = lstat(ctx.tree.path(of: folder), &st) == 0 ? Double(st.st_mtimespec.tv_sec) : now
         }
-        return out
+        return max(0, Int((now - seconds) / 86_400))
     }
 
     /// The nearest repository of a folder: itself or an ancestor (up to home) with a `.git` folder or `.git` file.
@@ -134,13 +202,12 @@ extension Rules {
 
     /// The matches with a file tracked by git below them, or that lie in a repository whose tracked files could
     /// not be listed (fail safe: git missing, failing or timing out).
-    private static func gitTrackedMatches(_ ctx: RuleContext, _ matches: [Int]) async -> Set<Int> {
-        var memo: [Int: Int] = [:]
+    private static func gitTrackedMatches(
+        _ ctx: RuleContext, _ matches: [Int], repoOf: [Int: Int]
+    ) async -> Set<Int> {
         var byRepo: [Int: [Int]] = [:]
         for m in matches {
-            if let r = repository(of: Int(ctx.tree.nodes[m].parent), ctx, memo: &memo) {
-                byRepo[r, default: []].append(m)
-            }
+            if let r = repoOf[m] { byRepo[r, default: []].append(m) }
         }
         guard !byRepo.isEmpty else { return [] }
         let all = Set(byRepo.values.joined())

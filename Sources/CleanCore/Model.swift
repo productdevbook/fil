@@ -58,6 +58,51 @@ public struct FileID: Sendable, Equatable {
     }
 }
 
+/// The ecosystem of a project artifact (chapter 04 §12.6.1). The raw value is used in group ids.
+public enum ArtifactKind: String, Sendable, CaseIterable {
+    case js, cargo, maven, gradle, dart, cocoapods, swiftpm, python, xcode
+
+    /// Tool names, so they are not localized.
+    public var displayName: String {
+        switch self {
+        case .js: "JavaScript"
+        case .cargo: "Cargo"
+        case .maven: "Maven"
+        case .gradle: "Gradle"
+        case .dart: "Flutter / Dart"
+        case .cocoapods: "CocoaPods"
+        case .swiftpm: "SwiftPM"
+        case .python: "Python"
+        case .xcode: "Xcode"
+        }
+    }
+}
+
+/// The project a `project-artifacts` folder belongs to (chapter 04 §12.6.2): a way to show and select candidates
+/// together. It is never a removal target; `root` is never moved.
+public struct CandidateGroup: Sendable, Hashable {
+    /// `project-artifacts:<root relative to home>#<kind raw value>`.
+    public let id: String
+    /// `<repository>/<root inside it>`, or `<parent>/<root>` outside a repository.
+    public let label: String
+    public let kind: ArtifactKind
+    /// Absolute path of the group root.
+    public let root: String
+    /// Days since the root's sources last changed.
+    public let daysSinceChange: Int
+
+    public init(id: String, label: String, kind: ArtifactKind, root: String, daysSinceChange: Int) {
+        self.id = id
+        self.label = label
+        self.kind = kind
+        self.root = root
+        self.daysSinceChange = daysSinceChange
+    }
+
+    /// `<label> · <Kind> · <n> folders`, as the CLI prints it.
+    public func title(folders: Int) -> String { "\(label) · \(kind.displayName) · \(folders) folders" }
+}
+
 public struct Candidate: Sendable {
     public let id: String
     public let ruleId: String
@@ -71,11 +116,15 @@ public struct Candidate: Sendable {
     public let fileID: FileID?
     /// A single regular file (one link) instead of a folder; the Trash re-check expects `S_IFREG` then.
     public let isFile: Bool
+    /// The project group of a `project-artifacts` folder (chapter 04 §12.6.2); nil for everything else.
+    public let group: CandidateGroup?
 
     public init(
         id: String, ruleId: String, path: String, bytes: Int64, safety: Safety, note: CandidateNote? = nil,
-        removal: Removal = .trash, fileID: FileID? = nil, isFile: Bool = false
+        removal: Removal = .trash, fileID: FileID? = nil, isFile: Bool = false,
+        group: CandidateGroup? = nil
     ) {
+        self.group = group
         self.isFile = isFile
         self.id = id
         self.ruleId = ruleId
@@ -85,6 +134,13 @@ public struct Candidate: Sendable {
         self.note = note
         self.removal = removal
         self.fileID = fileID
+    }
+
+    /// The same candidate as a member of `group`.
+    func withGroup(_ group: CandidateGroup?) -> Candidate {
+        Candidate(
+            id: id, ruleId: ruleId, path: path, bytes: bytes, safety: safety, note: note, removal: removal,
+            fileID: fileID, isFile: isFile, group: group)
     }
 
     /// False for info-only items (e.g. the Trash): there is nothing a client can move or run for them.

@@ -240,14 +240,20 @@ public enum Rules {
                 if tool.name == "go" { continue }
                 paths = defaultPaths
             }
-            let removals: [Removal]
+            var removals: [Removal]
             if tool.name == "go" {
                 guard let go = answer.reportedBy["go"], paths.count == 2 else { continue }
                 removals = [.command(argv: [go, "clean", "-modcache"]), .command(argv: [go, "clean", "-cache"])]
             } else {
                 removals = Array(repeating: .trash, count: paths.count)
             }
-            let defaults = CacheTools.defaults(tool, home: resolvedPath(ctx.home))
+            var defaults = CacheTools.defaults(tool, home: resolvedPath(ctx.home))
+            // npx keeps the packages it ran once next to npm's `_cacache` (chapter 04 §6.7.1).
+            if tool.name == "npm", let cacache = paths.first, let base = defaults.first {
+                paths.append((cacache as NSString).deletingLastPathComponent + "/_npx")
+                defaults.append((base as NSString).deletingLastPathComponent + "/_npx")
+                removals.append(.trash)
+            }
             var verdicts: [LocationVerdict] = []
             for (i, p) in paths.enumerated() {
                 verdicts.append(

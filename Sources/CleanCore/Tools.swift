@@ -186,7 +186,7 @@ enum CacheTools {
         CacheTool(
             name: "npm", args: ["config", "get", "cache"], defaults: [".npm"], subpath: "_cacache",
             configFiles: [".npmrc"], envKeys: ["npm_config_cache", "NPM_CONFIG_CACHE"], markers: ["npm"],
-            exactMarkers: ["_cacache"]),
+            exactMarkers: ["_cacache", "_npx"]),
         CacheTool(
             name: "pnpm", args: ["store", "path"], defaults: ["Library/pnpm/store"],
             configFiles: ["Library/Preferences/pnpm/rc", ".npmrc"],

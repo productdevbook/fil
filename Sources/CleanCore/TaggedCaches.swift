@@ -23,6 +23,14 @@ extension Rules {
         return buffer == cacheTagSignature
     }
 
+    /// Gradle's toolchains, daemon logs and wrapper distributions carry a `CACHEDIR.TAG` but are not caches to
+    /// clear (chapter 04 §12.9: they stay out): `.gradle/jdks`, `.gradle/daemon`, `.gradle/wrapper`.
+    static func isGradleToolFolder(relative: String) -> Bool {
+        let parts = relative.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count >= 2, parts[0] == ".gradle" else { return false }
+        return parts[1] == "jdks" || parts[1] == "daemon" || parts[1] == "wrapper"
+    }
+
     /// Chapter 04 §12.5: folders whose program marked them as caches with a valid `CACHEDIR.TAG`, top-most only,
     /// outside `Library` and the excluded subtrees. A parent's id is smaller than its children's, so one forward
     /// pass finds the top-most match.
@@ -37,7 +45,11 @@ extension Rules {
             guard DirMarker(rawValue: nodes[i].markers).contains(.cachedirTag) else { continue }
             let path = tree.path(of: i)
             let rel = ctx.relative(path)
-            if rel == "Library" || rel.hasPrefix("Library/") || Rules.isExcluded(relative: rel) { continue }
+            if rel == "Library" || rel.hasPrefix("Library/") || Rules.isExcluded(relative: rel)
+                || isGradleToolFolder(relative: rel)
+            {
+                continue
+            }
             guard hasCacheTag(path) else { continue }
             inside[i] = true
             matches.append(i)
