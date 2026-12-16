@@ -1,0 +1,57 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "microsoft-office",
+  "name": "Microsoft Office",
+  "bundleIds": [
+    "com.microsoft.Word",
+    "com.microsoft.Excel",
+    "com.microsoft.Powerpoint",
+    "com.microsoft.Outlook",
+    "com.microsoft.onenote.mac"
+  ],
+  "homepage": "https://www.microsoft.com/microsoft-365",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Word, Excel, PowerPoint, Outlook and OneNote; they rebuild them while running. Documents, mail and AutoRecover files are never touched.",
+    "tr": "Word, Excel, PowerPoint, Outlook ve OneNote önbellekleri; çalışırken yeniden oluşturur. Belgeler, e-postalar ve otomatik kurtarma dosyaları asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "container-caches",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Containers/com.microsoft.Word/Data/Library/Caches",
+        "Library/Containers/com.microsoft.Excel/Data/Library/Caches",
+        "Library/Containers/com.microsoft.Powerpoint/Data/Library/Caches",
+        "Library/Containers/com.microsoft.Outlook/Data/Library/Caches",
+        "Library/Containers/com.microsoft.onenote.mac/Data/Library/Caches"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Office apps rebuild their sandbox caches while they run."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Only each sandbox's Library/Caches folder is named; Preferences (AutoRecover), Application Support and the shared Office group container are never matched. Review because the contents were not verified."
+      ],
+      "examples": {
+        "match": [
+          "Library/Containers/com.microsoft.Word/Data/Library/Caches",
+          "Library/Containers/com.microsoft.Outlook/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Containers/com.microsoft.Word/Data/Library/Preferences/AutoRecovery",
+          "Library/Group Containers/UBF8T346G9.Office"
+        ]
+      }
+    }
+  ]
+}

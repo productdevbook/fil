@@ -1,0 +1,112 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "epic-games",
+  "name": "Epic Games Launcher",
+  "bundleIds": [
+    "com.epicgames.EpicGamesLauncher"
+  ],
+  "homepage": "https://store.epicgames.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Web cache, logs and crash reports of the Epic Games Launcher. Installed games and saves are never touched.",
+    "tr": "Epic Games Launcher web önbelleği, günlükleri ve çökme raporları. Kurulu oyunlara ve kayıtlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Epic/EpicGamesLauncher/Saved/webcache*"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The launcher's embedded browser rebuilds the cache at next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "The launcher embeds Chromium (CEF); webcache folders hold only its disk cache, while sign-in data lives in Saved/Config."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/webcache_4147",
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/webcache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/Config",
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/Data"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Epic/EpicGamesLauncher/Saved/Logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The launcher writes new log files when it runs."
+      },
+      "evidence": [
+        "Unreal-based launchers write their logs to Saved/Logs; nothing else lives there."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/Logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/Config"
+        ]
+      }
+    },
+    {
+      "id": "crashes",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Epic/EpicGamesLauncher/Saved/Crashes"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "A new report is written only if the launcher crashes again."
+      },
+      "evidence": [
+        "Unreal-based apps put crash contexts in Saved/Crashes."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/Crashes"
+        ],
+        "noMatch": [
+          "Library/Application Support/Epic/EpicGamesLauncher/Saved/Config"
+        ]
+      }
+    }
+  ]
+}

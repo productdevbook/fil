@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "apple-configurator",
+  "name": "Apple Configurator",
+  "bundleIds": [
+    "com.apple.configurator"
+  ],
+  "homepage": "https://support.apple.com/apple-configurator",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Firmware images that Apple Configurator downloaded; it downloads them again when a device needs restoring.",
+    "tr": "Apple Configurator'ın indirdiği ürün yazılımı dosyaları; cihaz geri yüklenirken yeniden indirilir."
+  },
+  "entries": [
+    {
+      "id": "firmware",
+      "title": {
+        "en": "Firmware images",
+        "tr": "Ürün yazılımı dosyaları"
+      },
+      "kind": "installers",
+      "safety": "review",
+      "match": "file",
+      "paths": [
+        "Library/Group Containers/K36BKF7T3D.group.com.apple.configurator/Library/Caches/Firmware/*.ipsw"
+      ],
+      "when": {
+        "minBytes": 52428800
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "Apple Configurator downloads the image again when a device is restored or updated."
+      },
+      "evidence": [
+        "https://support.apple.com/en-ug/100862",
+        "Apple's support article names this Firmware cache folder; the Configurator group container also holds blueprints and profiles, which are not named."
+      ],
+      "examples": {
+        "match": [
+          "Library/Group Containers/K36BKF7T3D.group.com.apple.configurator/Library/Caches/Firmware/iPhone17,1_26.0_Restore.ipsw"
+        ],
+        "noMatch": [
+          "Library/Group Containers/K36BKF7T3D.group.com.apple.configurator/Library/Blueprints"
+        ]
+      }
+    }
+  ]
+}

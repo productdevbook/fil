@@ -1,0 +1,124 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "dropbox",
+  "name": "Dropbox",
+  "bundleIds": [
+    "com.getdropbox.dropbox",
+    "com.dropbox"
+  ],
+  "homepage": "https://www.dropbox.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Web caches, logs and updater files of the Dropbox app. Your Dropbox folder and its contents are never touched.",
+    "tr": "Dropbox uygulamasının web önbellekleri, günlükleri ve güncelleyici dosyaları. Dropbox klasörünüze ve içeriğine dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "web-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Dropbox/Cache",
+        "Library/Application Support/Dropbox/Code Cache",
+        "Library/Application Support/Dropbox/GPUCache",
+        "Library/Application Support/Dropbox/DawnGraphiteCache",
+        "Library/Application Support/Dropbox/DawnWebGPUCache"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Dropbox's desktop UI rebuilds its Chromium caches on next launch; synced files are not stored here."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "Seen on this Mac: Application Support/Dropbox holds Cache, Code Cache, GPUCache next to Local Storage and Preferences, which are not named."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Dropbox/Cache",
+          "Library/Application Support/Dropbox/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Dropbox/Local Storage",
+          "Library/Application Support/Dropbox/Preferences",
+          "Library/Application Support/Dropbox/Partitions"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs and crash reports",
+        "tr": "Günlükler ve çökme raporları"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        ".dropbox/logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Dropbox writes new logs when it runs."
+      },
+      "evidence": [
+        "Seen on this Mac: ~/.dropbox/logs holds only log files, while instance1 and instance_db hold account state and are not named."
+      ],
+      "examples": {
+        "match": [
+          ".dropbox/logs"
+        ],
+        "noMatch": [
+          ".dropbox/instance1",
+          ".dropbox/instance_db",
+          ".dropbox/host.db"
+        ]
+      }
+    },
+    {
+      "id": "updater",
+      "title": {
+        "en": "Updater files",
+        "tr": "Güncelleyici dosyaları"
+      },
+      "kind": "update-downloads",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Dropbox/DropboxUpdater",
+        "Library/Caches/com.dropbox.DropboxUpdater",
+        "Library/Caches/com.getdropbox.DropboxMetaInstaller",
+        "Library/Caches/DropboxUpdateClient"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The updater downloads the next Dropbox version again when one is available."
+      },
+      "evidence": [
+        "Names are the updater's own; review because the Application Support updater folder also holds installer state."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.dropbox.DropboxUpdater",
+          "Library/Application Support/Dropbox/DropboxUpdater"
+        ],
+        "noMatch": [
+          "Library/Application Support/Dropbox/Dropbox"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "battle-net",
+  "name": "Battle.net",
+  "bundleIds": [
+    "net.battle.app"
+  ],
+  "homepage": "https://www.blizzard.com/apps/battle.net/desktop",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Cache and logs of the Battle.net launcher. Installed games and saves are never touched.",
+    "tr": "Battle.net başlatıcısının önbelleği ve günlükleri. Kurulu oyunlara ve kayıtlara dokunulmaz."
+  },
+  "entries": [
+    {
+      "id": "cache-and-logs",
+      "title": {
+        "en": "Cache and logs",
+        "tr": "Önbellek ve günlükler"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Battle.net/Cache",
+        "Library/Application Support/Battle.net/Logs"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "The launcher downloads its UI data and writes new logs at the next start."
+      },
+      "evidence": [
+        "Blizzard support's reset steps for the launcher delete its Battle.net cache folder (paths unconfirmed on this Mac, so review)."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Battle.net/Cache",
+          "Library/Application Support/Battle.net/Logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Battle.net/Battle.net.config"
+        ]
+      }
+    }
+  ]
+}
