@@ -79,6 +79,12 @@ dev_t; let ino: ino_t }`, filled by `RuleContext.make` from the `lstat` it alrea
 (`Model.swift:144-145`). Nil for external candidates (`makeExternal`). Init parameter `fileID: FileID? = nil`.
 Used by the trash re-check (§7.2).
 
+**[New]** (F-083) New stored field `group: CandidateGroup?` (init default `nil`): the project group a
+`project-artifacts` folder belongs to (§12.6.2). `public struct CandidateGroup: Sendable, Hashable { id: String;
+label: String; kind: ArtifactKind; root: String; daysSinceChange: Int }`. A group is a way to show and select
+candidates together; it is never a removal target itself: every member keeps its own `path`, `fileID`, id and Trash
+re-check, and `group.root` is never moved.
+
 ### 3.4 Ids
 
 - **[Exists]** Tree candidates: `"<rule id>:<path relative to home>"`, e.g.
@@ -95,6 +101,9 @@ Used by the trash re-check (§7.2).
 - **[Change]** (M10) New rule ids `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`,
   `large-old-files`; run order in §12.11. File candidates use the same id form (path relative to home); items in the
   per-user cache folder use `C/<path relative to it>` (§12.4).
+- **[New]** (F-083) Group ids: `project-artifacts:<group root relative to home>#<kind>`, e.g.
+  `project-artifacts:work/sayfa/sayfa-depo-main/android#gradle` (`<kind>` from §12.6.1). A group id is a selector
+  (§8.1), not a candidate id; member ids do not change.
 
 ### 3.5 CandidateNote
 
@@ -105,7 +114,7 @@ Used by the trash re-check (§7.2).
 | `appRunning` | `app is running` | `app-caches` |
 | `macOSComponent` | `macOS component` | `app-caches` |
 | `emptyTrashInFinder` | `Empty the Trash in Finder` | `trash` |
-| `projectArtifact(kind:daysSinceManifest:)` | `<kind>, manifest untouched <n> days` | `project-artifacts` |
+| `projectArtifact(kind:daysSinceManifest:)` | `<kind>, project untouched <n> days` (days since the project's sources changed, §12.6; `Model.swift:38`) | `project-artifacts` |
 | `simulatorRuntime(name:)` | `<name>, no simulator uses it` | `simulator-runtimes` |
 | `dockerEstimate` | `size reported by Docker; its disk image shrinks later` | `docker` |
 | **[Change]** (#2) `customCacheLocation(tool:)` | `<tool> keeps its cache in a non-default folder` | `homebrew-cache`, `pkg-caches` |
@@ -113,9 +122,9 @@ Used by the trash re-check (§7.2).
 | **[New]** (F-077) `installer(daysSinceAdded:)` | `downloaded <n> days ago` | `old-installers` |
 | **[New]** (F-077) `largeOld(daysUntouched:)` | `untouched <n> days` | `large-old-files` |
 | **[New]** (F-078) `androidSystemImage(name:)` | `<name>, no emulator uses it` | `android-system-images` |
-| **[Change]** (F-075) `projectArtifact(kind:daysSinceManifest:)` | `<kind>, project untouched <n> days` (days since the project's sources changed, §12.6) | `project-artifacts` |
 
-Spec said the project note is "untouched 143 days" and the Docker note "the Docker disk image shrinks later".
+Spec said the project note is "untouched 143 days" and the Docker note "the Docker disk image shrinks later". Before
+F-075 the project note was `<kind>, manifest untouched <n> days` (days since the sibling manifest changed).
 
 ### 3.6 Rule and RuleContext
 
@@ -341,6 +350,14 @@ Candidates, in this order: the tool-reported locations of npm, pnpm, yarn, go, p
 
 Spec named pip `pip` in places; the tool name (and `tool-paths.json` key) is `pip3`.
 
+**[Change]** (F-083) npm gives a second candidate: `<reported>/_npx` (default `.npm/_npx`), npx's cache of packages
+it downloaded to run once (`<hash>/node_modules`, `<hash>/package.json`). One candidate for the whole folder, safety
+`review`, Trash; npx downloads a package again when it is run again. `_npx` joins npm's `exactMarkers`, so the
+location check of §6.7.2 accepts it. The tool-path cache key does not change (same query, same answer). Because
+`pkg-caches` runs before `project-artifacts`, the claim (§4.2) keeps `<hash>/node_modules` out of that rule even for a
+custom npm cache folder outside the hidden tool homes of §12.6.3. Seen on the owner's Mac: `~/.npm/_npx/*/node_modules`
+listed as projects.
+
 #### 6.7.2 Parsing and location checks
 
 - **[Exists]** Parse (`Tools.swift:168-173`): stdout split on newlines, each line trimmed, empty lines
@@ -439,7 +456,15 @@ first: §12.6.
 **[Change] (F-038)** Matches under `~/.Trash` are skipped: those projects are already in the Trash and are
 reported once by the info-only `trash` candidate. Closes the open question in "As built".
 
-- **[Exists]** (`Rules.swift:85-114`) Detection: every live tree node in id order (a parent before its
+**[Exists]** (F-075, `ProjectArtifacts.swift`) The table below and the manifest `lstat` are gone; detection, the git
+check, staleness and order are as in §12.6. The note is `<kind>, project untouched <n> days`, where `<n>` is days
+since the newest change of the project's own files (matched folders and `.git` left out; `lstat` of the project folder
+when it holds no files), not since the manifest changed. **[Change] (F-083)** project groups, ranking and tool homes:
+§12.6.2–§12.6.4.
+
+Before F-075:
+
+- (`Rules.swift:85-114`) Detection: every live tree node in id order (a parent before its
   children), anywhere under home, named:
 
   | Directory | Required manifest | Where |
@@ -581,7 +606,9 @@ already ran for an earlier item), `nothingToDo` (`removal == .none`), `failed(Fa
 
 **[Exists]** (`Engine.swift:114-130`) For each selector, in order:
 
-1. Candidates whose `id` equals it (careful included).
+1. Candidates whose `id` equals it (careful included). **[New]** (F-083) If none: the members of the project
+   group whose id equals it (§3.4), in listing order, minus `careful` ones (none today: all are `review`), which go
+   to `leftOut`.
 2. If none: the rule's candidates whose `ruleId` equals it, minus `careful` ones, which go to `leftOut`. A
    rule whose candidates are all careful selects nothing and does not throw.
 3. If neither matched: throw `NoMatch` ("nothing matches '<selector>'"); the CLI prints it and exits 1.
@@ -617,6 +644,8 @@ fil clean <candidate-id|rule-id>... [--home DIR] [--yes] [--timings] [--no-color
   `Skipped: <line>` per `skippedCommands` entry; then `Total removable` (excluding info-only) and elapsed time.
   `--json`: `{ "home", "candidates": [{ "id", "rule", "path", "bytes", "safety", "note" (string or null),
   "removal" ("trash", "info only", or argv joined by spaces) }] }`, sorted keys.
+- **[Change]** (F-083) A project group (§12.6.2) prints as one line and members only with `--expand`; JSON gains
+  `candidates[].group` and a top-level `groups` array. Chapter 05 §5.3, §5.4, §6.
 - **[Exists]** `fil clean` without `--yes` is a dry run and changes nothing. With `--yes` each outcome prints
   one line (`✓`, `-`, `✗ failed: <reason>`); careful items a rule id left out are listed afterwards with
   "name a candidate id to remove it"; exit 2 if any item failed. `clean` without selectors exits 1.
@@ -758,7 +787,8 @@ Rules of the whole milestone:
   A seam (`@Sendable (String) -> Bool`) so tests fake it. Called only for candidates that passed every other check,
   so its cost (one walk of the process table per call) is paid a few hundred times at most; `fil list --timings`
   shows it in the rule's time. A candidate in use is **not reported** (it would come back at once and the owning
-  app may break).
+  app may break). **As built** (F-072) it is a prefix match over a once-per-run snapshot, not
+  `proc_listpidspath`: §12.15.
 - **[New]** (F-072) **Excluded subtrees** for the generic rules (`app-data-caches`, `tagged-caches`,
   `project-artifacts`, `large-old-files`, `old-installers`), relative to home: `.Trash`, `.android`, `.orbstack`,
   `.docker`, `.lima`, `.colima`, `.vagrant.d`, `Library/Containers/com.utmapp.*` (UTM, its QEMU helper),
@@ -875,7 +905,98 @@ markers come from the folder facts (§12.1); no `lstat` per candidate except the
   now days since the project's sources changed, text `<kind>, project untouched <n> days`.
 - **Order.** `Cleanup.scan` sorts all candidates by `bytes`, except `project-artifacts`, which come stalest first
   (then by `bytes`). CLI and app list per rule in the order given, so the user sees stale projects first.
+  **[Change]** (F-083) replaced by the ranking of §12.6.4.
 - Safety `review` for all (as today). Removal Trash.
+
+**[Change]** (F-083) What the owner's home showed after F-075: `fil list` found 54.1 GB in 904 items (825 Gradle
+`build`, 37 `.gradle`, 30 `node_modules`, 9 `__pycache__`, 3 `.build`). 825 per-module Gradle `build` folders of
+2–65 MB each (`~/work/sayfa/sayfa-depo-main/android/feature/*/impl/build`) flood the list; stalest-first puts 1–3 MB
+items on top; npx's cache (`~/.npm/_npx/<hash>/node_modules`) and tool environments
+(`~/.config/gcloud/virtenv/…/__pycache__`) were listed as projects. §12.6.1–§12.6.4 fix this; detection, the git
+check and staleness above stay as they are.
+
+#### 12.6.1 Artifact kinds
+
+**[New]** (F-083) `Rules.isArtifact` becomes `Rules.artifactKind(name:parent:own:siblings:) -> ArtifactKind?` (same
+conditions, same precedence: for `build`, Gradle before Flutter / Dart before Xcode; for `target`, Cargo before Maven).
+`public enum ArtifactKind: String { js, cargo, maven, gradle, dart, cocoapods, swiftpm, python, xcode }`, raw value
+used in group ids; display names `JavaScript`, `Cargo`, `Maven`, `Gradle`, `Flutter / Dart`, `CocoaPods`, `SwiftPM`,
+`Python`, `Xcode` (not localized: tool names).
+
+| Kind | Folders (rows of the table above) |
+|---|---|
+| `js` | `node_modules`, `.next`, `.nuxt`, `.output`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.angular` |
+| `cargo` / `maven` | `target` |
+| `gradle` | `build`, `.gradle` (Gradle markers) |
+| `dart` | `build`, `.dart_tool` (`pubspec.yaml`) |
+| `cocoapods` | `Pods` |
+| `swiftpm` | `.build` |
+| `python` | `.venv`, `venv`, `__pycache__` |
+| `xcode` | `DerivedData`, `build` (Xcode sibling) |
+
+The member note does not change: `projectArtifact(kind: <folder name>, …)`.
+
+#### 12.6.2 Project groups
+
+**[New]** (F-083) Candidates of one project and one kind are shown and selected as one line.
+
+- **Group root** of a candidate, first that applies:
+  1. kind `gradle`: the nearest folder, from the project folder (the match's parent) upward, with the
+     `settings.gradle` or `settings.gradle.kts` marker bit (§12.1); the search stops at the repository root
+     (inclusive) inside a repository, and below home outside one. Gradle's settings file names the build, so every
+     module of one build shares it.
+  2. the repository root (the folder the git check of §12.6 already found for this match), unless it is home
+     itself (a dotfiles repository in `~` groups nothing): a monorepo's workspace packages
+     (`packages/*/node_modules`), Python packages (`**/__pycache__`) and other kinds share it.
+  3. otherwise the project folder itself (no grouping beyond one project).
+  Cargo and SwiftPM put one `target` / `.build` at the workspace root, so they rarely form groups; no rule of their
+  own is needed. No `package.json` is read to find npm workspaces (rule 2 covers them inside a repository).
+- **Group**: the final candidates (after git, claims, in-use and the 1 MiB minimum) with the same root and kind. At
+  least **2** members make a group; a single candidate keeps `group = nil` and shows as today.
+- `CandidateGroup` (§3.3): `id` `project-artifacts:<root relative to home>#<kind raw value>` (§3.4; stable while the
+  root and kind exist; member ids unchanged); `root` absolute path; `kind`; `label`: inside a repository the
+  repository folder's name, followed by `/<root relative to the repository>` when they differ
+  (`sayfa-depo-main/android`); outside a repository `<parent folder name>/<root folder name>`, or the root's name when
+  its parent is home; `daysSinceChange`: the root's own staleness, from the same reverse pass as the members' (the
+  newest file below the root, matched folders and `.git` left out), so one recently edited `settings.gradle.kts` makes
+  the whole group recent.
+- Group bytes = sum of the members (top-most matches never overlap); count = number of members.
+- Display line (CLI and app): `<label> · <Kind> · <n> folders`, size, safety (`review`), note
+  `project untouched <n> days` from `daysSinceChange`. Example: `sayfa-depo-main/android · Gradle · 40 folders`,
+  1.8 GB.
+- Cleaning a group cleans each member exactly as a single candidate (Trash re-check §7.2 per member, one outcome per
+  member). The group root and anything outside the members are never moved. A member that fails does not stop the
+  others.
+- Selecting: `fil clean <group id>` selects every member (§8.1); a member's own id selects that folder alone. In the
+  app the group row's checkbox is `CleanupSelection.state(of: members)` / `toggleGroup(members)` and expanding it
+  shows the members with their own checkboxes (§12.12).
+
+#### 12.6.3 Tool homes are not projects
+
+**[New]** (F-083) `project-artifacts` skips (and does not descend into) every folder whose path relative to home
+starts with a **hidden component** (`.<name>/…`: `.config`, `.local`, `.cache`, `.npm`, `.nvm`, `.pyenv`, `.rbenv`,
+`.cargo`, `.rustup`, `.pub-cache`, `.bun`, `.deno`, `.vscode`, `.cursor`, `.claude`, `.gradle`, `.m2`, …), or with one
+of the non-hidden tool homes `go`, `miniconda3`, `miniforge3`, `mambaforge`, `anaconda3`. These folders hold
+installed tools and their environments (`~/.config/gcloud/virtenv`, pipx venvs in `~/.local/pipx`, npm inside
+`~/.nvm/versions/node/*/lib/node_modules`, editor extensions with their own `node_modules`), not the user's projects;
+removing them breaks the tool. The check is on the first component only: a hidden folder deeper down (`~/work/app/.venv`,
+`~/work/.experiments/x/node_modules`) is matched as before. Replaces the special case `~/.gradle`. The list is
+`Rules.toolHomes` (non-hidden names); other rules are not affected (`tagged-caches` still finds `~/.cache/<tool>`,
+`pkg-caches` its fixed paths). The npx cache becomes a `pkg-caches` item (§6.7.1).
+
+#### 12.6.4 Ranking
+
+**[New]** (F-083) Replaces "stalest first". The unit is a group or a candidate without a group; its days are the
+group's `daysSinceChange` or the candidate's note days.
+
+1. Staleness bucket: **stale** (untouched 90 days or more), then **idle** (30–89 days), then **recent** (under 30).
+2. Within a bucket: unit bytes, largest first; ties by id.
+3. Members of a group: adjacent, after their group's position, largest first, ties by id.
+
+One sentence for the user (in the chapter and 05, not on each row): "Projects you have not touched for three months
+come first, largest first; then those idle for a month; recently changed projects last." `Cleanup.orderForListing`
+keeps the slots of `project-artifacts` (other rules stay largest first) and fills them in this order. On the owner's
+home the top of the list becomes the large stale Gradle builds instead of 1–3 MB folders.
 
 ### 12.7 `large-old-files` and `old-installers`
 
@@ -966,6 +1087,20 @@ in `Sources/FilApp`, for each new rule and note: `rule.<id>.title` and `rule.<id
 (`CleanupView.swift:224`, an exhaustive `switch`: a new `CandidateNote` case does not compile without it). No AppCore
 change; file candidates and the `C` root go through `Cleanup.executeReporting` as before.
 
+**[Change]** (F-083) Project groups in the app:
+
+- AppCore: `CleanupGroup` gains `rows: [CleanupRow]`, built from `items` in their order:
+  `enum CleanupRow { case item(Candidate); case project(CandidateGroup, [Candidate]) }` (members adjacent, §12.6.4).
+  `items`, `bytes` and the rule group's checkbox are unchanged (they still cover every member).
+- FilApp: a `.project` row is a `DisclosureGroup`, collapsed by default: checkbox (`state(of: members)`, click →
+  `toggleGroup(members)`), `<label> · <Kind> · <n> folders` (`%@ · %@ · %lld folders`, plural rule in the String
+  Catalog with `tr`), size, the note `project untouched <n> days` (the existing `projectArtifact` string's second
+  part, as `CandidateText` gives it). Expanded: one ordinary row per member with its own checkbox. Context menu on the
+  group row: Reveal in Finder and Show in Disk Map on `group.root`.
+- Confirmation sheet and progress (09 §9.3, §9.4): a group appears as one line `<label> · <Kind> · <n> folders` with
+  its total; progress fills per member and the group line reads "Moved <k> of <n> folders" with the failed members
+  listed under it. `RemovalPlan.items` still lists every member, so `executeReporting` is unchanged.
+
 ### 12.13 Tests (fixtures only)
 
 All in `Tests/CleanCoreTests` (new `GenericRulesTests.swift`) and `Tests/ScanCoreTests`, on fixtures from
@@ -986,6 +1121,15 @@ fake `isInUse`, fake `CommandRunner` for git, fixture `userCacheRoot`.
 | `old-installers`: `.dmg` added 40 days ago → candidate; 10 days → not; `.DMG` matches; `.dmg` inside `Foo.app` → not; `large-old-files`: 600 MiB untouched 200 days → candidate; accessed 10 days ago → not; hidden path, `Library`, `.qcow2`, hard link, clone → not; 201 files → 200 | §12.7 | F-077 |
 | SDK with two images, one named by an AVD (relative with trailing `/`; absolute below the SDK; `path=` outside `~/.android/avd`; `gradle-managed`) → only the other; AVD without `config.ini` or without `image.sysdir` → nothing | §12.8 | F-078 |
 | `SwiftUI.Drag` 2 days old → safe, 1 hour → review; runtime `displayName` with and without a variant; slug unchanged | §12.9 | F-079 |
+| Gradle build: a root with `settings.gradle.kts` and `.gradle`, five modules `feature/<x>/impl` each with `build.gradle.kts` and a 2 MiB `build`: one group, id `project-artifacts:<root>#gradle`, 6 members, bytes = sum, label `<parent>/<root>`; member ids equal those of F-075; a second build with its own settings file → a second group | §12.6.2 | F-083 |
+| a single match → `group == nil`; a repository (fake git lists nothing) with `node_modules` at its root and in `packages/a`, `packages/b` → one `js` group at the repository root, label the repository's name; the same repository with `android/settings.gradle` and two module `build` folders → a separate `gradle` group labelled `<repo>/android`; a repository rooted at home → no group by rule 2 | §12.6.2 | F-083 |
+| `build` next to Gradle, `pubspec.yaml` and an `.xcodeproj` gets kinds `gradle`, `dart`, `xcode`; `target` with `Cargo.toml` and `pom.xml` → `cargo` | §12.6.1 | F-083 |
+| group root with a file touched 2 days ago while every module is 400 days old → the group's `daysSinceChange` is 2 and it ranks in the recent bucket | §12.6.2 | F-083 |
+| ranking: A 2 MiB 400 days, B 5 GiB 100 days, C 3 GiB 10 days, group D 1 GiB 200 days (3 members) → order B, D, D's members, A, C; other rules stay largest first | §12.6.4 | F-083 |
+| `resolve`: the group id selects its members in order; a member id selects one; execute (fake Trasher) moves exactly the members and never the root; a member swapped for a symlink → that one `pathChanged`, the others `trashed` | §8.1, §12.6.2 | F-083 |
+| tool homes: `.npm/_npx/abc/node_modules`, `.config/gcloud/virtenv/lib/x/__pycache__`, `.local/pipx/venvs/y/…/__pycache__`, `.nvm/versions/node/v22/lib/node_modules/npm/node_modules`, `.vscode/extensions/e/node_modules`, `go/pkg/mod/m/node_modules`, `miniconda3/lib/__pycache__` → no `project-artifacts` candidate; `work/.exp/app/node_modules` and `work/app/.venv` still are | §12.6.3 | F-083 |
+| `pkg-caches`: default `.npm/_npx` with content → one candidate `pkg-caches:.npm/_npx`, review; npm reporting a custom cache folder → `<it>/_npx`; no `_npx` → none; `_cacache` unchanged | §6.7.1 | F-083 |
+| CLI golden output (fixture): group line, `--expand` member lines, `--json` `group` keys and `groups` array; `fil clean <group id>` dry run; AppCore: `CleanupGroup.rows` gives a `.project` row, `toggleGroup(members)` checks all members, `RemovalPlan.items` has every member | 05 §5, §6; §12.12 | F-083 |
 
 `CatalogTests` and `CompletionTests` must pass after each item (they check every rule in `Rules.all`).
 
@@ -1016,6 +1160,14 @@ The owner confirms or reverts each in F-082. A reverted decision changes this se
 - **D32** The Maestro output folder (12 GB) gets no rule of its own (D23); its big runs are not reachable by
   `large-old-files` (hidden folder) either. Open question 5.
 
+- **D33** (F-083) `project-artifacts` shows one line per project group: a Gradle build (its settings folder), else a
+  git repository, else one project; at least two folders. Members are cleaned one by one, never the root.
+- **D34** (F-083) Project ranking: untouched 90 days or more, then 30–89, then under 30; within each, largest first.
+- **D35** (F-083) Tool homes are not projects: `project-artifacts` skips every top-level hidden folder of home and
+  `go`, `miniconda3`, `miniforge3`, `mambaforge`, `anaconda3`. A project kept in such a folder (`~/.dotfiles`) is not
+  listed.
+- **D36** (F-083) npx's cache (`<npm cache>/_npx`) is one `pkg-caches` item, `review`.
+
 Open questions:
 
 1. AVD and SDK folders outside the defaults (`ANDROID_AVD_HOME`, `ANDROID_HOME`): only the defaults for now; the app
@@ -1027,6 +1179,40 @@ Open questions:
 4. `~/.gradle/wrapper/dists` and `~/.gradle/jdks`: add to `pkg-caches` as `review`?
 5. Hidden tool output folders such as `~/.maestro/tests`: a generic "big folder of timestamped runs" rule, or leave
    them to the Disk Map?
+6. (F-083) Should the stale bucket hide units under 10 MB behind "and <n> small projects" in the CLI? For now no:
+   every unit is listed, small ones last within their bucket.
+
+### 12.15 As built (F-072–F-075)
+
+From the commits `e8afdee`, `11d9ea2` (F-072), `ada8207` (F-073), `a7a4139` (F-074), `7782285` (F-075):
+
+- **In-use check** (F-072, `OpenPaths.swift`). Not `proc_listpidspath` (it matches the exact path only, so a folder
+  with an open file or a working directory below it counted as free). Once per rule run, every process of this user
+  is read: current directory, root directory and open vnode descriptors, into a sorted, deduplicated list of real
+  paths. A candidate is in use when one of them is its real path or lies below it (`/` boundary). Mapped files
+  (dylibs, memory-mapped databases) are **not** read: walking every process's regions cost about 6 s on the owner's
+  Mac, and an app that maps a file also keeps its directory or other files open. Processes of other users and
+  processes that answer `EPERM` are skipped; an unreadable process list counts everything as in use. D25 holds with
+  this meaning.
+- **Excluded subtrees** (F-072): a generic folder candidate that contains an excluded package or subtree is dropped
+  (checked on the scan tree); subtree patterns match case-insensitively.
+- **`app-data-caches` A–D** (F-073): grouped per owner with the 50 MiB threshold; an owner whose app runs is skipped,
+  matched by bundle id, helper id, group-container suffix or app name.
+- **Location E** (F-074, `UserCaches.swift`, `AppDataCaches.swift`). Each cache is measured with `Scanner.scan`; its
+  newest file change is kept, and a cache changed in the last **7 days** is `review`, not `safe` (it may belong to an
+  app running under another id). Running apps are found by executable path: for every process `proc_pidpath`, then
+  the `CFBundleIdentifier` of each `.app` folder on that path and of each helper app directly in the outermost app's
+  `Contents/Frameworks` (catches Electron helpers such as `com.<vendor>.Electron.helper`). `execute` takes `C` as a
+  second re-check root and moves only those three folder names. Nothing else under `/var/folders` is read.
+- **`project-artifacts`** (F-075, `ProjectArtifacts.swift`). Markers from the scan, no manifest `lstat`. git runs
+  through the tool queries' `CommandRunner` (`ToolQueries`), `git` from `ToolLocator`; environment
+  `GIT_OPTIONAL_LOCKS=0` and `GIT_LITERAL_PATHSPECS=1` (a folder name with `*` or `?` is taken literally), `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE` removed; batches of 200 paths, 4 at a time, 3 s timeout. git missing gives
+  **one** line `git not found; build folders inside repositories are not listed` (not one per repository); a failing
+  or slow repository gives its own `git ls-files in ~/<repo>: <reason>; its build folders are not listed`; not the
+  real home: no line of its own (the run's `external commands` line says why). A match needs at least **1 MiB**
+  (`totalAlloc`) to be a candidate, checked before git; a smaller match still stops the descent. A project folder
+  without files of its own anywhere uses its own `lstat` mtime. Note text `<kind>, project untouched <n> days`.
 
 ## As built
 
@@ -1043,6 +1229,9 @@ Open questions:
 - M10: folder facts (`DirMarker` bits, `newestModified`), large-file table (`LargeFile`, `largeFileMin`), file
   candidate (`isFile`), in-use check (`isInUse`), excluded subtrees, owner label, Chromium data folder, per-user cache
   folder `C` (`userCacheRoot`), CACHEDIR.TAG signature, staleness (`daysSinceChange`).
+- F-083: `ArtifactKind`, project group (`CandidateGroup`: `id`, `label`, `kind`, `root`, `daysSinceChange`), group
+  root, group id `project-artifacts:<root relative to home>#<kind>`, staleness buckets (stale, idle, recent), tool
+  homes (`Rules.toolHomes`), `CleanupRow` (AppCore).
 - `CandidateNote` cases: `appRunning`, `macOSComponent`, `emptyTrashInFinder`, `projectArtifact`,
   `simulatorRuntime`, `dockerEstimate`, `customCacheLocation` (new, #2).
 - `skippedCommands`: one line per tool that was skipped, failed or timed out.

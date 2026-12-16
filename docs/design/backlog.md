@@ -886,6 +886,31 @@ M9 pull request). Owner decision: virtual machines and emulators are left alone 
 - **Area** design · **Owner** owner (issue written by designer) · **Priority** P1 · **Depends on** — · **Chapters**
   04 §12.14
 - **Acceptance**
-  - One issue lists D22–D32 and the open questions of 04 §12.14, each with the choice made for now and "Confirm or
+  - One issue lists D22–D36 and the open questions of 04 §12.14, each with the choice made for now and "Confirm or
     revert"; it says that virtual machines and emulators are excluded by owner decision.
   - Closed when the owner has confirmed or reverted each; a reverted decision changes 04 §12 first.
+
+### F-083 · CleanCore: project groups, size-and-staleness ranking, tool homes out of `project-artifacts`
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-075 · **Chapters** 04 §3.3, §3.4,
+  §6.7.1, §8.1, §12.6.1–§12.6.4, §12.12, §12.13, §12.15; 05 §5.2–§5.4, §6.1–§6.4; 09 §9.2
+- Why: on the owner's home `fil list` shows 904 `project-artifacts` items (825 per-module Gradle `build` folders of
+  2–65 MB), 1–3 MB items first, npx's cache and `~/.config` tool environments as projects.
+- **Acceptance**
+  - `ArtifactKind` from `Rules.artifactKind`; `Candidate.group: CandidateGroup?`; groups by root (Gradle settings
+    folder, else repository unless it is home, else the project) and kind, at least 2 members; group id
+    `project-artifacts:<root>#<kind>`; member ids unchanged; `daysSinceChange` of the root from the same reverse pass.
+  - Ranking of 04 §12.6.4 in `Cleanup.orderForListing` (buckets 90 / 30 days, then bytes, members adjacent).
+  - Tool homes (top-level hidden folders, `Rules.toolHomes`) never give a `project-artifacts` candidate; the
+    `~/.gradle` special case is gone; `pkg-caches` reports `<npm cache>/_npx` as one `review` item.
+  - `Cleanup.resolve` accepts group ids; `fil list` prints one line per group, `--expand` the members; `--json` adds
+    `candidates[].group` and `groups`; `clean` prints one line per group; app: `CleanupGroup.rows`, a collapsed
+    group row with tri-state checkbox, `%@ · %@ · %lld folders` in the String Catalog with `tr`.
+  - `swift test` passes, with the F-083 tests of 04 §12.13; `CatalogTests` and `CompletionTests` pass.
+  - On the owner's home (orchestrator), with `fil list --json > /tmp/l.json`:
+    `jq --arg h "$HOME/." '[.candidates[]|select(.rule=="project-artifacts" and (.path|startswith($h)))]|length' /tmp/l.json`
+    prints `0`; `jq '[.candidates[]|select(.id=="pkg-caches:.npm/_npx")]|length' /tmp/l.json` prints `1`;
+    `fil list --no-color | grep -c 'id project-artifacts:'` is under 60;
+    `jq '(.candidates|map(select(.rule=="project-artifacts"))|.[0]) as $c | if $c.group then (.groups[]|select(.id==$c.group).bytes) else $c.bytes end >= 104857600' /tmp/l.json`
+    prints `true`; `fil clean <a group id>` (dry run) lists all its members, and after `--yes` the group root still
+    exists (`test -d`).

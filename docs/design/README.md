@@ -18,7 +18,7 @@ The design is the source of every issue: to change a rule, change the chapter fi
 | [08 · Roadmap](08-roadmap.md) | Milestones in build order |
 | [09 · App](09-app.md) | Fil.app: targets, scan flow and last-known labels, Disk Map, Cleanup tab, Move to Trash, Full Disk Access, light mode, localization, bundle, release and cask |
 | [10 · Space back](10-space-back.md) | M9: stopping a scan or update, free space, the Trash size, Empty Trash through Finder, freed-space feedback |
-| [Backlog](backlog.md) | Every work item, `F-001`…`F-082` |
+| [Backlog](backlog.md) | Every work item, `F-001`…`F-083` |
 
 ## Status tags
 
@@ -133,7 +133,10 @@ M10 (chapter 04 §12): rule ids `android-system-images`, `tagged-caches`, `app-d
 (`LargeFile`, `largeFileMin`); file candidate (`Candidate.isFile`); in-use check (`isInUse`); excluded subtrees
 (virtual machines, emulators, packages); owner label (`appData(app:)`); Chromium data folder; per-user cache folder
 `C` (`DARWIN_USER_CACHE_DIR`, `userCacheRoot`); CACHEDIR.TAG signature; project staleness (days since the sources
-changed).
+changed). F-083: artifact kind (`ArtifactKind`: `js`, `cargo`, `maven`, `gradle`, `dart`, `cocoapods`, `swiftpm`,
+`python`, `xcode`); project group (`CandidateGroup`, group root, group id `project-artifacts:<root>#<kind>`, a
+selector, never a removal target); staleness buckets (stale ≥ 90 days, idle 30–89, recent < 30); tool homes
+(`Rules.toolHomes`; top-level hidden folders of home); npx cache (`<npm cache>/_npx`).
 
 ### CLI
 
