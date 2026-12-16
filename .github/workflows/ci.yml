@@ -40,28 +40,40 @@ jobs:
 
       - name: Lint rule packs
         # Docs 11 section 9.4: all packs together, so overlaps between packs are caught. Errors fail the job
-        # (non-zero exit); warnings become annotations on the pack file. No path filter on this workflow, so a
+        # (non-zero exit) and become annotations on the pack file; warnings are counted in a notice and stay in
+        # the log (GitHub shows at most 10 warning annotations per step). No path filter on this workflow, so a
         # pull request that only touches rules/ runs it as well.
+        # Everything is written to a file first and printed by one external `cat`: hundreds of `echo` builtins
+        # into the runner's pipe failed with "echo: write error: Interrupted system call" (bash has signal
+        # handlers, so a blocked write can return EINTR; `cat` installs none).
         shell: bash
         run: |
           shopt -s nullglob
           packs=(rules/packs/*.json)
           if (( ${#packs[@]} == 0 )); then echo "::error::no rule packs in rules/packs"; exit 1; fi
+          lint=$RUNNER_TEMP/lint.txt
+          report=$RUNNER_TEMP/lint-report.txt
           status=0
-          .build/release/fil rules lint "${packs[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/lint.txt"
+          .build/release/fil rules lint "${packs[@]}" > "$lint" 2>&1 || status=$?
           # Lines look like `<file>: <json path>: warning|error: <message>`.
-          while IFS= read -r line; do
-            file=${line%%: *}
-            rest=${line#*: }
-            msg=${rest#*: }
-            level=warning
-            [[ $msg == error:* ]] && level=error
-            msg=${msg#*: }
-            msg=${msg//'%'/%25}
-            echo "::$level file=$file,title=Rule pack lint::${rest%%: *}: $msg"
-          done < <(grep -E '^[^ ]+\.json: .*: (warning|error): ' "$RUNNER_TEMP/lint.txt" || true)
-          exit "$status"
+          awk '
+            /^[^ ]+\.json: .*: error: / {
+              i = index($0, ": "); file = substr($0, 1, i - 1); rest = substr($0, i + 2)
+              j = index(rest, ": error: "); path = substr(rest, 1, j - 1); msg = substr(rest, j + 9)
+              gsub(/%/, "%25", msg); gsub(/\r/, "%0D", msg)
+              errors[++n] = sprintf("::error file=%s,title=Rule pack lint::%s: %s", file, path, msg)
+            }
+            /^[^ ]+\.json: .*: warning: / { w++ }
+            END {
+              print "::group::fil rules lint"
+              while ((getline line < lintfile) > 0) print line
+              print "::endgroup::"
+              for (k = 1; k <= n; k++) print errors[k]
+              if (w > 0) printf "::notice title=Rule pack lint::%d warnings; see the log of this step\n", w
+            }
+          ' lintfile="$lint" "$lint" > "$report"
+          cat "$report"
+          if (( status != 0 )); then exit "$status"; fi
 
       - name: Test
         # The incremental-update tests replay real FSEvents history (suite "Incremental update vs full scan
