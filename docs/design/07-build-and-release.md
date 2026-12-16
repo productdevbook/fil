@@ -36,9 +36,9 @@ dependency `https://github.com/apple/swift-system` at `1.8.1` (`869129b7bf4ecc57
   Apple Swift 6.4, target `arm64-apple-macosx27.0.0` on the maintainer's machine). The bundled `swift format`
   is available (`swift format --version` prints `main`).
 - **[Exists]** CI and release: GitHub-hosted runner label `xcode-27`, a preview image (macOS 27.0.1; Xcode 27.0,
-  27.1 RC, 27.2 beta; arm64), the only hosted image with the macOS 27 SDK. Preview images are outside the Actions
+  27.1, 27.2; arm64), the only hosted image with the macOS 27 SDK. Preview images are outside the Actions
   SLA. The `macos-*` labels (latest macOS 26) cannot build the package. Both workflows set
-  `DEVELOPER_DIR=/Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer`
+  `DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer`
   (`.github/workflows/ci.yml:17-21`, `release.yml:25`).
 - **[Change]** When Xcode 27.1 is released, the image path changes. Keep the path in one place per workflow
   (job-level or workflow-level `env.DEVELOPER_DIR`, as now) and let the "Toolchain" step fail loudly:
@@ -82,7 +82,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@<sha> # v4.x.y
         with:
@@ -434,7 +434,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
   test:

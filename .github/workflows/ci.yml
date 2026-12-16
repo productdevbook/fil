@@ -14,14 +14,14 @@ concurrency:
 jobs:
   build-and-test:
     # Fil targets macOS 27 and needs the macOS 27 SDK (Xcode 27). The only hosted image that has it is the
-    # `xcode-27` preview image (macOS 27.0.1, Xcode 27.0 / 27.1 RC / 27.2 beta; arm64), listed in
+    # `xcode-27` preview image (macOS 27.0.1, Xcode 27.0 / 27.1 / 27.2; arm64), listed in
     # https://github.com/actions/runner-images. Previews are outside the Actions SLA. The `macos-*` images
     # (latest: macOS 26) cannot build this package: its platform is macOS 27.
     runs-on: xcode-27
     timeout-minutes: 30
     env:
       # Same Xcode as local development. The image installs it at this path.
-      DEVELOPER_DIR: /Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

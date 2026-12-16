@@ -28,7 +28,7 @@ concurrency:
 
 # Same image as ci.yml: the only hosted one with the macOS 27 SDK.
 env:
-  DEVELOPER_DIR: /Applications/Xcode_27.1_Release_Candidate.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
   # Nothing is signed unless the release build and the unit tests pass on this commit.
