@@ -27,6 +27,8 @@ extension Rules {
     static let chromiumOfflineCopies = ["CacheStorage", "ScriptCache"]
     /// Per owner, the matched folders together must reach this before any is reported (D26).
     static let appDataThreshold: Int64 = 50 << 20
+    /// A location E cache changed within this many seconds is `review`, not `safe`.
+    static let recentChange: Double = 7 * 86_400
 
     private struct Match {
         let node: Int
@@ -58,7 +60,7 @@ extension Rules {
         return false
     }
 
-    static func appDataCaches(_ ctx: RuleContext) -> [Candidate] {
+    static func appDataCaches(_ ctx: RuleContext) async -> [Candidate] {
         var matches: [Match] = []
         let support = "Library/Application Support"
         for x in childrenOf(ctx, support) {
@@ -88,19 +90,43 @@ extension Rules {
                 Match(node: caches, owner: id, safety: .review, note: .appData(app: id), isGroup: true))
         }
 
+        // E: Metal shader caches in the per-user cache folder `C/<id>/` (§12.4), measured by the tool query.
+        let userCaches = await ctx.tools.userCaches.value.value.compactMap { item -> (UserCacheItem, String)? in
+            guard let slash = item.relative.firstIndex(of: "/") else { return nil }
+            return (item, String(item.relative[..<slash]))
+        }
+
         var totals: [String: Int64] = [:]
         for m in matches { totals[m.owner, default: 0] += ctx.tree.nodes[m.node].totalAlloc }
-        var runs: [String: Bool] = [:]
+        for (item, owner) in userCaches { totals[owner, default: 0] += item.bytes }
+        var known: [String: Bool] = [:]
+        func runs(_ owner: String, isGroup: Bool) -> Bool {
+            if let r = known[owner] { return r }
+            let r = ownerRuns(owner, isGroup: isGroup, ctx)
+            known[owner] = r
+            return r
+        }
         var out: [Candidate] = []
+        let now = Date().timeIntervalSince1970
         for m in matches where totals[m.owner, default: 0] >= appDataThreshold {
-            let running = runs[m.owner] ?? ownerRuns(m.owner, isGroup: m.isGroup, ctx)
-            runs[m.owner] = running
-            if running { continue }
+            if runs(m.owner, isGroup: m.isGroup) { continue }
             if let c = ctx.make(
                 rule: "app-data-caches", node: m.node, safety: m.safety, note: m.note, generic: true)
             {
                 out.append(c)
             }
+        }
+        for (item, owner) in userCaches where totals[owner, default: 0] >= appDataThreshold && item.bytes >= 1 << 20 {
+            if runs(owner, isGroup: false) || ctx.isInUse(item.path) { continue }
+            let apple = owner.hasPrefix("com.apple.")
+            // Metal maps its cache files, which the in-use check (open files) rarely sees: a cache written to
+            // recently may belong to an app that runs under another id, so it is not `safe`.
+            let recent = Double(item.newestModified) > now - recentChange
+            out.append(
+                Candidate(
+                    id: "app-data-caches:C/\(item.relative)", ruleId: "app-data-caches", path: item.path,
+                    bytes: item.bytes, safety: apple || recent ? .review : .safe, note: apple ? .macOSComponent : .appData(app: owner),
+                    removal: .trash, fileID: item.fileID))
         }
         return out
     }

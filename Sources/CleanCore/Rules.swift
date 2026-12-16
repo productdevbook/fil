@@ -92,7 +92,7 @@ public enum Rules {
             explanation:
                 "Temporary files that apps and websites keep inside their own data folders; they are made again when needed."
         ) { ctx in
-            appDataCaches(ctx)
+            await appDataCaches(ctx)
         },
         Rule(
             id: "logs", title: "Logs",

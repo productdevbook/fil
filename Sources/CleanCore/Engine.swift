@@ -161,11 +161,11 @@ public enum Cleanup {
     public static func execute(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
-        removalTimeout: Duration = .seconds(600)
+        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory()
     ) async -> [(Candidate, Outcome)] {
         await executeReporting(
             items, home: home, trasher: trasher, runner: runner,
-            removalTimeout: removalTimeout
+            removalTimeout: removalTimeout, userCacheRoot: userCacheRoot
         ).results
     }
 
@@ -174,7 +174,7 @@ public enum Cleanup {
     public static func executeReporting(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
-        removalTimeout: Duration = .seconds(600)
+        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory()
     )
         async -> (results: [(Candidate, Outcome)], stoppedEarly: Bool)
     {
@@ -216,7 +216,12 @@ public enum Cleanup {
             case .trash:
                 // Re-check right before moving (chapter 04 §7.2). A window remains between the last check and
                 // `trashItem`, which takes a path; the check after the move (§7.2 step 6) detects a swap there.
-                guard let id = c.fileID, stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id, isFile: c.isFile) else {
+                // The root is chosen by the path: home, or the per-user cache folder `C` for its Metal caches only
+                // (§12.4); anything else, `C` itself included, is refused.
+                guard let id = c.fileID,
+                    stillSameItem(path: c.path, home: home, homeDev: homeDev, id: id, isFile: c.isFile)
+                        || stillSameUserCache(path: c.path, root: userCacheRoot, homeDev: homeDev, id: id, isFile: c.isFile)
+                else {
                     results.append((c, .failed(.pathChanged)))
                     continue
                 }
@@ -259,6 +264,35 @@ extension Cleanup {
         }
         guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
             (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
+        else { return false }
+        return st.st_dev == id.dev && st.st_ino == id.ino
+    }
+
+    /// The re-check of §7.2 from the per-user cache folder `C` (chapter 04 §12.4): `path` is exactly
+    /// `root/<id>/<Metal cache>`, a folder; `root` is opened without following a symlink, owned by this user, on
+    /// the home volume; `<id>` is opened with `O_NOFOLLOW` on the same volume; the last component has the
+    /// recorded identity. Nothing else below `root` passes.
+    static func stillSameUserCache(
+        path: String, root: String?, homeDev: dev_t, id: FileID, isFile: Bool, uid: uid_t = getuid()
+    ) -> Bool {
+        guard let root, root.hasPrefix("/"), !root.hasSuffix("/"), !isFile, path.hasPrefix(root + "/"),
+            id.dev == homeDev
+        else { return false }
+        let components = path.dropFirst(root.count + 1).split(separator: "/", omittingEmptySubsequences: false)
+            .map(String.init)
+        guard components.count == 2, let owner = components.first, let last = components.last,
+            !owner.isEmpty, owner != ".", owner != "..", UserCaches.metalCaches.contains(last)
+        else { return false }
+        let rootFd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard rootFd >= 0 else { return false }
+        defer { close(rootFd) }
+        var st = stat()
+        guard fstat(rootFd, &st) == 0, st.st_dev == homeDev, st.st_uid == uid else { return false }
+        let ownerFd = openat(rootFd, owner, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard ownerFd >= 0 else { return false }
+        defer { close(ownerFd) }
+        guard fstat(ownerFd, &st) == 0, st.st_dev == homeDev,
+            fstatat(ownerFd, last, &st, AT_SYMLINK_NOFOLLOW) == 0, (st.st_mode & S_IFMT) == S_IFDIR
         else { return false }
         return st.st_dev == id.dev && st.st_ino == id.ino
     }

@@ -15,12 +15,21 @@ public struct ToolEnvironment: Sendable {
     public var pathCache: ToolPathCache?
     /// True when talking to the Docker socket could start a stopped engine app (OrbStack, Docker Desktop, ...).
     public var dockerMayAutostart: @Sendable () -> Bool
+    /// The per-user cache folder `C` (chapter 04 §12.4); nil = location E reports nothing. `system(home:)` sets
+    /// the real one and relies on its caller to pass the real home (`Cleanup.startToolQueries` does), so `--home`
+    /// and tests never reach it.
+    public var userCacheRoot: String?
+    /// Bundle ids of the apps running processes come from; a location E item of such an id is not reported.
+    public var processBundleIds: @Sendable () -> Set<String>
 
     public init(
         home: String, runner: any CommandRunner, locate: @escaping @Sendable (String) -> String?,
         timeout: Duration = .seconds(3), pathCache: ToolPathCache? = nil,
-        dockerMayAutostart: @escaping @Sendable () -> Bool = { false }
+        dockerMayAutostart: @escaping @Sendable () -> Bool = { false }, userCacheRoot: String? = nil,
+        processBundleIds: @escaping @Sendable () -> Set<String> = { [] }
     ) {
+        self.processBundleIds = processBundleIds
+        self.userCacheRoot = userCacheRoot
         self.home = home
         self.runner = runner
         self.locate = locate
@@ -34,7 +43,8 @@ public struct ToolEnvironment: Sendable {
         ToolEnvironment(
             home: home, runner: SystemCommandRunner(workingDirectory: home),
             locate: { ToolLocator.find($0, home: home) }, pathCache: .standard,
-            dockerMayAutostart: { DockerQuery.engineAppStopped() })
+            dockerMayAutostart: { DockerQuery.engineAppStopped() }, userCacheRoot: Cleanup.userCacheDirectory(),
+            processBundleIds: { UserCaches.processBundleIds() })
     }
 
     func describe(_ argv: [String]) -> String {
@@ -95,6 +105,8 @@ public struct ToolQueries: Sendable {
     let cachePaths: Task<ToolAnswer<CachePathReport>, Never>
     let simulators: Task<ToolAnswer<SimulatorReport>, Never>
     let docker: Task<ToolAnswer<DockerReport?>, Never>
+    /// Metal shader caches in the per-user cache folder, measured (chapter 04 §12.4).
+    let userCaches: Task<ToolAnswer<[UserCacheItem]>, Never>
     /// Set when no tool runs at all (e.g. `--home` is not the real home).
     let skippedReason: String?
 
@@ -104,7 +116,16 @@ public struct ToolQueries: Sendable {
         return ToolQueries(
             cachePaths: Task { await CacheTools.discover(env) },
             simulators: Task { await Simctl.query(env) },
-            docker: Task { await DockerQuery.query(env) }, skippedReason: nil)
+            docker: Task { await DockerQuery.query(env) },
+            userCaches: Task {
+                guard let root = env.userCacheRoot else { return ToolAnswer(value: [], notes: []) }
+                let answer = UserCaches.query(root: root, home: env.home)
+                guard !answer.value.isEmpty else { return answer }
+                let running = env.processBundleIds()
+                return ToolAnswer(
+                    value: answer.value.filter { !running.contains(String($0.relative.prefix { $0 != "/" })) },
+                    notes: answer.notes)
+            }, skippedReason: nil)
     }
 
     /// No tool runs.
@@ -112,7 +133,8 @@ public struct ToolQueries: Sendable {
         ToolQueries(
             cachePaths: Task { ToolAnswer(value: CachePathReport(), notes: []) },
             simulators: Task { ToolAnswer(value: SimulatorReport(), notes: []) },
-            docker: Task { ToolAnswer(value: nil, notes: []) }, skippedReason: reason)
+            docker: Task { ToolAnswer(value: nil, notes: []) },
+            userCaches: Task { ToolAnswer(value: [], notes: []) }, skippedReason: reason)
     }
 }
 
