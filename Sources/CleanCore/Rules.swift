@@ -88,6 +88,13 @@ public enum Rules {
             }
         },
         Rule(
+            id: "app-data-caches", title: "Caches inside app data",
+            explanation:
+                "Temporary files that apps and websites keep inside their own data folders; they are made again when needed."
+        ) { ctx in
+            appDataCaches(ctx)
+        },
+        Rule(
             id: "logs", title: "Logs",
             explanation:
                 "Diagnostic text files that apps and the system write; they are only useful for troubleshooting."

@@ -2705,6 +2705,38 @@
         }
       }
     },
+    "rule.app-data-caches.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporary files that apps and websites keep inside their own data folders; they are made again when needed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamaların ve web sitelerinin kendi veri klasörlerinde tuttuğu geçici dosyalar; gerektiğinde yeniden oluşturulur."
+          }
+        }
+      }
+    },
+    "rule.app-data-caches.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caches inside app data"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama verisi içindeki önbellekler"
+          }
+        }
+      }
+    },
     "rule.docker.explanation" : {
       "localizations" : {
         "en" : {

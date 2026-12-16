@@ -63,10 +63,16 @@ public enum Cleanup {
 
     /// Runs every rule in order against the tree of `home`.
     public static func scan(home: String, tree: DiskTree, tools: ToolQueries) async -> Scan {
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let apps = NSWorkspace.shared.runningApplications
+        let running = Set(apps.compactMap(\.bundleIdentifier))
+        let runningApps = apps.compactMap { app -> RunningApp? in
+            guard let id = app.bundleIdentifier else { return nil }
+            let file = app.bundleURL?.deletingPathExtension().lastPathComponent
+            return RunningApp(bundleId: id, names: [app.localizedName, file].compactMap { $0 })
+        }
         let ctx = RuleContext(
             home: tree.rootPath, tree: tree, runningBundleIds: running, isRealHome: isRealHome(home),
-            tools: tools)
+            tools: tools, runningApps: runningApps)
         if let why = tools.skippedReason { ctx.noteSkippedCommand(why) }
         var all: [Candidate] = []
         var times: [(String, Double)] = []

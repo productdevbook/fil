@@ -105,6 +105,8 @@ public final class RuleContext: @unchecked Sendable {
     public let home: String
     public let tree: DiskTree
     public let runningBundleIds: Set<String>
+    /// Running apps with their names, for owner labels that are folder names (chapter 04 §12.3).
+    public let runningApps: [RunningApp]
     /// False when `--home` points elsewhere: external commands are skipped.
     public let isRealHome: Bool
     let tools: ToolQueries
@@ -120,8 +122,10 @@ public final class RuleContext: @unchecked Sendable {
 
     public init(
         home: String, tree: DiskTree, runningBundleIds: Set<String>, isRealHome: Bool, tools: ToolQueries,
+        runningApps: [RunningApp] = [],
         isInUse: @escaping @Sendable (String) -> Bool = RuleContext.defaultInUse()
     ) {
+        self.runningApps = runningApps
         self.inUse = isInUse
         self.tools = tools
         self.home = home
