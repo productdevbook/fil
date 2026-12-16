@@ -75,6 +75,13 @@ public enum Rules {
             await projectArtifacts(ctx)
         },
         Rule(
+            id: "tagged-caches", title: "Folders marked as caches",
+            explanation:
+                "Folders whose program marked them as a cache that can be deleted; the program makes them again."
+        ) { ctx in
+            await taggedCaches(ctx)
+        },
+        Rule(
             id: "app-caches", title: "App caches",
             explanation: "Temporary files that apps keep to start faster; they recreate them when needed."
         ) { ctx in

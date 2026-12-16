@@ -2961,6 +2961,38 @@
         }
       }
     },
+    "rule.tagged-caches.explanation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders whose program marked them as a cache that can be deleted; the program makes them again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programının silinebilir önbellek olarak işaretlediği klasörler; program bunları yeniden oluşturur."
+          }
+        }
+      }
+    },
+    "rule.tagged-caches.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders marked as caches"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önbellek olarak işaretlenmiş klasörler"
+          }
+        }
+      }
+    },
     "rule.trash.explanation" : {
       "localizations" : {
         "en" : {
