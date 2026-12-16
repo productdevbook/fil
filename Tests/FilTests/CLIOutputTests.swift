@@ -268,7 +268,8 @@ import Testing
             "scan": "Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error, 130 interrupted.",
             "doctor": "Exit status: 0 granted, 1 missing or unknown, 2 usage error.",
             "list": "Exit status: 0 success, 1 error, 2 usage error, 130 interrupted.",
-            "clean": "Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.",
+            "clean":
+                "Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.",
         ]
         for (command, line) in expected {
             let r = try cli.run([command, "--help"], snapshotDir: root)

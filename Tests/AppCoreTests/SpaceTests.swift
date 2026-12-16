@@ -18,7 +18,10 @@ import TestSupport
     @Test func anotherVolumeAddsItsTrashesFolder() {
         let roots = TrashLocations.roots(
             home: "/h", scannedRoot: "/Volumes/Ext/data", uid: uid,
-            volumeOf: { $0.hasPrefix("/Volumes/Ext") ? VolumeIdentity(root: "/Volumes/Ext", device: 9) : VolumeIdentity(root: "/", device: 1) })
+            volumeOf: {
+                $0.hasPrefix("/Volumes/Ext")
+                    ? VolumeIdentity(root: "/Volumes/Ext", device: 9) : VolumeIdentity(root: "/", device: 1)
+            })
         #expect(roots == ["/h/.Trash", "/Volumes/Ext/.Trashes/501"])
     }
 

@@ -35,7 +35,9 @@ private final class FakeEmptier: TrashEmptier {
     func empty() async -> TrashEmptierResult {
         state.withLock { $0.emptyCalls += 1 }
         let deadline = ContinuousClock.now + .seconds(10)
-        while state.withLock({ $0.hold }), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        while state.withLock({ $0.hold }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         return state.withLock { $0.result }
     }
 }
@@ -44,7 +46,11 @@ private final class FakeEmptier: TrashEmptier {
     private func model(_ f: Fixture, _ emptier: FakeEmptier, engine: (any ScanEngine)? = nil) throws -> AppModel {
         let defaults = UserDefaults(suiteName: "fil-test-\(UUID().uuidString)")!
         let scanEngine: any ScanEngine
-        if let engine { scanEngine = engine } else { scanEngine = SystemEngine(snapshotDirectory: try snapshotDirectory()) }
+        if let engine {
+            scanEngine = engine
+        } else {
+            scanEngine = SystemEngine(snapshotDirectory: try snapshotDirectory())
+        }
         return AppModel(
             scope: .folder(f.path("home")), engine: scanEngine,
             defaults: defaults, home: f.path("home"), trasher: FixtureTrasher(folder: f.path("home/.Trash")),

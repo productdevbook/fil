@@ -19,7 +19,10 @@ extension ErrorHandlingTests {
     /// File name -> bytes for everything in the snapshot directory (empty when it does not exist).
     private func snapshotBytes(_ dir: String) -> [String: Data] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
-        return Dictionary(uniqueKeysWithValues: names.map { ($0, (try? Data(contentsOf: URL(fileURLWithPath: dir + "/" + $0))) ?? Data()) })
+        return Dictionary(
+            uniqueKeysWithValues: names.map {
+                ($0, (try? Data(contentsOf: URL(fileURLWithPath: dir + "/" + $0))) ?? Data())
+            })
     }
 
     private static let sigint = ["FIL_TEST_FAULTS": "sigint-after 20"]

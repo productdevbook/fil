@@ -41,7 +41,9 @@ func exitInterrupted(_ spinner: Progress? = nil) -> Never {
 func scanOrExit(
     _ path: String, options: ScanOptions, progress: ScanProgress? = nil, cancel: CancelToken, spinner: Progress? = nil
 ) throws -> DiskTree {
-    do { return try Scanner.scan(path, options: options, progress: progress, cancel: cancel) } catch is CancellationError {
+    do {
+        return try Scanner.scan(path, options: options, progress: progress, cancel: cancel)
+    } catch is CancellationError {
         exitInterrupted(spinner)
     }
 }
