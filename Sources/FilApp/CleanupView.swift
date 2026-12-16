@@ -175,8 +175,11 @@ private struct ItemRow: View {
                     Text("Command: \(argv.joined(separator: " ")) (permanent)", bundle: .module)
                         .font(.caption).foregroundStyle(.orange)
                 case .none:
-                    Text("Empty the Trash in Finder to free this.", bundle: .module)
-                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text("Empty the Trash in Finder to free this.", bundle: .module)
+                            .font(.caption).foregroundStyle(.secondary)
+                        EmptyTrashButton(model: model)
+                    }
                 }
             }
             Spacer(minLength: 8)

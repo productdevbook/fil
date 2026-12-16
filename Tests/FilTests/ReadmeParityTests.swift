@@ -61,7 +61,7 @@ import Testing
         #expect(Self.readme.contains("### Exit status"))
         for line in main.stdout.split(separator: "\n") {
             let parts = line.split(separator: " ", maxSplits: 1)
-            if let code = parts.first, code.count == 1, code.first?.isNumber == true, parts.count == 2 {
+            if let code = parts.first, code.allSatisfy(\.isNumber), parts.count == 2 {
                 #expect(Self.readme.contains("| \(code) |"), "README.md exit status lacks code \(code)")
             }
         }

@@ -26,7 +26,7 @@ public struct UpdateReport: Sendable {
     public var treeChanged: Bool { dirsRead > 0 || subtreesScanned > 0 || dirsRemoved > 0 }
 }
 
-/// Why an incremental update was not possible; the caller then does a full scan.
+/// Why an incremental update was not possible; the caller then does a full scan (except after `cancelled`).
 /// After a failure the tree may be partly updated and must be discarded.
 public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
     /// The root cannot be examined (`lstat` failed) or, during the replay, listed.
@@ -54,6 +54,9 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
     /// `/usr/local/...`), which is no spelling of the root, so an update would miss them and present stale sizes as
     /// current.
     case dataVolumeRoot
+    /// The caller's `CancelToken` was set at a check point (chapter 03 §7.3). The user asked to stop: callers do not
+    /// run a full scan after it.
+    case cancelled
 
     public var description: String {
         switch self {
@@ -71,6 +74,7 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
         case .firmlinksChanged: "firmlinks changed"
         case .dataVolumeRoot:
             "incremental updates are not supported for a data-volume root that holds firmlinked folders"
+        case .cancelled: "cancelled"
         }
     }
 }
@@ -81,11 +85,15 @@ public enum Incremental {
     /// Fails when the history cannot be trusted (other volume, journal reset, dropped events, ...);
     /// the caller should then discard the tree and do a full scan.
     /// The tree is owned by this call until it returns (`DiskTree` concurrent access).
-    public static func update(_ tree: DiskTree, options: ScanOptions = ScanOptions()) -> Result<
-        UpdateReport, UpdateFailure
-    > {
+    /// With `cancel` set at a check point the call returns `.cancelled` and the tree is partly updated, as after any
+    /// failure (chapter 03 §7.3).
+    public static func update(
+        _ tree: DiskTree, options: ScanOptions = ScanOptions(), cancel: CancelToken? = nil
+    ) -> Result<UpdateReport, UpdateFailure> {
         tree.acquire("Incremental.update")
         defer { tree.release() }
+        // Check point 1.
+        if let cancel, cancel.isCancelled { return .failure(.cancelled) }
         guard !options.firmlinks.holdsFirmlinkTargets(tree.rootPath) else { return .failure(.dataVolumeRoot) }
         Scanner.preventCloudDownloads()
         var st = stat()
@@ -105,9 +113,10 @@ public enum Incremental {
         let startWallClock = Scanner.nowNanoseconds()
         let history: EventHistory
         #if DEBUG
-            let fetched = EventHistory.fetch(root: tree.rootPath, since: tree.eventId, faults: options.faults.history)
+            let fetched = EventHistory.fetch(
+                root: tree.rootPath, since: tree.eventId, cancel: cancel, faults: options.faults.history)
         #else
-            let fetched = EventHistory.fetch(root: tree.rootPath, since: tree.eventId)
+            let fetched = EventHistory.fetch(root: tree.rootPath, since: tree.eventId, cancel: cancel)
         #endif
         switch fetched {
         case .failure(let why):
@@ -136,8 +145,12 @@ public enum Incremental {
         report.historyTime = ContinuousClock.now - start
         t.lap("history(\(history.events.count) events, \(events.count) inside the tree)")
 
+        // Check point 3.
+        if let cancel, cancel.isCancelled { return .failure(.cancelled) }
         let applyStart = ContinuousClock.now
-        if let why = applyTracked(events, to: tree, options: options, report: &report) { return .failure(why) }
+        if let why = applyTracked(events, to: tree, options: options, report: &report, cancel: cancel) {
+            return .failure(why)
+        }
         t.lap("apply")
         if report.treeChanged { tree.changedSinceSave = true }
         tree.eventId = history.barrierId
@@ -154,7 +167,7 @@ public enum Incremental {
     /// `apply` with the registries in update mode. Tests call it directly with chosen events.
     static func applyTracked(
         _ events: [EventHistory.Event], to tree: DiskTree, options: ScanOptions,
-        report: inout UpdateReport
+        report: inout UpdateReport, cancel: CancelToken? = nil
     ) -> UpdateFailure? {
         tree.hardlinks.beginUpdate(cutoff: tree.scanStart, strict: options.strictHardlinks)
         tree.hardlinks.trackDrift()
@@ -169,14 +182,14 @@ public enum Incremental {
             _ = tree.hardlinks.takeDrift()
             tree.clones.endUpdate()
         }
-        return apply(events, to: tree, options: options, report: &report)
+        return apply(events, to: tree, options: options, report: &report, cancel: cancel)
     }
 
     /// Replays `events` on `tree`. Work is proportional to the changed directories and their ancestors,
     /// not to the size of the tree: child lists are kept on the tree, totals are fixed up along ancestor chains.
     private static func apply(
         _ events: [EventHistory.Event], to tree: DiskTree, options: ScanOptions,
-        report: inout UpdateReport
+        report: inout UpdateReport, cancel: CancelToken?
     ) -> UpdateFailure? {
         let prefixes = rootPrefixes(tree.rootPath, firmlinks: options.firmlinks)
         let aliases = tree.aliases
@@ -259,7 +272,10 @@ public enum Incremental {
         let reread = shallow.sorted()
         let outcomes = readDirectories(
             reread.map { tree.path(of: Int($0)) }, cPaths: reread.map { tree.cPath(of: Int($0)) },
-            tree: tree, options: options)
+            tree: tree, options: options, cancel: cancel)
+        // Check point 4, before any outcome is applied: the outcome of a directory never read is an empty
+        // `DirOutcome()`, which would zero that folder.
+        if let cancel, cancel.isCancelled { return .cancelled }
         report.dirsRead += reread.count
         t.lap("reread(\(reread.count))")
         if options.strictHardlinks && tree.hardlinks.unattributed { return unattributed() }
@@ -431,7 +447,9 @@ public enum Incremental {
         // node has no path of its own.
         let targets = (full.sorted() + newDirs + readable).filter { !tree.nodes[Int($0)].isDead }
         report.subtreesScanned = targets.count
-        let gone = Scanner.rescanSubtrees(targets, in: tree, options: options, checkRootDevice: true)
+        let gone = Scanner.rescanSubtrees(targets, in: tree, options: options, checkRootDevice: true, cancel: cancel)
+        // Check point 5: the walk may have stopped early, leaving queued folders empty.
+        if let cancel, cancel.isCancelled { return .cancelled }
         if let e = gone[0] { return .rootUnreadable(errno: e) }
         for (id, e) in gone where e == EXDEV || tree.rawNames[id] == nil {
             if e == EXDEV {
@@ -598,7 +616,7 @@ public enum Incremental {
     /// `cPaths[k]`, when set, is what is opened for `paths[k]` (`DiskTree.cPath(of:)`).
     static func readDirectories(
         _ paths: [String], cPaths: [[CChar]?], tree: DiskTree,
-        options: ScanOptions
+        options: ScanOptions, cancel: CancelToken? = nil
     ) -> [DirOutcome] {
         guard !paths.isEmpty else { return [] }
         let config = DirReader.Config(
@@ -608,6 +626,9 @@ public enum Incremental {
         var results = [DirOutcome](repeating: DirOutcome(), count: paths.count)
         let nextIndex = Atomic<Int>(0)
         let workers = min(options.threads, paths.count)
+        #if DEBUG
+            let debugDirs = Atomic<Int>(0)
+        #endif
         results.withUnsafeMutableBufferPointer { buf in
             // Each index is written by exactly one worker; `concurrentPerform` returns after all of them finish.
             nonisolated(unsafe) let out = buf
@@ -616,6 +637,8 @@ public enum Incremental {
                 defer { reader.deallocate() }
                 var links = LinkBatch(keepNames: true)
                 while true {
+                    // Stopped: no new index is taken; the caller checks the token before using any outcome.
+                    if let cancel, cancel.isCancelled { break }
                     let k = nextIndex.wrappingAdd(1, ordering: .relaxed).oldValue
                     guard k < paths.count else { break }
                     let dirPath = paths[k]
@@ -626,6 +649,13 @@ public enum Incremental {
                         hardlinks.vet(&links, dirPath: dirPath)
                         out[k].deferredLinks = links.links.map { ($0.inode, $0.alloc, $0.logical, $0.cloneAware) }
                     }
+                    #if DEBUG
+                        if options.faults.cancelAfterDirs != nil || options.faults.sigintAfterDirs != nil {
+                            let n = debugDirs.wrappingAdd(1, ordering: .relaxed).newValue
+                            if n == options.faults.cancelAfterDirs { cancel?.cancel() }
+                            if n == options.faults.sigintAfterDirs { kill(getpid(), SIGINT) }
+                        }
+                    #endif
                     if let mark = t0?.mark, ContinuousClock.now - mark > .milliseconds(20) {
                         t0?.lap("  slow read: \(out[k].files) files, \(dirPath)")
                     }
@@ -793,17 +823,21 @@ final class EventHistory: @unchecked Sendable {
     ///
     /// The pre-marker lives on the volume of the temporary folder: it vouches for fseventsd's log of that volume
     /// only. For a root on another volume it gives no guarantee about that volume's log.
-    static func fetch(root: String, since: FSEventStreamEventId) -> Result<EventHistory, UpdateFailure> {
-        fetch(root: root, since: since, into: EventHistory())
+    /// With `cancel` set while it waits, the stream is stopped and released, the barrier directory removed, and the
+    /// result is `.cancelled` (chapter 03 §7.3, check point 2).
+    static func fetch(root: String, since: FSEventStreamEventId, cancel: CancelToken? = nil) -> Result<
+        EventHistory, UpdateFailure
+    > {
+        fetch(root: root, since: since, cancel: cancel, into: EventHistory())
     }
 
     #if DEBUG
-        static func fetch(root: String, since: FSEventStreamEventId, faults: HistoryFaults) -> Result<
-            EventHistory, UpdateFailure
-        > {
+        static func fetch(
+            root: String, since: FSEventStreamEventId, cancel: CancelToken? = nil, faults: HistoryFaults
+        ) -> Result<EventHistory, UpdateFailure> {
             let history = EventHistory()
             history.faults = faults
-            return fetch(root: root, since: since, into: history)
+            return fetch(root: root, since: since, cancel: cancel, into: history)
         }
 
         var faults = HistoryFaults()
@@ -813,10 +847,14 @@ final class EventHistory: @unchecked Sendable {
         private var heldPreMarker: (id: FSEventStreamEventId, live: Bool)?
     #endif
 
-    private static func fetch(root: String, since: FSEventStreamEventId, into history: EventHistory) -> Result<
-        EventHistory, UpdateFailure
-    > {
-        guard let barrierDir = makeBarrierDir() else {
+    private static func fetch(
+        root: String, since: FSEventStreamEventId, cancel: CancelToken?, into history: EventHistory
+    ) -> Result<EventHistory, UpdateFailure> {
+        var tempRoot = NSTemporaryDirectory()
+        #if DEBUG
+            if let root = history.faults.barrierRoot { tempRoot = root }
+        #endif
+        guard let barrierDir = makeBarrierDir(in: tempRoot) else {
             return .failure(.streamFailed("barrier directory: \(String(cString: strerror(errno)))"))
         }
         let marker = barrierDir + "/barrier"
@@ -848,12 +886,17 @@ final class EventHistory: @unchecked Sendable {
             let confirmLimit = Duration.seconds(2)
         #endif
         var failure = history.run(
-            paths: [root, barrierDir], since: since, historyLimit: historyLimit, barrier: (marker, barrierLimit))
+            paths: [root, barrierDir], since: since, historyLimit: historyLimit, barrier: (marker, barrierLimit),
+            cancel: cancel)
         if history.untrusted == nil && failure == nil && !history.preMarkerInHistory {
             // The pre-marker came only live: replay the log again until it holds the pre-marker.
             let deadline = ContinuousClock.now + confirmLimit
             var confirmed = false
             repeat {
+                if let cancel, cancel.isCancelled {
+                    failure = .cancelled
+                    break
+                }
                 history.confirmReplays += 1
                 let replay = EventHistory()
                 replay.barrierPaths = barrierPaths
@@ -865,8 +908,8 @@ final class EventHistory: @unchecked Sendable {
                 // A replay waits at most the confirm time left (whole seconds, at least 1), not the full history limit.
                 let left = Int((deadline - ContinuousClock.now).components.seconds) + 1
                 failure = replay.run(
-                    paths: [root, barrierDir], since: since, historyLimit: min(historyLimit, max(1, left)), barrier: nil
-                )
+                    paths: [root, barrierDir], since: since, historyLimit: min(historyLimit, max(1, left)),
+                    barrier: nil, cancel: cancel)
                 if let lost = replay.untrusted { history.untrusted = lost }
                 if history.untrusted != nil || failure != nil { break }
                 confirmed = replay.preMarkerInHistory
@@ -876,6 +919,8 @@ final class EventHistory: @unchecked Sendable {
             } while !confirmed && ContinuousClock.now < deadline
             if failure == nil && !confirmed { failure = .historyGap }
         }
+        // The user asked to stop: no other outcome matters, and none would lead to a full scan.
+        if case .cancelled? = failure { return .failure(.cancelled) }
         if let lost = history.untrusted { return .failure(.historyUntrusted(flags: lost.flags, path: lost.path)) }
         // A barrier wait that ended without the pre-marker: part of the history below the stream start is missing.
         if case .barrierTimeout? = failure, !history.preMarkerSeen { return .failure(.historyGap) }
@@ -886,7 +931,8 @@ final class EventHistory: @unchecked Sendable {
     /// Runs one stream over `paths` from `since`. With `barrier`, after HistoryDone the barrier file is made and the
     /// stream runs until its event (or the limit); without, the stream ends at HistoryDone (a replay of the log only).
     private func run(
-        paths: [String], since: FSEventStreamEventId, historyLimit: Int, barrier: (path: String, limit: Int)?
+        paths: [String], since: FSEventStreamEventId, historyLimit: Int, barrier: (path: String, limit: Int)?,
+        cancel: CancelToken?
     ) -> UpdateFailure? {
         replayOnly = barrier == nil
         var context = FSEventStreamContext(
@@ -909,14 +955,21 @@ final class EventHistory: @unchecked Sendable {
             return .streamFailed("FSEventStreamStart")
         }
         var failure: UpdateFailure?
-        if historyDone.wait(timeout: .now() + .seconds(historyLimit)) != .success {
-            failure = .historyTimeout(seconds: historyLimit)
-        } else if let barrier {
+        #if DEBUG
+            if faults.cancelOnHistoryWait { cancel?.cancel() }
+        #endif
+        switch Self.wait(historyDone, seconds: historyLimit, cancel: cancel) {
+        case .timedOut: failure = .historyTimeout(seconds: historyLimit)
+        case .cancelled: failure = .cancelled
+        case .signalled:
+            guard let barrier else { break }
             let fd = open(barrier.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             if fd >= 0 {
                 close(fd)
-                if done.wait(timeout: .now() + .seconds(barrier.limit)) != .success {
-                    failure = .barrierTimeout(seconds: barrier.limit)
+                switch Self.wait(done, seconds: barrier.limit, cancel: cancel) {
+                case .timedOut: failure = .barrierTimeout(seconds: barrier.limit)
+                case .cancelled: failure = .cancelled
+                case .signalled: break
                 }
             } else {
                 failure = .streamFailed("barrier file: \(String(cString: strerror(errno)))")
@@ -927,6 +980,21 @@ final class EventHistory: @unchecked Sendable {
         FSEventStreamRelease(stream)
         queue.sync {}  // the callback runs on `queue`; drain it before reading `events`
         return failure
+    }
+
+    private enum WaitResult { case signalled, timedOut, cancelled }
+
+    /// Waits up to `seconds` for `semaphore`. With a token, in slices of at most 100 ms with the token checked between
+    /// them, so the limit still holds and a cancel is seen within 100 ms. Without one, a single wait as before.
+    private static func wait(_ semaphore: DispatchSemaphore, seconds: Int, cancel: CancelToken?) -> WaitResult {
+        let deadline = DispatchTime.now() + .seconds(seconds)
+        guard let cancel else { return semaphore.wait(timeout: deadline) == .success ? .signalled : .timedOut }
+        while true {
+            if cancel.isCancelled { return .cancelled }
+            let slice = min(deadline, DispatchTime.now() + .milliseconds(100))
+            if semaphore.wait(timeout: slice) == .success { return .signalled }
+            if DispatchTime.now() >= deadline { return .timedOut }
+        }
     }
 
     private static let callback: FSEventStreamCallback = { _, info, count, paths, flags, ids in
@@ -1057,8 +1125,8 @@ final class EventHistory: @unchecked Sendable {
     }
 
     /// A fresh directory of our own, resolved through symlinks (/var -> /private/var) as FSEvents reports it.
-    private static func makeBarrierDir() -> String? {
-        var template = Array((NSTemporaryDirectory() + "Fil-fsevents.XXXXXX").utf8CString)
+    private static func makeBarrierDir(in tempRoot: String) -> String? {
+        var template = Array((tempRoot + "Fil-fsevents.XXXXXX").utf8CString)
         guard let made = mkdtemp(&template) else { return nil }
         guard let real = realpath(made, nil) else {
             rmdir(made)

@@ -105,6 +105,10 @@ public enum StatusLine: Sendable, Equatable {
     case lastKnownFailed(time: String, message: String)
     /// No result at all.
     case failed(message: String)
+    /// `Results from 12:05 · stopped`: the user stopped the scan or update; the last-known view stays (10 §2.4).
+    case lastKnownStopped(time: String)
+    /// `Scan stopped`: stopped before anything was shown.
+    case stopped
     /// `412 GB on disk · 1,234 files · full scan · 7.4 s`; `shared` is the bytes clones share, when non-zero.
     case current(bytes: Int64, files: Int64, allocated: Bool, summary: ScanSummary, shared: Int64)
 
@@ -128,6 +132,8 @@ public enum StatusLine: Sendable, Equatable {
             return .scanning(files: progress.files, dirs: progress.dirs, bytes: progress.bytes, reason: reason)
         case .failed(let message):
             return state.view != nil ? .lastKnownFailed(time: time(), message: message) : .failed(message: message)
+        case .stopped:
+            return state.view != nil ? .lastKnownStopped(time: time()) : .stopped
         case .current(let summary):
             guard let v = state.view else { return .idle }
             return .current(

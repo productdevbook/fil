@@ -78,7 +78,8 @@ else
 fi
 # A CLI given with --cli is already signed (release.sh): re-signing would change its bytes.
 [[ -n "$CLI_GIVEN" ]] || codesign "${SIGN[@]}" --identifier com.productdevbook.fil.cli "$C/Helpers/fil"
-codesign "${SIGN[@]}" "$APP"
+# Only the app carries the Apple Events entitlement (10 section 5.4); the CLI helper has none.
+codesign "${SIGN[@]}" --entitlements packaging/app/Fil.entitlements "$APP"
 
 # 4. Checks
 codesign --verify --strict --verbose=2 "$APP"

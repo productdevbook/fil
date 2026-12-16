@@ -13,7 +13,7 @@ struct FilApp: App {
                 .frame(minWidth: 960, minHeight: 600)
                 .task { model.start() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    model.checkAccess()
+                    model.appBecameActive()
                 }
         }
         .defaultSize(width: 1180, height: 760)

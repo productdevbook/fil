@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Stop a scan or update: `CancelToken` in ScanCore (`Scanner.scan`, `Incremental.update`, `UpdateFailure.cancelled`),
+  a Stop button (⌘.) in Fil.app, and Ctrl-C in `fil`; a stopped run saves nothing (#61-#63).
+- `fil` exits with status 130 when interrupted and prints `fil: interrupted; no snapshot was saved` (#62).
+- Fil.app shows the free space of the scanned volume, the size of the Trash, and what a removal moved to the Trash
+  (#64).
+- Empty Trash… in Fil.app asks Finder after a confirmation; the app gets the Apple Events entitlement and asks for the
+  Automation permission (#65, #66).
+
+### Changed
+
+- An exhaustive `switch` over `UpdateFailure` outside ScanCore must handle `.cancelled`.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

@@ -21,12 +21,30 @@ public final class ScanProgress: Sendable {
     }
 }
 
+/// Cooperative cancellation of a scan or an update (chapter 01 §4.5). The engine checks it between directories and
+/// while it waits for FSEvents; nothing is interrupted in the middle of a directory read. Single use: never reset.
+public final class CancelToken: Sendable {
+    private let flag = Atomic<Bool>(false)
+
+    public init() {}
+
+    /// Idempotent; safe from any thread, a signal source handler or the main actor included.
+    public func cancel() { flag.store(true, ordering: .relaxed) }
+
+    /// Relaxed: no other memory is published through the flag; the outcome is decided only by what a check point reads.
+    public var isCancelled: Bool { flag.load(ordering: .relaxed) }
+}
+
 public enum Scanner {
     /// Full parallel scan of `path`. `progress`, when given, is updated live while the scan runs.
+    /// With `cancel` set at a check point the call throws `CancellationError` and returns no tree; a returned tree is
+    /// always complete (chapter 01 §4.5).
     public static func scan(
         _ path: String, options: ScanOptions = ScanOptions(),
-        progress: ScanProgress? = nil
+        progress: ScanProgress? = nil, cancel: CancelToken? = nil
     ) throws -> DiskTree {
+        // Check point 1: nothing is read.
+        if let cancel, cancel.isCancelled { throw CancellationError() }
         preventCloudDownloads()
         var st = stat()
         guard lstat(path, &st) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -42,7 +60,9 @@ public enum Scanner {
             clones: CloneRegistry(), aliases: options.firmlinks.aliases(for: path))
         // Laps (FIL_TIMINGS=1) go around whole phases; with timings off no clock is read.
         var t = Timings.enabled ? Timings.Lap("scan") : nil
-        _ = rescanSubtrees([0], in: tree, options: options, progress: progress)
+        _ = rescanSubtrees([0], in: tree, options: options, progress: progress, cancel: cancel)
+        // Check point 3: the walk may have stopped early; the partial tree is released, never returned.
+        if let cancel, cancel.isCancelled { throw CancellationError() }
         // Folders that vanished during the walk are dead nodes; nothing else may see them.
         tree.compact()
         t?.lap("walk")
@@ -75,14 +95,14 @@ public enum Scanner {
     /// since the snapshot; it is then gone with `EXDEV`. A full scan leaves it off: there the root defines the device.
     static func rescanSubtrees(
         _ ids: [Int32], in tree: DiskTree, options: ScanOptions, checkRootDevice: Bool = false,
-        progress: ScanProgress? = nil
+        progress: ScanProgress? = nil, cancel: CancelToken? = nil
     ) -> [Int32: Int32] {
         guard !ids.isEmpty else { return [:] }
         let job = ParallelScan(
             roots: ids.map { ($0, tree.path(of: Int($0)), tree.cPath(of: Int($0))) },
             rootDev: tree.rootDev, options: options, exclusions: tree.exclusions, hardlinks: tree.hardlinks,
             clones: tree.clones, idBase: Int32(tree.nodes.count), checkRootDevice: checkRootDevice,
-            allocUnit: allocationUnit(of: tree.rootPath), progress: progress)
+            allocUnit: allocationUnit(of: tree.rootPath), progress: progress, cancel: cancel)
         job.run()
         let rootCount = Int32(ids.count)
         for (i, id) in ids.enumerated() {
@@ -188,6 +208,12 @@ private final class ParallelScan: @unchecked Sendable {
     /// Root items check their own device (`DirReader.read(checkOwnDevice:)`); the others were checked by a listing.
     let checkRootDevice: Bool
     let progress: ScanProgress?
+    /// Checked under `cond` before each pop (check point 2 of chapter 01 §4.5).
+    let cancel: CancelToken?
+    #if DEBUG
+        /// Directories read by this pass, for `DirFaults.cancelAfterDirs`.
+        let debugDirs = Atomic<Int>(0)
+    #endif
 
     // `cond` guards: nodes, queue, active, stats, finished, failedRoots, mountPoints, rawNames
     let cond = NSCondition()
@@ -207,9 +233,10 @@ private final class ParallelScan: @unchecked Sendable {
         roots: [(id: Int32, path: String, cPath: [CChar]?)], rootDev: dev_t, options: ScanOptions,
         exclusions: [String: Set<String>], hardlinks: HardlinkRegistry, clones: CloneRegistry, idBase: Int32,
         checkRootDevice: Bool, allocUnit: Int64,
-        progress: ScanProgress?
+        progress: ScanProgress?, cancel: CancelToken?
     ) {
         self.options = options
+        self.cancel = cancel
         self.checkRootDevice = checkRootDevice
         self.progress = progress
         self.config = DirReader.Config(
@@ -260,6 +287,12 @@ private final class ParallelScan: @unchecked Sendable {
                 }
                 cond.wait()
             }
+            // Check point 2: nothing new is taken. Directories being read finish and are recorded (their children are
+            // queued and dropped here by the next pop); the exit rule above then ends every worker.
+            if let cancel, cancel.isCancelled {
+                queue.removeAll()
+                continue
+            }
             // LIFO: depth-first traversal keeps the queue small.
             let item = queue.removeLast()
             active += 1
@@ -287,6 +320,13 @@ private final class ParallelScan: @unchecked Sendable {
                 out.stats.cloneDupes += c.dupes
             }
             progress?.add(files: out.files, bytes: out.cloneAware)
+            #if DEBUG
+                if options.faults.cancelAfterDirs != nil || options.faults.sigintAfterDirs != nil {
+                    let n = debugDirs.wrappingAdd(1, ordering: .relaxed).newValue
+                    if n == options.faults.cancelAfterDirs { cancel?.cancel() }
+                    if n == options.faults.sigintAfterDirs { kill(getpid(), SIGINT) }
+                }
+            #endif
             // Gone between its parent's listing and its own open. If the parent's path is gone too (renamed or removed
             // during the walk), whatever the parent held is lost from here on: the parent is flagged incomplete.
             let vanished = out.isGone && item.id >= rootIds.count && !item.rawName
@@ -821,9 +861,14 @@ struct DirReader {
         var dataless: Set<String> = []
         /// Faults for `EventHistory.fetch`; see `HistoryFaults`.
         var history = HistoryFaults()
+        /// The worker that reads the Nth directory of a walk (`ParallelScan`) or of an update's re-reads
+        /// (`Incremental.readDirectories`), each counted on its own, cancels the run's token.
+        var cancelAfterDirs: Int?
+        /// As `cancelAfterDirs`, but the process sends itself SIGINT (`FIL_TEST_FAULTS` line `sigint-after <n>`).
+        var sigintAfterDirs: Int?
 
         /// From `FIL_TEST_FAULTS` (debug builds only, for tests of the `fil` binary): one fault per line,
-        /// `bulk <errno>[,<errno>...] <path>`, `entry <path>` or `remove <path>`.
+        /// `bulk <errno>[,<errno>...] <path>`, `entry <path>`, `remove <path>` or `sigint-after <n>`.
         static let environment: DirFaults = {
             var f = DirFaults()
             guard let spec = ProcessInfo.processInfo.environment["FIL_TEST_FAULTS"] else { return f }
@@ -837,6 +882,7 @@ struct DirReader {
                     f.bulk[String(rest[1])] = rest[0].split(separator: ",").compactMap { Int32($0) }
                 case "entry": f.entryError.insert(String(parts[1]))
                 case "remove": f.removeBeforeOpen.insert(String(parts[1]))
+                case "sigint-after": f.sigintAfterDirs = Int(parts[1])
                 default: continue
                 }
             }
@@ -867,6 +913,11 @@ struct DirReader {
         var confirmLimit: Duration?
         /// OR-ed into the flags of every event of the replay (a `kFSEventStreamEventFlag...` lost-history flag).
         var extraFlags: FSEventStreamEventFlags = 0
+        /// The run's token is cancelled when the wait for HistoryDone starts.
+        var cancelOnHistoryWait = false
+        /// The folder (with a trailing slash) holding the update's barrier folder instead of the temporary folder, so a
+        /// test sees only its own.
+        var barrierRoot: String?
     }
 
     extension DirReader {

@@ -92,6 +92,29 @@ All locale independent.
   and silently accept each other's options and stray arguments (`fil clean --json <id>`,
   `fil list --yes xyz` both exit 0).
 
+### 1.5 Interrupt (Ctrl-C)
+
+**[Exists]** `fil scan`, `fil list` and the scan phase of `fil clean` take SIGINT's default action: the process dies
+mid-scan, the spinner line stays on the terminal, the shell reports 130. `clean --yes` catches SIGINT during
+removal (`Cleanup.swift:189-208`, As built #42): `fil: interrupted; the remaining items were not touched`, exit 130.
+
+**[New]** (F-062; engine side chapter 01 §4.5 and 03 §7.3; decision D15 of chapter 10):
+
+- Before its load, update or full scan, `runScan` and `runCleanup` install a `DispatchSource` signal source for
+  SIGINT, then set `signal(SIGINT, SIG_IGN)` (the order `Cleanup.swift:194-197` already uses, so a Ctrl-C in the gap
+  takes the default action instead of being lost). Its handler calls `cancel()` on the run's `CancelToken`, then
+  `signal(SIGINT, SIG_DFL)`, so a second Ctrl-C ends the process at once.
+- The token goes to `Incremental.update` and `Scanner.scan`. On `.failure(.cancelled)` or `CancellationError`: no
+  full scan, no snapshot save or advance; the progress line is cleared (`Progress.finish`); stderr gets
+  `fil: interrupted; no snapshot was saved`; stdout gets nothing (no header, no porcelain line, no JSON); exit 130.
+  `CancellationError` never reaches the top-level `catch` (which would print it and exit 1).
+- A Ctrl-C after the engine's last check point does not change the run: its normal output and exit status follow.
+- `clean`: the scan phase follows this section; once removal starts, the existing removal handler takes over
+  (unchanged). `clean` without `--yes` exits 130 the same way when interrupted while scanning.
+- `--naive`, `doctor`, `help`, `completion` keep the default action.
+- Debug builds only: the `FIL_TEST_FAULTS` line `sigint-after <n>` makes the process send itself SIGINT once `n`
+  directories have been read, so `Tests/FilTests` can interrupt the built binary at a known point.
+
 ---
 
 ## 2. Top level
@@ -139,12 +162,14 @@ Exit status:
   1  error (doctor: Full Disk Access missing or unknown)
   2  usage error
   3  clean --yes: one or more items failed
+  130  interrupted (Ctrl-C)
 
 Run 'fil help <command>' for details.
 ```
 
 Changes against today: `-V` listed; `completion` added; `clean` no longer says "Move … to the Trash" because
-some rules run commands (#8); "Exit status" section added (#12, #26).
+some rules run commands (#8); "Exit status" section added (#12, #26); `130` line added **[Change]** (F-062), as
+README "Exit status" and `man/fil.1` (`ReadmeParityTests`, `CompletionTests`).
 
 ---
 
@@ -185,6 +210,9 @@ line and
 ```
 Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error.
 ```
+
+**[Change]** (F-062): `Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error, 130
+interrupted.`
 
 ### 3.3 Human output, in order
 
@@ -648,6 +676,9 @@ Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more 
 
 `list` help gets `--timings` and `Exit status: 0 success, 1 error, 2 usage error.`
 
+**[Change]** (F-062): `clean` help ends `…, 3 one or more items failed, 130 interrupted.`; `list` help ends
+`…, 2 usage error, 130 interrupted.`
+
 ---
 
 ## 7. Exit status
@@ -658,9 +689,10 @@ Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more 
 | 1 | `fail()`: clean without selectors, `nothing matches`, `--home` without value; doctor denied or unknown | Runtime error: thrown errors (#1), DIR/`--home` missing or not a directory (#11), `nothing matches`; doctor denied or unknown **[Change] (#1, #11, #12)** |
 | 2 | Usage errors (missing/unknown command, unknown option, missing value) **and** a partly failed `clean --yes` | Usage errors only: also invalid number, second DIR, option not valid for the command, clean without selectors, `--home` without value, `--naive --porcelain`, unknown completion shell **[Change] (#9, #10, #12)** |
 | 3 | — | `clean --yes`: one or more items failed (others may have succeeded) **[Change] (#12)** |
+| 130 | `clean --yes` interrupted during removal (As built #42) | Interrupted by Ctrl-C: also `scan`, `list` and the scan phase of `clean`, section 1.5 **[Change] (F-062)** |
 | 133 | Any uncaught Swift error (e.g. `fil scan /nonexistent/x`) | Never **[Change] (#1)** |
 
-Per command (target): `scan` 0/1/2; `doctor` 0/1/2; `list` 0/1/2; `clean` 0/1/2/3; `help`, `--version` 0/2;
+Per command (target): `scan` 0/1/2/130; `doctor` 0/1/2; `list` 0/1/2/130; `clean` 0/1/2/3/130; `help`, `--version` 0/2;
 `completion` 0/2.
 
 ---
@@ -779,5 +811,6 @@ Gaps today, all fixed by the change:
 - **Dry run**: `fil clean` without `--yes`; reads, prints, writes nothing.
 - **Usage error**: a malformed command line; exit 2.
 - **Partial failure**: `clean --yes` where at least one item failed; exit 3.
+- **Interrupt**: Ctrl-C during a scan or a removal; nothing more is touched or saved; exit 130 (F-062).
 - **Tool path cache**: `tool-paths.json`, cache locations reported by tools such as npm and pip, reused
   between runs.

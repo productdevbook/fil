@@ -43,5 +43,7 @@
 	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Fil asks Finder to empty the Trash when you choose Empty Trash. Fil never asks Finder for anything else.</string>
 </dict>
 </plist>

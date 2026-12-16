@@ -49,6 +49,22 @@
         }
       }
     },
+    "%@ free" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ free"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ boş"
+          }
+        }
+      }
+    },
     "%@ is careful: your data. %@" : {
       "localizations" : {
         "en" : {
@@ -481,6 +497,54 @@
         }
       }
     },
+    "Ask Finder to empty the Trash. It asks you first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask Finder to empty the Trash. It asks you first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder'dan Çöp Sepetini boşaltmasını ister. Önce size sorar."
+          }
+        }
+      }
+    },
+    "Available on %@, including space macOS can free up by itself" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available on %@, including space macOS can free up by itself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ biriminde kullanılabilir, macOS'in kendiliğinden boşaltabileceği alan dahil"
+          }
+        }
+      }
+    },
+    "Available, including space macOS can free up by itself" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available, including space macOS can free up by itself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılabilir, macOS'in kendiliğinden boşaltabileceği alan dahil"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -681,6 +745,22 @@
         }
       }
     },
+    "Could not ask Finder: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not ask Finder: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder'a sorulamadı: %@"
+          }
+        }
+      }
+    },
     "Could not scan: %@" : {
       "localizations" : {
         "en" : {
@@ -745,6 +825,38 @@
         }
       }
     },
+    "Empty Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepetini Boşalt"
+          }
+        }
+      }
+    },
+    "Empty Trash…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty Trash…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepetini Boşalt…"
+          }
+        }
+      }
+    },
     "Empty the Trash in Finder" : {
       "localizations" : {
         "en" : {
@@ -773,6 +885,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu alanı açmak için Finder'da Çöp Sepeti'ni boşaltın."
+          }
+        }
+      }
+    },
+    "Empty the Trash?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty the Trash?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti boşaltılsın mı?"
+          }
+        }
+      }
+    },
+    "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boşaltma, dosya sisteminin gerektirdiği kadar sürer; milyon dosya başına yaklaşık yarım dakika. Finder bunu arka planda yapar; Fil'i kullanmaya devam edebilirsiniz."
           }
         }
       }
@@ -825,6 +969,22 @@
         }
       }
     },
+    "Fil cannot see inside the Trash without Full Disk Access; Finder removes everything in it for good. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil cannot see inside the Trash without Full Disk Access; Finder removes everything in it for good. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil, Tam Disk Erişimi olmadan Çöp Sepeti'nin içini göremez; Finder içindeki her şeyi kalıcı olarak siler. Bu geri alınamaz."
+          }
+        }
+      }
+    },
     "Fil does not know this folder's identity; Refresh and try again." : {
       "localizations" : {
         "en" : {
@@ -857,6 +1017,22 @@
         }
       }
     },
+    "Fil is not allowed to ask Finder to empty the Trash." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil is not allowed to ask Finder to empty the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil'in Finder'dan Çöp Sepetini boşaltmasını istemesine izin verilmedi."
+          }
+        }
+      }
+    },
     "Fil moves items to the Trash only inside your home folder. Use Finder for other places." : {
       "localizations" : {
         "en" : {
@@ -869,6 +1045,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fil öğeleri yalnızca ev klasörünüzün içinde Çöp Sepeti'ne taşır. Başka yerler için Finder'ı kullanın."
+          }
+        }
+      }
+    },
+    "Fil needs Full Disk Access to see inside the Trash." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil needs Full Disk Access to see inside the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fil'in Çöp Sepeti'nin içini görmesi için Tam Disk Erişimi gerekir."
           }
         }
       }
@@ -917,6 +1109,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu klasördeki dosyalar"
+          }
+        }
+      }
+    },
+    "Finder could not empty the Trash: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder could not empty the Trash: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder Çöp Sepetini boşaltamadı: %@"
+          }
+        }
+      }
+    },
+    "Finder is emptying the Trash…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder is emptying the Trash…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder Çöp Sepetini boşaltıyor…"
+          }
+        }
+      }
+    },
+    "Finder is not running. Open Finder and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder is not running. Open Finder and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder çalışmıyor. Finder'ı açıp yeniden deneyin."
+          }
+        }
+      }
+    },
+    "Finder removes everything in the Trash for good, %@, including items you put there yourself. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder removes everything in the Trash for good, %@, including items you put there yourself. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder, Çöp Sepeti'ndeki her şeyi (%@) kendi attığınız öğeler dahil kalıcı olarak siler. Bu geri alınamaz."
+          }
+        }
+      }
+    },
+    "Finder removes everything in the Trash for good, at least %@, including items you put there yourself. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder removes everything in the Trash for good, at least %@, including items you put there yourself. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder, Çöp Sepeti'ndeki her şeyi (en az %@) kendi attığınız öğeler dahil kalıcı olarak siler. Bu geri alınamaz."
           }
         }
       }
@@ -1017,6 +1289,22 @@
         }
       }
     },
+    "Measured at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measured at %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ölçüm zamanı: %@"
+          }
+        }
+      }
+    },
     "Move %lld folders to the Trash?" : {
       "localizations" : {
         "en" : {
@@ -1105,6 +1393,22 @@
         }
       }
     },
+    "Moved %@ to the Trash (%@). The space comes back when the Trash is emptied." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved %@ to the Trash (%@). The space comes back when the Trash is emptied."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Çöp Sepeti'ne taşındı (%@). Alan, Çöp Sepeti boşaltılınca geri gelir."
+          }
+        }
+      }
+    },
     "Moved to Trash" : {
       "localizations" : {
         "en" : {
@@ -1133,6 +1437,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çöp Sepeti'ne taşındı"
+          }
+        }
+      }
+    },
+    "Moved to the Trash but not yet freed. Empty the Trash to get this space back." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved to the Trash but not yet freed. Empty the Trash to get this space back."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ne taşındı ama henüz boşalmadı. Bu alanı geri almak için Çöp Sepeti'ni boşaltın."
           }
         }
       }
@@ -1281,6 +1601,22 @@
         }
       }
     },
+    "Open Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ni Aç"
+          }
+        }
+      }
+    },
     "Refresh" : {
       "localizations" : {
         "en" : {
@@ -1293,6 +1629,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yenile"
+          }
+        }
+      }
+    },
+    "Removed %@ for good with the tools' own commands." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed %@ for good with the tools' own commands."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ araçların kendi komutlarıyla kalıcı olarak silindi."
           }
         }
       }
@@ -1409,6 +1761,22 @@
         }
       }
     },
+    "Results from %@ · stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results from %@ · stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tarihli sonuçlar · durduruldu"
+          }
+        }
+      }
+    },
     "Results from %@ · updating…" : {
       "localizations" : {
         "en" : {
@@ -1505,6 +1873,22 @@
         }
       }
     },
+    "Scan Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan Again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Tara"
+          }
+        }
+      }
+    },
     "Scan everything again" : {
       "localizations" : {
         "en" : {
@@ -1533,6 +1917,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diğer uygulamalar hızlı kalsın diye taramayı arka planda daha yavaş yap"
+          }
+        }
+      }
+    },
+    "Scan stopped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan stopped"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama durduruldu"
           }
         }
       }
@@ -1665,6 +2065,22 @@
         }
       }
     },
+    "Some folders in the Trash could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some folders in the Trash could not be read."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ndeki bazı klasörler okunamadı."
+          }
+        }
+      }
+    },
     "Sponsor Fil…" : {
       "localizations" : {
         "en" : {
@@ -1697,6 +2113,22 @@
         }
       }
     },
+    "Stop the scan. Nothing is saved; the last results stay, marked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the scan. Nothing is saved; the last results stay, marked."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taramayı durdur. Hiçbir şey kaydedilmez; son sonuçlar işaretli olarak kalır."
+          }
+        }
+      }
+    },
     "Stopped after %lld s" : {
       "localizations" : {
         "en" : {
@@ -1725,6 +2157,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Durduruldu; kalan öğelere dokunulmadı."
+          }
+        }
+      }
+    },
+    "Stopping…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruluyor…"
+          }
+        }
+      }
+    },
+    "The scan was stopped. Nothing was saved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scan was stopped. Nothing was saved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama durduruldu. Hiçbir şey kaydedilmedi."
           }
         }
       }
@@ -1857,6 +2321,86 @@
         }
       }
     },
+    "Trash %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti %@"
+          }
+        }
+      }
+    },
+    "Trash at least %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash at least %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti en az %@"
+          }
+        }
+      }
+    },
+    "Trash empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash empty"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti boş"
+          }
+        }
+      }
+    },
+    "Trash …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash …"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti …"
+          }
+        }
+      }
+    },
+    "Trash: size unknown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trash: size unknown"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti: boyut bilinmiyor"
+          }
+        }
+      }
+    },
     "Try Again" : {
       "localizations" : {
         "en" : {
@@ -1933,6 +2477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çalışıyor…"
+          }
+        }
+      }
+    },
+    "You can allow it in System Settings › Privacy & Security › Automation, under Fil, or empty the Trash in Finder yourself." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can allow it in System Settings › Privacy & Security › Automation, under Fil, or empty the Trash in Finder yourself."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları › Gizlilik ve Güvenlik › Otomasyon altında Fil için izin verebilir ya da Çöp Sepetini Finder'da kendiniz boşaltabilirsiniz."
           }
         }
       }

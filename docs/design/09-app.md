@@ -23,7 +23,8 @@ bundle with the CLI inside, the release and the Homebrew cask that install both.
 Out of scope for v0.4.0: App Store distribution and the App Sandbox (a sandboxed app cannot read the whole disk);
 automatic updates (Homebrew upgrades the cask); a menu bar extra, scheduled scans or notifications; stopping a scan
 that is running (ScanCore has no cancellation; section 5.4); permanent deletion of any kind from the app; more than
-one window.
+one window. **[Change]** (M9, v0.5.0): stopping a scan, free space, the Trash size and Empty Trash through Finder
+are specified in [chapter 10](10-space-back.md); the app itself still never removes anything for good.
 
 ## 2. Package
 
@@ -200,6 +201,9 @@ in Turkish.
 `Scanner.scan` and `Incremental.update` cannot be stopped (no cancellation in ScanCore). The app disables the scope
 menu, Refresh and Rescan while they run, and a quit ends the process. Making scans cancellable is an engine change
 (concurrency, chapter 01) left for later; Decision D6.
+
+**[Change]** (F-061, F-063) Replaced by chapter 10 §2: ScanCore gains a cancel token (chapter 01 §4.5, 03 §7.3) and
+the status bar a Stop button. The scope menu, Refresh and Rescan stay disabled while a run goes (chapter 10 D21).
 
 ## 6. Window
 
@@ -522,6 +526,10 @@ Template `packaging/app/Info.plist.in`, rendered by `scripts/build-app.sh`; `plu
 No entitlements file: the app is not sandboxed and uses nothing the hardened runtime restricts (no JIT, no
 unsigned libraries, no Apple Events, no camera or microphone).
 
+**[Change]** (F-065) Empty Trash sends one Apple Event to Finder (chapter 10 §5): the plist gains
+`NSAppleEventsUsageDescription`, and `packaging/app/Fil.entitlements` holds
+`com.apple.security.automation.apple-events`, the only entitlement; the app stays unsandboxed.
+
 ### 13.3 Icon
 
 The `.icns` is produced at build time from `branding/fil-icon.svg` with tools on a stock Mac; nothing generated is
@@ -758,7 +766,8 @@ Taken in this chapter (2026-12-16) where the brief gave none; each is in the M8 
 - **D5** Move to Trash from the map only inside the home folder, with the list of section 8.2; elsewhere Reveal in
   Finder. This reuses `Cleanup.execute`'s home and device checks unchanged, and the Trash it moves to is always on
   the home volume.
-- **D6** No cancellation of a running scan in v0.4.0; controls are disabled instead (section 5.4).
+- **D6** No cancellation of a running scan in v0.4.0; controls are disabled instead (section 5.4). Replaced in
+  v0.5.0 by chapter 10 D13–D15, D21 (F-061, F-063).
 - **D7** Rule titles, explanations and typed outcomes are translated in the app by id; library texts stay English.
 - **D8** The app always opens Home at launch; the scope is not remembered (a whole-disk scan at every launch would
   surprise). Size mode and light mode are remembered.

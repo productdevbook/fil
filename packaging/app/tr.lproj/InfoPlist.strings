@@ -3,3 +3,4 @@
 "NSDownloadsFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
 "NSRemovableVolumesUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
 "NSNetworkVolumesUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
+"NSAppleEventsUsageDescription" = "Fil, Çöp Sepetini Boşalt’ı seçtiğinizde Finder’dan Çöp Sepeti’ni boşaltmasını ister. Fil, Finder’dan başka hiçbir şey istemez.";

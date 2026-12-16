@@ -5,7 +5,7 @@ Milestones in build order. Each ships on its own and leaves the released `fil` b
 
 Order of need: numbers people can trust, then cleaning that cannot hurt, then releases that cannot ship a broken
 build, then a CLI scripts can rely on, then speed at scale, then the map library, then finishing touches, then the
-app built on all of them.
+app built on all of them, then getting the space back in the app, then finding more space to get back.
 
 ## M1 · Trustworthy numbers
 
@@ -75,6 +75,39 @@ Turkish) in parallel, they touch different files; F-056 (bundle) can start after
 all three; F-058 (README, sponsor) last. F-059 collects the owner's confirmations and can be answered at any time
 before the tag.
 
+## M9 · Space back
+
+**Goal:** a running scan or update can be stopped without anything half-done being saved or shown, and the app
+shows the free space and what sits in the Trash and empties the Trash through Finder, so the user sees the space
+come back. Fil itself still never removes anything for good. Spec: [10-space-back.md](10-space-back.md).
+
+Items: F-061, F-062, F-063, F-064, F-065, F-066, F-067, F-068. Not used: F-060 (pull request #60).
+
+Order: F-061 (engine cancellation, concurrency: `model: opus`, reviewed with `/code-review` before commit) first;
+then F-062 (CLI) and F-063 (app Stop) in parallel, they touch different targets; F-064 (free space, Trash size,
+summary) after F-063, both change `AppModel` and `StatusBar`; F-065 (usage text and entitlement, release-engineer)
+can run at any time; F-066 (Empty Trash) needs F-064 and F-065; F-067 (README, CHANGELOG, CLAUDE.md) last. F-068
+collects the owner's confirmations and can be answered at any time before the tag. M9 builds on M8 (PR #60): it
+starts once that branch is merged or stacks on it.
+
+## M10 · More space
+
+**Goal:** `fil list` and the Cleanup tab find big regenerable data by layout and markers instead of one rule per app
+(caches inside app data, the Metal shader caches in the per-user cache folder, folders tagged as caches, project
+build output per ecosystem with stale projects first) and offer old installers and large untouched files for review,
+while virtual machines and emulators are never touched (owner decision). Spec:
+[04 §12](04-cleanup.md#12-m10--more-space-finding-reclaimable-data-generically).
+
+Items: F-070, F-071, F-072, F-073, F-074, F-075, F-076, F-077, F-078, F-079, F-081, F-082. Not used: F-069 (pull request
+#69). Later (no milestone): F-080 (duplicates).
+
+Order: F-070 (folder facts, engine: `model: opus`, `/code-review`, bench) first, with F-072 (file candidates, in-use
+check) in parallel: they touch different targets; then F-071 (large-file table) after F-070, same files. Then the rules,
+one after another because they all touch `Rules.swift`, `Model.swift` and the String Catalog: F-073, F-074 (needs F-073;
+opus, `/code-review`), F-075 (needs F-070), F-076 (needs F-070), F-077 (needs F-071), F-078 and F-079 at any point in
+that queue. F-081 last. F-082 collects the owner's confirmations and can be answered at any time before the tag. M10
+builds on M9 (PR #69): it starts once that branch is merged or stacks on it.
+
 ## Orders that cannot change
 
 - F-022 (tests before release) and F-039 (checksum file) merge before the next tag, or the next release can ship
@@ -90,6 +123,12 @@ before the tag.
 - F-057 (release and cask) merges before the v0.4.0 tag: the cask template it brings needs the app zip, and a tag
   without it would publish a CLI-only release under the app's cask.
 - F-055 moves `Permissions` and `FullDiskAccess` from the CLI to ScanCore; F-054 must not copy them in the meantime.
+- F-061 (cancel token in ScanCore) before F-062 and F-063: both pass the token in.
+- F-070 and F-071 ship in the same release: both set snapshot mode bits (03 §6.5), and every pre-M10 snapshot is
+  rebuilt once; two releases would rebuild twice.
+- F-072 (file candidates, re-check for files) before F-077; F-073 before F-074 (same rule, the outside-home root last).
+- F-065 (`NSAppleEventsUsageDescription`, entitlement) before F-066 is checked by hand: without the key macOS refuses
+  the event without asking, and a release build without the entitlement cannot send it.
 
 ## Releases
 
@@ -98,6 +137,8 @@ before the tag.
 | v0.2.0 | M1, M2, M3 | Snapshot format 6 and safety fixes; M3 gates the tag itself. Released 2026-10-18. |
 | v0.3.0 | M4, M5, M6, M7 | Exit codes and option validation, faster updates, the clone-aware MapCore API change, completions and man page. Planned as three releases; shipped together 2026-10-19 (CHANGELOG `[0.3.0]`). |
 | v0.4.0 | M8 | Fil.app with the CLI inside: a new release asset (`Fil-X.Y.Z-arm64.zip`), the cask installs the app and links `fil`, the CLI's signing identifier changes, `ScanOptions` gains `workerQoS` and the access checks move to ScanCore (public API additions). The CLI tarball stays. |
+| v0.5.0 | M9 | Stop a scan (app button, Ctrl-C in the CLI), free space and Trash size in the app, Empty Trash through Finder. Public API additions in ScanCore: `CancelToken`, a `cancel:` parameter on `Scanner.scan` and `Incremental.update`, and the case `UpdateFailure.cancelled` (an exhaustive `switch` outside ScanCore must handle it). CLI: exit status 130 for an interrupted scan (added to the table; no code changes meaning). The app gets its first entitlement (Apple Events) and asks for the Automation permission the first time Empty Trash is used. |
+| v0.6.0 | M10 | New rule ids in `fil list --json` (`rule` values `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`, `large-old-files`); file candidates; the first Trash move outside home (the per-user cache folder, Metal caches only). Public API additions: `DirNode.markers`/`newestModified`, `DirMarker`, `LargeFile`, `DiskTree.largeFiles`, `ScanOptions.largeFileMin`, `Candidate.isFile`, new `CandidateNote` cases (an exhaustive `switch` outside CleanCore must handle them), `ToolEnvironment.userCacheRoot`, a `userCacheRoot:` parameter on `execute`. Snapshot: mode bits 2 and 3, sections 8 and 9 (format 6 kept); the first run after upgrading does one full scan. `project-artifacts` notes change text and order (stale first). |
 
 ## Role agents
 
@@ -124,4 +165,6 @@ Every agent file gets `disallowedTools: Agent` and only that: no list of unrelat
 | M6 · Map | 1 | F-019 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | M7 · Finishing touches | 3 | F-027, F-045, F-050 | 0 | 1 | 1 | 0 | 0 | 1 | 0 |
 | M8 · App | 7 (+1 not used) | F-053–F-059 | 0 | 0 | 0 | 0 | 3 | 3 | 1 |
-| **Total** | **56 (+1 withdrawn, 2 not used)** | F-001–F-059 | 20 | 7 | 10 | 1 | 3 | 12 | 3 |
+| M9 · Space back | 8 (+1 not used) | F-061–F-068 | 1 | 0 | 1 | 0 | 3 | 2 | 1 |
+| M10 · More space | 12 (+1 not used, 1 later) | F-070–F-079, F-081, F-082 (later: F-080) | 2 | 8 | 0 | 0 | 0 | 1 | 1 |
+| **Total** | **76 (+1 withdrawn, 4 not used, 1 later)** | F-001–F-082 | 23 | 15 | 11 | 1 | 6 | 15 | 5 |

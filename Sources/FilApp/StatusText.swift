@@ -26,6 +26,10 @@ extension StatusLine {
             return String(localized: "Results from \(time) · could not scan again: \(message)", bundle: .module)
         case .failed(let message):
             return String(localized: "Could not scan: \(message)", bundle: .module)
+        case .lastKnownStopped(let time):
+            return String(localized: "Results from \(time) · stopped", bundle: .module)
+        case .stopped:
+            return String(localized: "Scan stopped", bundle: .module)
         case .current(let bytes, let files, let allocated, let summary, _):
             let size =
                 allocated

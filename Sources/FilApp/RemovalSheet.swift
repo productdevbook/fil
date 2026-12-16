@@ -126,12 +126,22 @@ struct RunSheet: View {
                 }
             }
             .frame(height: 260)
+            if run.isFinished, let summary = run.summary { RunSummary(summary: summary) }
             if run.stoppedEarly {
                 Text("Stopped; the remaining items were not touched.", bundle: .module).foregroundStyle(.orange)
             }
             HStack {
                 Spacer()
                 if run.isFinished {
+                    if (run.summary?.trashedItems ?? 0) > 0 {
+                        Button {
+                            model.dismissRun()
+                            model.requestEmptyTrash()
+                        } label: {
+                            Text("Empty Trash…", bundle: .module)
+                        }
+                        .disabled(!model.canEmptyTrash)
+                    }
                     Button {
                         model.dismissRun()
                     } label: {
@@ -150,6 +160,28 @@ struct RunSheet: View {
         .padding(20)
         .frame(width: 560)
         .interactiveDismissDisabled()
+    }
+}
+
+/// What the finished run moved and removed (10 §4.4).
+private struct RunSummary: View {
+    let summary: RemovalRun.Summary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if summary.trashedItems > 0 {
+                let items = String(localized: "\(summary.trashedItems) items", bundle: .module)
+                Text(
+                    "Moved \(Format.bytes(summary.trashedBytes)) to the Trash (\(items)). The space comes back when the Trash is emptied.",
+                    bundle: .module)
+            }
+            if summary.removedItems > 0 {
+                Text(
+                    "Removed \(Format.bytes(summary.removedBytes)) for good with the tools' own commands.",
+                    bundle: .module)
+            }
+        }
+        .font(.callout)
     }
 }
 

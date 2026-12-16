@@ -242,9 +242,15 @@ an unknown shell for
 one or more items failed.
 Others may have succeeded.
 .It Li 130
+Interrupted with Ctrl-C.
+.Cm scan ,
+.Cm list
+and the scan phase of
+.Cm clean
+save no snapshot and print nothing on standard output.
+During
 .Cm clean Fl -yes
-was interrupted with Ctrl-C.
-The remaining items were not touched.
+the remaining items were not touched.
 .El
 .Sh SEE ALSO
 .Xr du 1

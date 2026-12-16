@@ -20,6 +20,7 @@ struct ContentView: View {
         .sheet(item: Binding(get: { model.removalRun }, set: { if $0 == nil { model.dismissRun() } })) {
             RunSheet(model: model, run: $0)
         }
+        .modifier(EmptyTrashAlerts(model: model))
         .alert(
             Text("Cannot move to the Trash", bundle: .module),
             isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
@@ -105,6 +106,24 @@ struct ContentView: View {
                 FolderList(model: model)
                     .frame(minWidth: 280, idealWidth: 340, maxWidth: 420)
             }
+        } else if model.state.phase == .stopped {
+            VStack(spacing: 12) {
+                Text("The scan was stopped. Nothing was saved.", bundle: .module).foregroundStyle(.secondary)
+                HStack {
+                    Button {
+                        model.refresh()
+                    } label: {
+                        Text("Scan Again", bundle: .module)
+                    }
+                    Button {
+                        chooseFolder(model)
+                    } label: {
+                        Text("Choose Folder…", bundle: .module)
+                    }
+                }
+                .disabled(model.isRunning)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if case .failed(let message) = model.state.phase {
             VStack(spacing: 12) {
                 Text(message).foregroundStyle(.secondary)
@@ -153,7 +172,9 @@ struct StatusBar: View {
                 Text(statusText(line)).monospacedDigit().lineLimit(1).truncationMode(.middle)
                 if let shared = line.sharedText { Text(shared).foregroundStyle(.secondary).font(.caption) }
             }
+            if model.canStop { StopButton(model: model) }
             Spacer()
+            SpaceItems(model: model)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -163,6 +184,92 @@ struct StatusBar: View {
     private func statusText(_ line: StatusLine) -> String {
         guard model.runIsLight, model.state.isRunning else { return line.text }
         return String(localized: "\(line.text) · light mode", bundle: .module)
+    }
+}
+
+/// Free space and the Trash, right-aligned (10 §3, §4.3, §6). Each shows once it is known.
+private struct SpaceItems: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let space = model.volumeSpace {
+                Text("\(Format.bytes(space.bytes)) free", bundle: .module)
+                    .monospacedDigit()
+                    .help(
+                        space.volumeName.isEmpty
+                            ? Text("Available, including space macOS can free up by itself", bundle: .module)
+                            : Text(
+                                "Available on \(space.volumeName), including space macOS can free up by itself",
+                                bundle: .module))
+            }
+            if model.finderIsEmptying {
+                Text("Finder is emptying the Trash…", bundle: .module)
+            }
+            if let line = model.trashLine {
+                Label {
+                    Text(line.text).monospacedDigit()
+                } icon: {
+                    Image(systemName: "trash")
+                }
+                .help(line.help)
+                EmptyTrashButton(model: model)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+extension AppModel {
+    /// The Trash item of the status bar (10 §4.3); nil until the first measurement starts, `Trash …` before the first
+    /// one ends.
+    fileprivate var trashLine: (text: String, help: String)? {
+        guard let size = trashSize else {
+            return isMeasuringTrash ? (String(localized: "Trash …", bundle: .module), "") : nil
+        }
+        let time = trashMeasuredAt?.formatted(date: .omitted, time: .shortened) ?? ""
+        let measured = String(localized: "Measured at \(time)", bundle: .module)
+        switch size.display(allocated: sizeMode == .allocated) {
+        case .empty:
+            return (String(localized: "Trash empty", bundle: .module), measured)
+        case .size(let n):
+            let why = String(
+                localized: "Moved to the Trash but not yet freed. Empty the Trash to get this space back.",
+                bundle: .module)
+            return (String(localized: "Trash \(Format.bytes(n))", bundle: .module), why + " " + measured)
+        case .atLeast(let n):
+            let why = String(localized: "Some folders in the Trash could not be read.", bundle: .module)
+            return (String(localized: "Trash at least \(Format.bytes(n))", bundle: .module), why + " " + measured)
+        case .unknown:
+            return (
+                String(localized: "Trash: size unknown", bundle: .module),
+                String(localized: "Fil needs Full Disk Access to see inside the Trash.", bundle: .module)
+            )
+        }
+    }
+}
+
+/// Stop for a running scan or update (10 §2.4), ⌘. as everywhere on macOS. Shown only while one runs, so it is
+/// never offered during a removal or while only the cleanup rules run.
+private struct StopButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button {
+            model.stop()
+        } label: {
+            if model.isStopping {
+                Text("Stopping…", bundle: .module)
+            } else {
+                Text("Stop", bundle: .module)
+            }
+        }
+        .controlSize(.small)
+        .keyboardShortcut(".", modifiers: .command)
+        .disabled(model.isStopping)
+        .help(Text("Stop the scan. Nothing is saved; the last results stay, marked.", bundle: .module))
     }
 }
 

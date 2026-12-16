@@ -8,7 +8,8 @@ built on FileManager and its sizes must match `du` exactly.
 - Swift Package: `Sources/ScanCore` (engine library), `Sources/MapCore` (treemap layout), `Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`),
   `Sources/CleanCore` (cleanup rules, spec: `docs/design/04-cleanup.md`),
   `Sources/AppCore` (the app's logic without UI: scan session, tree view, view model, guards) and
-  `Sources/FilApp` (the SwiftUI app; spec: `docs/design/09-app.md`).
+  `Sources/FilApp` (the SwiftUI app; spec: `docs/design/09-app.md`). Stop, free space, the Trash and
+  Empty Trash: `docs/design/10-space-back.md`.
 - External commands (`xcrun`, `brew`) run through swift-subprocess, never a shell string.
 - Build: `swift build -c release`. Verify: `.build/release/fil scan <dir> --full --top 0` vs `du -skx <dir>`.
 - App: `scripts/build-app.sh` builds an ad-hoc signed `dist/Fil.app` (bundle layout: 09 §13). The release ships the app
@@ -24,7 +25,11 @@ built on FileManager and its sizes must match `du` exactly.
 - The app moves user files to the Trash only; it never unlinks them. Tool-command cleanup rules (permanent) run only
   after a confirmation that says so, as in the CLI. Protected folders are refused (09 §8.2).
 - The app is not sandboxed. Full Disk Access is for Fil.app, not the terminal.
-- A scan cannot be cancelled (ScanCore has no cancellation); the UI disables what would start another one.
+- A scan or update stops through a `CancelToken` (chapter 01 §4.5); a stopped run is never saved or shown as current.
+  The app has a Stop button (Cmd-.); the CLI stops on Ctrl-C with exit status 130, stdout empty, no snapshot. The UI
+  disables what would start another run while one is going.
+- Emptying the Trash is Finder's, asked by an Apple Event after a confirmation (10 §5). Fil itself never unlinks
+  user files; the app's only entitlement is Apple Events.
 - Strings go in the String Catalog (English and Turkish); sizes and labels follow chapter 09.
 
 ## Engine rules
@@ -48,7 +53,7 @@ built on FileManager and its sizes must match `du` exactly.
 ## Planning
 
 `docs/design/` is the source of every issue (playbook: design → roadmap → backlog → issues → agents build →
-orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M8 in
+orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M9 in
 `docs/design/08-roadmap.md`. Commits say `Refs #<n>`; agents commit, the orchestrator pushes.
 
 Commit messages follow Conventional Commits: `<type>(<scope>): <summary>` in the imperative, lower case, no
