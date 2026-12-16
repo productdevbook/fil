@@ -177,6 +177,46 @@
         }
       }
     },
+    "%@ · %@ · %lld folders" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld folder"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld folders"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld klasör"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ · %@ · %lld klasör"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%@ · light mode" : {
       "localizations" : {
         "en" : {
@@ -1437,6 +1477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Çöp Sepeti'ne taşındı (%@). Alan, Çöp Sepeti boşaltılınca geri gelir."
+          }
+        }
+      }
+    },
+    "Moved %lld of %lld folders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved %lld of %lld folders"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld klasörden %1$lld tanesi taşındı"
           }
         }
       }

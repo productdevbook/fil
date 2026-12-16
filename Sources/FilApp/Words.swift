@@ -42,6 +42,11 @@ enum Words {
         }
     }
 
+    /// `<label> · <Kind> · <n> folders` of a project group (chapter 04 §12.6.2).
+    static func groupTitle(_ group: CandidateGroup, folders: Int) -> String {
+        String(localized: "\(group.label) · \(group.kind.displayName) · \(folders) folders", bundle: .module)
+    }
+
     /// Rule titles and explanations by rule id (`rule.<id>.title`); the library's English is the fallback.
     static func ruleTitle(_ group: CleanupGroup) -> String {
         Bundle.module.localizedString(forKey: "rule.\(group.ruleId).title", value: group.title, table: nil)
