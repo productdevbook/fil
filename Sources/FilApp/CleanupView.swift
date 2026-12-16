@@ -227,7 +227,7 @@ enum CandidateText {
         case .macOSComponent: String(localized: "macOS component", bundle: .module)
         case .emptyTrashInFinder: String(localized: "Empty the Trash in Finder", bundle: .module)
         case .projectArtifact(let kind, let days):
-            String(localized: "\(kind), manifest untouched \(days) days", bundle: .module)
+            String(localized: "\(kind), project untouched \(days) days", bundle: .module)
         case .simulatorRuntime(let name):
             String(localized: "\(name), no simulator uses it", bundle: .module)
         case .dockerEstimate:

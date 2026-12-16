@@ -18,8 +18,8 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
     case appRunning
     case macOSComponent
     case emptyTrashInFinder
-    /// Build output or dependencies of a project (`kind` is the directory name); the project's manifest was
-    /// last modified `daysSinceManifest` days ago.
+    /// Build output or dependencies of a project (`kind` is the directory name); the project's sources (everything
+    /// but the build folders and `.git`) were last changed `daysSinceManifest` days ago (chapter 04 §12.6).
     case projectArtifact(kind: String, daysSinceManifest: Int)
     /// A simulator runtime (`name` like "tvOS 27.0 (24J360)") that no simulator uses.
     case simulatorRuntime(name: String)
@@ -35,7 +35,7 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
         case .appRunning: "app is running"
         case .macOSComponent: "macOS component"
         case .emptyTrashInFinder: "Empty the Trash in Finder"
-        case .projectArtifact(let kind, let days): "\(kind), manifest untouched \(days) days"
+        case .projectArtifact(let kind, let days): "\(kind), project untouched \(days) days"
         case .simulatorRuntime(let name): "\(name), no simulator uses it"
         case .dockerEstimate: "size reported by Docker; its disk image shrinks later"
         case .customCacheLocation(let tool): "\(tool) keeps its cache in a non-default folder"

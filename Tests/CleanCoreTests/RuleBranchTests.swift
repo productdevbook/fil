@@ -76,7 +76,7 @@ struct RuleBranchTests {
                 ])
             #expect(list.allSatisfy { $0.safety == .review })
             let pods = try #require(list.first { $0.id.hasSuffix("ios/Pods") })
-            #expect(pods.note?.description == "Pods, manifest untouched 0 days")
+            #expect(pods.note?.description == "Pods, project untouched 0 days")
         }
     }
 }

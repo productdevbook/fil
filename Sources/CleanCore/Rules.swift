@@ -72,7 +72,7 @@ public enum Rules {
             id: "project-artifacts", title: "Project build output and dependencies",
             explanation: "Files inside your coding projects that the project's tools can rebuild or download again."
         ) { ctx in
-            projectArtifacts(ctx)
+            await projectArtifacts(ctx)
         },
         Rule(
             id: "app-caches", title: "App caches",
@@ -169,45 +169,6 @@ public enum Rules {
 
     static func childrenOf(_ ctx: RuleContext, _ rel: String) -> [Int] {
         ctx.node(rel).map { ctx.children(of: $0) } ?? []
-    }
-
-    static func projectArtifacts(_ ctx: RuleContext) -> [Candidate] {
-        let tree = ctx.tree
-        let nodes = tree.nodes
-        // Manifest that must sit next to (or, for virtualenvs, inside) the directory.
-        let manifests: [String: String] = [
-            "node_modules": "../package.json", "target": "../Cargo.toml",
-            ".build": "../Package.swift", "Pods": "../Podfile",
-            ".venv": "pyvenv.cfg", "venv": "pyvenv.cfg",
-        ]
-        var inside = [Bool](repeating: false, count: nodes.count)
-        var out: [Candidate] = []
-        let now = Date().timeIntervalSince1970
-        let trashPrefix = ctx.home + "/.Trash/"
-        for i in nodes.indices.dropFirst() where !nodes[i].isDead {
-            let p = Int(nodes[i].parent)
-            if inside[p] { inside[i] = true; continue }
-            guard let manifest = manifests[nodes[i].name] else { continue }
-            let dir = tree.path(of: i)
-            // Projects already in the Trash are reported once, by the info-only `trash` candidate (chapter 04 §6.8).
-            if dir.hasPrefix(trashPrefix) { continue }
-            let mpath =
-                manifest.hasPrefix("../")
-                ? (dir as NSString).deletingLastPathComponent + "/" + manifest.dropFirst(3)
-                : dir + "/" + manifest
-            var st = stat()
-            guard lstat(mpath, &st) == 0 else { continue }
-            inside[i] = true
-            let days = max(0, Int((now - Double(st.st_mtimespec.tv_sec)) / 86400))
-            let kind = nodes[i].name
-            if let c = ctx.make(
-                rule: "project-artifacts", node: i, safety: .review,
-                note: .projectArtifact(kind: kind, daysSinceManifest: days))
-            {
-                out.append(c)
-            }
-        }
-        return out
     }
 
     struct CacheLocation {

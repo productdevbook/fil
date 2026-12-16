@@ -87,8 +87,24 @@ public enum Cleanup {
             await tools.cachePaths.value.notes + tools.simulators.value.notes
                 + tools.docker.value.notes)
         return Scan(
-            home: ctx.home, candidates: all.sorted { $0.bytes > $1.bytes },
+            home: ctx.home, candidates: orderForListing(all),
             skippedCommands: ctx.skippedCommands, ruleTimes: times)
+    }
+
+    /// Largest first, except `project-artifacts`, which keep their slots in that order but are filled stalest
+    /// project first, then by size (chapter 04 §12.6).
+    static func orderForListing(_ all: [Candidate]) -> [Candidate] {
+        var sorted = all.sorted { $0.bytes > $1.bytes }
+        let slots = sorted.indices.filter { sorted[$0].ruleId == "project-artifacts" }
+        func days(_ c: Candidate) -> Int {
+            if case .projectArtifact(_, let d)? = c.note { return d }
+            return 0
+        }
+        let stale = slots.map { sorted[$0] }.sorted {
+            days($0) != days($1) ? days($0) > days($1) : $0.bytes > $1.bytes
+        }
+        for (slot, c) in zip(slots, stale) { sorted[slot] = c }
+        return sorted
     }
 
     public enum Outcome: Sendable {

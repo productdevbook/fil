@@ -72,6 +72,10 @@ public enum ToolLocator {
     /// `/usr/bin` stubs that open the "install developer tools" dialog when no developer directory exists;
     /// each needs one of the listed real binaries.
     static let developerStubs: [String: [String]] = [
+        "git": [
+            "/Library/Developer/CommandLineTools/usr/bin/git",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+        ],
         "pip3": [
             "/Library/Developer/CommandLineTools/usr/bin/pip3",
             "/Applications/Xcode.app/Contents/Developer/usr/bin/pip3",
@@ -107,6 +111,8 @@ public struct ToolQueries: Sendable {
     let docker: Task<ToolAnswer<DockerReport?>, Never>
     /// Metal shader caches in the per-user cache folder, measured (chapter 04 §12.4).
     let userCaches: Task<ToolAnswer<[UserCacheItem]>, Never>
+    /// `git`, for the project-artifacts rule (chapter 04 §12.6); nil when no tool runs.
+    let git: GitTool?
     /// Set when no tool runs at all (e.g. `--home` is not the real home).
     let skippedReason: String?
 
@@ -125,7 +131,8 @@ public struct ToolQueries: Sendable {
                 return ToolAnswer(
                     value: answer.value.filter { !running.contains(String($0.relative.prefix { $0 != "/" })) },
                     notes: answer.notes)
-            }, skippedReason: nil)
+            },
+            git: GitTool(path: env.locate("git"), runner: env.runner, timeout: env.timeout), skippedReason: nil)
     }
 
     /// No tool runs.
@@ -134,7 +141,7 @@ public struct ToolQueries: Sendable {
             cachePaths: Task { ToolAnswer(value: CachePathReport(), notes: []) },
             simulators: Task { ToolAnswer(value: SimulatorReport(), notes: []) },
             docker: Task { ToolAnswer(value: nil, notes: []) },
-            userCaches: Task { ToolAnswer(value: [], notes: []) }, skippedReason: reason)
+            userCaches: Task { ToolAnswer(value: [], notes: []) }, git: nil, skippedReason: reason)
     }
 }
 

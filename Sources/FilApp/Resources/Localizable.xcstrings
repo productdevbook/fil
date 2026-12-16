@@ -193,7 +193,7 @@
         }
       }
     },
-    "%@, manifest untouched %lld days" : {
+    "%@, project untouched %lld days" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -201,13 +201,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest untouched %lld day"
+                  "value" : "%@, project untouched %lld day"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest untouched %lld days"
+                  "value" : "%@, project untouched %lld days"
                 }
               }
             }
@@ -219,13 +219,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest %lld gündür değişmedi"
+                  "value" : "%@, proje %lld gündür değişmedi"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@, manifest %lld gündür değişmedi"
+                  "value" : "%@, proje %lld gündür değişmedi"
                 }
               }
             }
