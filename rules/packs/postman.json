@@ -1,0 +1,150 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "postman",
+  "name": "Postman",
+  "bundleIds": [
+    "com.postmanlabs.mac"
+  ],
+  "appNames": [
+    "Postman"
+  ],
+  "homepage": "https://www.postman.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Postman app; it rebuilds them while it runs. Collections and environments are never touched.",
+    "tr": "Postman uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Postman/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Postman downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Postman/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Postman/Local Storage",
+          "Library/Application Support/Postman"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Postman/Code Cache",
+        "Library/Application Support/Postman/GPUCache",
+        "Library/Application Support/Postman/DawnGraphiteCache",
+        "Library/Application Support/Postman/DawnWebGPUCache",
+        "Library/Application Support/Postman/GraphiteDawnCache",
+        "Library/Application Support/Postman/GPUPersistentCache",
+        "Library/Application Support/Postman/ShaderCache",
+        "Library/Application Support/Postman/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Postman recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Postman/Code Cache",
+          "Library/Application Support/Postman/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Postman/IndexedDB",
+          "Library/Application Support/Postman/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Postman/Service Worker/CacheStorage",
+        "Library/Application Support/Postman/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Postman's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Postman/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Postman/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Postman/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Postman only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Postman/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Postman/Crashpad/pending"
+        ]
+      }
+    }
+  ]
+}

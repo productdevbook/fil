@@ -1,0 +1,150 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "figma",
+  "name": "Figma",
+  "bundleIds": [
+    "com.figma.Desktop"
+  ],
+  "appNames": [
+    "Figma"
+  ],
+  "homepage": "https://www.figma.com/downloads/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Figma desktop app; it downloads or rebuilds them while it runs. Files stay in your Figma account.",
+    "tr": "Figma uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Figma/DesktopProfile/*/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Figma downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Local Storage",
+          "Library/Application Support/Figma/DesktopProfile/v1"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Figma/DesktopProfile/*/Code Cache",
+        "Library/Application Support/Figma/DesktopProfile/*/GPUCache",
+        "Library/Application Support/Figma/DesktopProfile/*/DawnGraphiteCache",
+        "Library/Application Support/Figma/DesktopProfile/*/DawnWebGPUCache",
+        "Library/Application Support/Figma/DesktopProfile/*/GraphiteDawnCache",
+        "Library/Application Support/Figma/DesktopProfile/*/GPUPersistentCache",
+        "Library/Application Support/Figma/DesktopProfile/*/ShaderCache",
+        "Library/Application Support/Figma/DesktopProfile/*/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Figma recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Code Cache",
+          "Library/Application Support/Figma/DesktopProfile/v1/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Figma/DesktopProfile/v1/IndexedDB",
+          "Library/Application Support/Figma/DesktopProfile/v1/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Figma/DesktopProfile/*/Service Worker/CacheStorage",
+        "Library/Application Support/Figma/DesktopProfile/*/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Figma's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Figma/DesktopProfile/*/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Figma only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Figma/DesktopProfile/v1/Crashpad/pending"
+        ]
+      }
+    }
+  ]
+}

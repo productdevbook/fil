@@ -1,0 +1,150 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "obsidian",
+  "name": "Obsidian",
+  "bundleIds": [
+    "md.obsidian"
+  ],
+  "appNames": [
+    "Obsidian"
+  ],
+  "homepage": "https://obsidian.md",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Obsidian app; it rebuilds them while it runs. Your vaults and notes are never touched.",
+    "tr": "Obsidian uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/obsidian/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Obsidian downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/obsidian/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/obsidian/Local Storage",
+          "Library/Application Support/obsidian"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/obsidian/Code Cache",
+        "Library/Application Support/obsidian/GPUCache",
+        "Library/Application Support/obsidian/DawnGraphiteCache",
+        "Library/Application Support/obsidian/DawnWebGPUCache",
+        "Library/Application Support/obsidian/GraphiteDawnCache",
+        "Library/Application Support/obsidian/GPUPersistentCache",
+        "Library/Application Support/obsidian/ShaderCache",
+        "Library/Application Support/obsidian/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Obsidian recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/obsidian/Code Cache",
+          "Library/Application Support/obsidian/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/obsidian/IndexedDB",
+          "Library/Application Support/obsidian/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/obsidian/Service Worker/CacheStorage",
+        "Library/Application Support/obsidian/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Obsidian's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/obsidian/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/obsidian/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/obsidian/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Obsidian only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/obsidian/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/obsidian/Crashpad/pending"
+        ]
+      }
+    }
+  ]
+}

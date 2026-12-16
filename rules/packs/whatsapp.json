@@ -1,0 +1,51 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "whatsapp",
+  "name": "WhatsApp",
+  "bundleIds": [
+    "net.whatsapp.WhatsApp"
+  ],
+  "appNames": [
+    "WhatsApp"
+  ],
+  "homepage": "https://www.whatsapp.com/download",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of WhatsApp for Mac; it rebuilds them while it runs. Chats and media are never touched.",
+    "tr": "WhatsApp for Mac önbellekleri; çalışırken yeniden oluşturur. Sohbetler ve medya asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "caches",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Containers/net.whatsapp.WhatsApp/Data/Library/Caches"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "WhatsApp fills its cache again while it runs."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Only the sandbox Caches folder is named; message and media stores live in the group container and are never matched. Review because the content was not verified."
+      ],
+      "examples": {
+        "match": [
+          "Library/Containers/net.whatsapp.WhatsApp/Data/Library/Caches"
+        ],
+        "noMatch": [
+          "Library/Group Containers/group.net.whatsapp.WhatsApp.shared",
+          "Library/Containers/net.whatsapp.WhatsApp/Data/Library/Application Support"
+        ]
+      }
+    }
+  ]
+}

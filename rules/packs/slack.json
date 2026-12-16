@@ -1,0 +1,241 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "slack",
+  "name": "Slack",
+  "bundleIds": [
+    "com.tinyspeck.slackmacgap"
+  ],
+  "appNames": [
+    "Slack"
+  ],
+  "homepage": "https://slack.com",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Slack app; it downloads or rebuilds them while it runs. Messages and accounts are never touched.",
+    "tr": "Slack uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Slack/Cache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Slack downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Slack/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Slack/Local Storage",
+          "Library/Application Support/Slack"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Slack/Code Cache",
+        "Library/Application Support/Slack/GPUCache",
+        "Library/Application Support/Slack/DawnGraphiteCache",
+        "Library/Application Support/Slack/DawnWebGPUCache",
+        "Library/Application Support/Slack/GraphiteDawnCache",
+        "Library/Application Support/Slack/GPUPersistentCache",
+        "Library/Application Support/Slack/ShaderCache",
+        "Library/Application Support/Slack/GrShaderCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/Code Cache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/GPUCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/DawnGraphiteCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/DawnWebGPUCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/GraphiteDawnCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/GPUPersistentCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/ShaderCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Slack recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Slack/Code Cache",
+          "Library/Application Support/Slack/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Slack/IndexedDB",
+          "Library/Application Support/Slack/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Slack/Service Worker/CacheStorage",
+        "Library/Application Support/Slack/Service Worker/ScriptCache",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/Service Worker/CacheStorage",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Slack's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Slack/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Slack/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Slack/Crashpad/completed",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Slack only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Slack/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Slack/Crashpad/pending"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Slack/logs",
+        "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/logs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Slack writes new log files as it runs."
+      },
+      "evidence": [
+        "Log files are diagnostic output the app writes again; they hold no user content."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Slack/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Slack/Local Storage"
+        ]
+      }
+    },
+    {
+      "id": "update-downloads",
+      "title": {
+        "en": "Downloaded updates",
+        "tr": "İndirilmiş güncellemeler"
+      },
+      "kind": "update-downloads",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.tinyspeck.slackmacgap.ShipIt"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Squirrel.Mac downloads the next update again when one is available."
+      },
+      "evidence": [
+        "https://github.com/Squirrel/Squirrel.Mac"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.tinyspeck.slackmacgap.ShipIt"
+        ]
+      }
+    },
+    {
+      "id": "url-cache",
+      "title": {
+        "en": "Web view cache",
+        "tr": "Web görünümü önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.tinyspeck.slackmacgap"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Slack downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.tinyspeck.slackmacgap"
+        ],
+        "noMatch": [
+          "Library/Application Support/Slack"
+        ]
+      }
+    }
+  ]
+}

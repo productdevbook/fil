@@ -1,0 +1,53 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "telegram",
+  "name": "Telegram",
+  "bundleIds": [
+    "ru.keepcoder.Telegram"
+  ],
+  "appNames": [
+    "Telegram"
+  ],
+  "homepage": "https://telegram.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Telegram app; Telegram loads them again from its servers. Chats and downloaded media are never touched.",
+    "tr": "Telegram uygulamasının önbellekleri; Telegram bunları sunucularından yeniden yükler. Sohbetler ve indirilen medya asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "caches",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/ru.keepcoder.Telegram",
+        "Library/Containers/ru.keepcoder.Telegram/Data/Library/Caches"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Telegram fetches emoji, animations and web responses again when needed."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Only the app's Caches folders (emoji-panel, remote-animations, URL cache) are named; the group container's postbox, which holds chat media history, is never matched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Containers/ru.keepcoder.Telegram/Data/Library/Caches",
+          "Library/Caches/ru.keepcoder.Telegram"
+        ],
+        "noMatch": [
+          "Library/Group Containers/6N38VWS5BX.ru.keepcoder.Telegram/appstore",
+          "Library/Containers/ru.keepcoder.Telegram/Data/Library/Application Support"
+        ]
+      }
+    }
+  ]
+}

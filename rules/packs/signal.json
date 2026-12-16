@@ -1,0 +1,148 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "signal",
+  "name": "Signal",
+  "bundleIds": [
+    "org.whispersystems.signal-desktop"
+  ],
+  "appNames": [
+    "Signal"
+  ],
+  "homepage": "https://signal.org",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of Signal Desktop; it rebuilds them while it runs. Messages, attachments and keys are never touched.",
+    "tr": "Signal uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Signal/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Signal downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Signal/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Signal/Local Storage",
+          "Library/Application Support/Signal"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Signal/Code Cache",
+        "Library/Application Support/Signal/GPUCache",
+        "Library/Application Support/Signal/DawnGraphiteCache",
+        "Library/Application Support/Signal/DawnWebGPUCache",
+        "Library/Application Support/Signal/GraphiteDawnCache",
+        "Library/Application Support/Signal/GPUPersistentCache",
+        "Library/Application Support/Signal/ShaderCache",
+        "Library/Application Support/Signal/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Signal recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Signal/Code Cache",
+          "Library/Application Support/Signal/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Signal/IndexedDB",
+          "Library/Application Support/Signal/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Signal/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Signal only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Signal/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Signal/Crashpad/pending"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Signal/logs"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Signal writes new log files as it runs."
+      },
+      "evidence": [
+        "Log files are diagnostic output the app writes again; they hold no user content."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Signal/logs"
+        ],
+        "noMatch": [
+          "Library/Application Support/Signal/Local Storage"
+        ]
+      }
+    }
+  ]
+}

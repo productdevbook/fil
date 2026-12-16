@@ -1,0 +1,202 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "claude",
+  "name": "Claude",
+  "bundleIds": [
+    "com.anthropic.claudefordesktop"
+  ],
+  "appNames": [
+    "Claude"
+  ],
+  "homepage": "https://claude.ai/download",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Claude desktop app; it rebuilds them while it runs. Conversations, sessions and virtual machines are never touched.",
+    "tr": "Claude uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Claude/Cache",
+        "Library/Application Support/Claude/Cache.noindex"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Claude downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Claude/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Claude/Local Storage",
+          "Library/Application Support/Claude"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Claude/Code Cache",
+        "Library/Application Support/Claude/GPUCache",
+        "Library/Application Support/Claude/DawnGraphiteCache",
+        "Library/Application Support/Claude/DawnWebGPUCache",
+        "Library/Application Support/Claude/GraphiteDawnCache",
+        "Library/Application Support/Claude/GPUPersistentCache",
+        "Library/Application Support/Claude/ShaderCache",
+        "Library/Application Support/Claude/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Claude recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Claude/Code Cache",
+          "Library/Application Support/Claude/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Claude/IndexedDB",
+          "Library/Application Support/Claude/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Claude/Service Worker/CacheStorage",
+        "Library/Application Support/Claude/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Claude's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Claude/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Claude/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Claude/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Claude only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Claude/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Claude/Crashpad/pending"
+        ]
+      }
+    },
+    {
+      "id": "update-downloads",
+      "title": {
+        "en": "Downloaded updates",
+        "tr": "İndirilmiş güncellemeler"
+      },
+      "kind": "update-downloads",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.anthropic.claudefordesktop.ShipIt"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Squirrel.Mac downloads the next update again when one is available."
+      },
+      "evidence": [
+        "https://github.com/Squirrel/Squirrel.Mac"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.anthropic.claudefordesktop.ShipIt"
+        ]
+      }
+    },
+    {
+      "id": "url-cache",
+      "title": {
+        "en": "Web view cache",
+        "tr": "Web görünümü önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/com.anthropic.claudefordesktop"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Claude downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.anthropic.claudefordesktop"
+        ],
+        "noMatch": [
+          "Library/Application Support/Claude"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "linear",
+  "name": "Linear",
+  "bundleIds": [
+    "com.linear"
+  ],
+  "appNames": [
+    "Linear"
+  ],
+  "homepage": "https://linear.app",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the Linear app; it rebuilds them while it runs. Issues and your account are never touched.",
+    "tr": "Linear uygulamasının önbellekleri; çalışırken bunları yeniden indirir veya oluşturur. Mesajlar ve hesaplar asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "http-cache",
+      "title": {
+        "en": "Web cache",
+        "tr": "Web önbelleği"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Linear/Cache"
+      ],
+      "when": {
+        "requireChildren": [
+          "Cache_Data"
+        ]
+      },
+      "regenerates": {
+        "by": "app",
+        "how": "Linear downloads these web responses again as it runs."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://www.electronjs.org/docs/latest/api/app#appgetpathname",
+        "Electron apps keep Chromium's HTTP cache in the app's userData folder; deleting it signs nobody out."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Linear/Cache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Linear/Local Storage",
+          "Library/Application Support/Linear"
+        ]
+      }
+    },
+    {
+      "id": "code-and-gpu-caches",
+      "title": {
+        "en": "Code and GPU caches",
+        "tr": "Kod ve GPU önbellekleri"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Linear/Code Cache",
+        "Library/Application Support/Linear/GPUCache",
+        "Library/Application Support/Linear/DawnGraphiteCache",
+        "Library/Application Support/Linear/DawnWebGPUCache",
+        "Library/Application Support/Linear/GraphiteDawnCache",
+        "Library/Application Support/Linear/GPUPersistentCache",
+        "Library/Application Support/Linear/ShaderCache",
+        "Library/Application Support/Linear/GrShaderCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Linear recompiles scripts and GPU shaders and rebuilds these caches on next launch."
+      },
+      "evidence": [
+        "https://www.chromium.org/developers/design-documents/network-stack/disk-cache/",
+        "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Linear/Code Cache",
+          "Library/Application Support/Linear/GPUCache"
+        ],
+        "noMatch": [
+          "Library/Application Support/Linear/IndexedDB",
+          "Library/Application Support/Linear/Session Storage"
+        ]
+      }
+    },
+    {
+      "id": "service-worker-caches",
+      "title": {
+        "en": "Offline web data",
+        "tr": "Çevrimdışı web verisi"
+      },
+      "kind": "web-offline-data",
+      "safety": "review",
+      "paths": [
+        "Library/Application Support/Linear/Service Worker/CacheStorage",
+        "Library/Application Support/Linear/Service Worker/ScriptCache"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Linear's web content fills these service worker caches again on its next load."
+      },
+      "evidence": [
+        "https://developer.mozilla.org/en-US/docs/Web/API/CacheStorage",
+        "CacheStorage and ScriptCache belong to service workers and are refilled from the network; IndexedDB and Local Storage are not touched."
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Linear/Service Worker/CacheStorage"
+        ],
+        "noMatch": [
+          "Library/Application Support/Linear/Service Worker/Database"
+        ]
+      }
+    },
+    {
+      "id": "crash-reports",
+      "title": {
+        "en": "Crash reports",
+        "tr": "Çökme raporları"
+      },
+      "kind": "crash-reports",
+      "safety": "safe",
+      "paths": [
+        "Library/Application Support/Linear/Crashpad/completed"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Linear only keeps these as a record of processed reports."
+      },
+      "evidence": [
+        "https://chromium.googlesource.com/crashpad/crashpad/+/HEAD/doc/overview_design.md"
+      ],
+      "examples": {
+        "match": [
+          "Library/Application Support/Linear/Crashpad/completed"
+        ],
+        "noMatch": [
+          "Library/Application Support/Linear/Crashpad/pending"
+        ]
+      }
+    }
+  ]
+}

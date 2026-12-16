@@ -1,0 +1,76 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "zoom",
+  "name": "Zoom",
+  "bundleIds": [
+    "us.zoom.xos"
+  ],
+  "appNames": [
+    "zoom.us"
+  ],
+  "homepage": "https://zoom.us",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches and logs of the Zoom app; it rebuilds them while it runs. Recordings and chats are never touched.",
+    "tr": "Zoom uygulamasının önbellekleri ve günlükleri; çalışırken yeniden oluşturur. Kayıtlar ve sohbetler asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "caches",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "safe",
+      "paths": [
+        "Library/Caches/us.zoom.xos"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Zoom downloads these files again when a meeting or the app needs them."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html"
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/us.zoom.xos"
+        ],
+        "noMatch": [
+          "Library/Application Support/zoom.us"
+        ]
+      }
+    },
+    {
+      "id": "logs",
+      "title": {
+        "en": "Logs",
+        "tr": "Günlükler"
+      },
+      "kind": "logs",
+      "safety": "safe",
+      "paths": [
+        "Library/Logs/zoom.us"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "Zoom writes new log files as it runs."
+      },
+      "evidence": [
+        "Log files are diagnostic output the app writes again; they hold no meeting content."
+      ],
+      "examples": {
+        "match": [
+          "Library/Logs/zoom.us"
+        ],
+        "noMatch": [
+          "Library/Application Support/zoom.us"
+        ]
+      }
+    }
+  ]
+}

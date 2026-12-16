@@ -1,0 +1,50 @@
+{
+  "$schema": "../rule-pack.schema.json",
+  "schema": 1,
+  "id": "chatgpt",
+  "name": "ChatGPT",
+  "bundleIds": [
+    "com.openai.chat"
+  ],
+  "appNames": [
+    "ChatGPT"
+  ],
+  "homepage": "https://chatgpt.com/features/desktop/",
+  "maintainers": [
+    "productdevbook"
+  ],
+  "summary": {
+    "en": "Caches of the ChatGPT desktop app; it rebuilds them while it runs. Conversations are never touched.",
+    "tr": "ChatGPT masaüstü uygulamasının önbellekleri; çalışırken yeniden oluşturur. Sohbetler asla silinmez."
+  },
+  "entries": [
+    {
+      "id": "url-cache",
+      "title": {
+        "en": "Cache",
+        "tr": "Önbellek"
+      },
+      "kind": "cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/com.openai.chat"
+      ],
+      "regenerates": {
+        "by": "app",
+        "how": "ChatGPT downloads or rebuilds its cached files as it runs."
+      },
+      "evidence": [
+        "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html",
+        "Library/Caches holds data an app can regenerate by Apple's convention. Review because the layout was not verified."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/com.openai.chat"
+        ],
+        "noMatch": [
+          "Library/Application Support/com.openai.chat"
+        ]
+      }
+    }
+  ]
+}
