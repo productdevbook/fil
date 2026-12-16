@@ -96,6 +96,10 @@ public enum Rules {
                 let name = ctx.name(of: id)
                 let running = ctx.runningBundleIds.contains(name)
                 let apple = name.hasPrefix("com.apple.")
+                // SwiftUI's copy of a dragged file: the drop target copied it during the drop (chapter 04 §12.9).
+                if name.hasPrefix(swiftUIDragPrefix), !running, isOlderThanDay(ctx.tree.path(of: id)) {
+                    return ctx.make(rule: "app-caches", node: id, safety: .safe)
+                }
                 return ctx.make(
                     rule: "app-caches", node: id, safety: running || apple ? .review : .safe,
                     note: running ? .appRunning : apple ? .macOSComponent : nil)
@@ -133,6 +137,15 @@ public enum Rules {
             ).map { [$0] } ?? []
         },
     ]
+
+    static let swiftUIDragPrefix = "com.apple.SwiftUI.Drag-"
+
+    /// Whether the folder's own `st_mtime` (`lstat`) is more than 24 hours old.
+    static func isOlderThanDay(_ path: String, now: Date = Date()) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        return now.timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec) > 86_400
+    }
 
     /// Subtrees the generic rules never touch (chapter 04 §12.2), relative to home. A component may use `*`
     /// (`fnmatch`); VMs, emulators, Docker data and the Trash are left alone by owner decision.
