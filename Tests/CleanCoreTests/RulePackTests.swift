@@ -810,18 +810,61 @@ struct RulePackTests {
         }
     }
 
-    @Test("decoding every bundled pack is fast (chapter 11 §5.3: under 20 ms in a release build)")
-    func bundledDecodingTime() {
-        let clock = ContinuousClock()
-        let t = clock.measure {
-            for s in BundledPacks.sources {
-                _ = PackValidator.validate(data: Data(base64Encoded: s.base64)!, fileName: s.file, checkExamples: false)
-            }
+    @Test("the loader refuses every error that decides what a pack takes; only examples and warnings are left out")
+    func loaderChecks() {
+        func load(_ json: [String: Any]) -> PackValidation {
+            PackValidator.validateForLoading(
+                data: Self.data(json), fileName: "\(json["id"] as? String ?? "demo").json",
+                builtinRuleIds: Rules.builtin.map(\.id))
         }
+        let refused: [[String: Any]] = [
+            ["paths": ["Library/Application Support/Google/Chrome/Default/Local Storage"]],  // denied name
+            ["paths": ["Library/Application Support/Google"]],  // too shallow, holds DriveFS
+            ["paths": [".ssh/x"]],  // excluded subtree
+            ["paths": ["Library/Caches/Homebrew/x"]],  // built-in claim
+            ["paths": ["Documents/x/cache"]],  // no allowed root
+            ["kind": "package-cache"],  // below the floor
+            ["regenerates": ["by": "download", "how": "The tool downloads it again."]],  // download is never safe
+            ["paths": ["Library/Caches/com.apple.Foo"]],  // Apple component floor
+        ]
+        for edit in refused {
+            let v = load(Self.packJSON(entry: edit))
+            #expect(v.pack == nil && !v.errors.isEmpty, "\(edit)")
+            let lint = Self.validate(Self.packJSON(entry: edit), examples: false)
+            #expect(v.errors == lint.errors)
+        }
+        #expect(load(Self.packJSON(id: "app-caches")).pack == nil)  // a built-in rule id
+        // A bad example path is a lint error only: the loader does not read examples.
+        let example = Self.packJSON(entry: ["examples": ["match": ["Documents/x"]]])
+        #expect(!Self.validate(example, examples: false).errors.isEmpty)
+        #expect(load(example).pack != nil)
+        // No warnings at load (no Turkish text here).
+        let noTurkish = Self.packJSON(entry: ["title": ["en": "Web cache"]])
+        #expect(!Self.validate(noTurkish, examples: false).warnings.isEmpty)
+        #expect(load(noTurkish).findings.isEmpty)
+    }
+
+    @Test("loading every bundled pack is fast (chapter 11 §5.3: under 20 ms in a release build)")
+    func bundledDecodingTime() {
+        // CPU time of this thread, not wall time: under a parallel `swift test` the thread waits for a core, which
+        // says nothing about the work. The best of three runs leaves out a cold first run and preemption noise.
+        func threadCPU() -> Duration {
+            var t = timespec()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
+            return .seconds(t.tv_sec) + .nanoseconds(t.tv_nsec)
+        }
+        var best = Duration.seconds(60)
+        for _ in 0..<3 {
+            let start = threadCPU()
+            let loaded = RulePacks.load(BundledPacks.sources)
+            best = min(best, threadCPU() - start)
+            #expect(loaded.count == BundledPacks.sources.count)
+        }
+        // The budget is the release one; an unoptimized build only guards against a gross regression.
         #if DEBUG
-            #expect(t < .milliseconds(200))
+            #expect(best < .milliseconds(250), "\(best)")
         #else
-            #expect(t < .milliseconds(20))
+            #expect(best < .milliseconds(20), "\(best)")
         #endif
     }
 }

@@ -48,7 +48,7 @@ indirect enum PackJSON: Equatable {
     static func parse(_ bytes: [UInt8]) throws(ParseError) -> PackJSON {
         var p = Parser(bytes: bytes)
         p.skipSpace()
-        let value = try p.value(path: "$", depth: 0)
+        let value = try p.value(depth: 0)
         p.skipSpace()
         guard p.i == bytes.count else { throw ParseError(message: "unexpected text after the JSON value", path: "$") }
         return value
@@ -57,41 +57,56 @@ indirect enum PackJSON: Equatable {
     private struct Parser {
         let bytes: [UInt8]
         var i = 0
+        /// Where the parser is: object keys and array indexes from the top. Rendered as a JSON path only on failure.
+        var trail: [Step] = []
+
+        enum Step {
+            case key(String)
+            case index(Int)
+        }
 
         mutating func skipSpace() {
-            while i < bytes.count, [0x20, 0x09, 0x0A, 0x0D].contains(bytes[i]) { i += 1 }
-        }
-
-        func fail(_ message: String, _ path: String) -> ParseError {
-            // 1-based line number of the current offset helps an author find the spot.
-            let line = bytes[..<min(i, bytes.count)].filter { $0 == 0x0A }.count + 1
-            return ParseError(message: "\(message) (line \(line))", path: path)
-        }
-
-        mutating func value(path: String, depth: Int) throws(ParseError) -> PackJSON {
-            guard depth < 32 else { throw fail("nested too deeply", path) }
-            guard i < bytes.count else { throw fail("unexpected end of file", path) }
-            switch bytes[i] {
-            case UInt8(ascii: "{"): return try object(path: path, depth: depth)
-            case UInt8(ascii: "["): return try array(path: path, depth: depth)
-            case UInt8(ascii: "\""): return .string(try string(path: path))
-            case UInt8(ascii: "t"): try literal("true", path); return .bool(true)
-            case UInt8(ascii: "f"): try literal("false", path); return .bool(false)
-            case UInt8(ascii: "n"): try literal("null", path); return .null
-            case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return try number(path: path)
-            default: throw fail("unexpected character", path)
+            while i < bytes.count, bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A || bytes[i] == 0x0D {
+                i += 1
             }
         }
 
-        mutating func literal(_ word: String, _ path: String) throws(ParseError) {
+        func fail(_ message: String) -> ParseError {
+            // 1-based line number of the current offset helps an author find the spot.
+            let line = bytes[..<min(i, bytes.count)].filter { $0 == 0x0A }.count + 1
+            let path = trail.reduce("$") { path, step in
+                switch step {
+                case .key(let k): PackJSON.childPath(path, k)
+                case .index(let n): "\(path)[\(n)]"
+                }
+            }
+            return ParseError(message: "\(message) (line \(line))", path: path)
+        }
+
+        mutating func value(depth: Int) throws(ParseError) -> PackJSON {
+            guard depth < 32 else { throw fail("nested too deeply") }
+            guard i < bytes.count else { throw fail("unexpected end of file") }
+            switch bytes[i] {
+            case UInt8(ascii: "{"): return try object(depth: depth)
+            case UInt8(ascii: "["): return try array(depth: depth)
+            case UInt8(ascii: "\""): return .string(try string())
+            case UInt8(ascii: "t"): try literal("true"); return .bool(true)
+            case UInt8(ascii: "f"): try literal("false"); return .bool(false)
+            case UInt8(ascii: "n"): try literal("null"); return .null
+            case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return try number()
+            default: throw fail("unexpected character")
+            }
+        }
+
+        mutating func literal(_ word: String) throws(ParseError) {
             let w = Array(word.utf8)
             guard bytes.count - i >= w.count, Array(bytes[i..<i + w.count]) == w else {
-                throw fail("unexpected character", path)
+                throw fail("unexpected character")
             }
             i += w.count
         }
 
-        mutating func object(path: String, depth: Int) throws(ParseError) -> PackJSON {
+        mutating func object(depth: Int) throws(ParseError) -> PackJSON {
             i += 1
             var members: [(key: String, value: PackJSON)] = []
             var seen: Set<String> = []
@@ -102,29 +117,30 @@ indirect enum PackJSON: Equatable {
             }
             while true {
                 skipSpace()
-                guard i < bytes.count, bytes[i] == UInt8(ascii: "\"") else { throw fail("expected a key", path) }
-                let key = try string(path: path)
-                let child = PackJSON.childPath(path, key)
+                guard i < bytes.count, bytes[i] == UInt8(ascii: "\"") else { throw fail("expected a key") }
+                let key = try string()
+                trail.append(.key(key))
                 // Keys are compared as Swift strings: canonically equivalent spellings are the same key.
-                guard seen.insert(key).inserted else { throw fail("duplicate key \"\(key)\"", child) }
+                guard seen.insert(key).inserted else { throw fail("duplicate key \"\(key)\"") }
                 skipSpace()
-                guard i < bytes.count, bytes[i] == UInt8(ascii: ":") else { throw fail("expected ':'", child) }
+                guard i < bytes.count, bytes[i] == UInt8(ascii: ":") else { throw fail("expected ':'") }
                 i += 1
                 skipSpace()
-                members.append((key, try value(path: child, depth: depth + 1)))
+                members.append((key, try value(depth: depth + 1)))
+                trail.removeLast()
                 skipSpace()
-                guard i < bytes.count else { throw fail("unexpected end of file", path) }
+                guard i < bytes.count else { throw fail("unexpected end of file") }
                 if bytes[i] == UInt8(ascii: ",") {
                     i += 1
                     continue
                 }
-                guard bytes[i] == UInt8(ascii: "}") else { throw fail("expected ',' or '}'", path) }
+                guard bytes[i] == UInt8(ascii: "}") else { throw fail("expected ',' or '}'") }
                 i += 1
                 return .object(members)
             }
         }
 
-        mutating func array(path: String, depth: Int) throws(ParseError) -> PackJSON {
+        mutating func array(depth: Int) throws(ParseError) -> PackJSON {
             i += 1
             var items: [PackJSON] = []
             skipSpace()
@@ -134,21 +150,23 @@ indirect enum PackJSON: Equatable {
             }
             while true {
                 skipSpace()
-                items.append(try value(path: "\(path)[\(items.count)]", depth: depth + 1))
+                trail.append(.index(items.count))
+                items.append(try value(depth: depth + 1))
+                trail.removeLast()
                 skipSpace()
-                guard i < bytes.count else { throw fail("unexpected end of file", path) }
+                guard i < bytes.count else { throw fail("unexpected end of file") }
                 if bytes[i] == UInt8(ascii: ",") {
                     i += 1
                     continue
                 }
-                guard bytes[i] == UInt8(ascii: "]") else { throw fail("expected ',' or ']'", path) }
+                guard bytes[i] == UInt8(ascii: "]") else { throw fail("expected ',' or ']'") }
                 i += 1
                 return .array(items)
             }
         }
 
-        mutating func hex4(_ path: String) throws(ParseError) -> UInt32 {
-            guard bytes.count - i >= 4 else { throw fail("bad \\u escape", path) }
+        mutating func hex4() throws(ParseError) -> UInt32 {
+            guard bytes.count - i >= 4 else { throw fail("bad \\u escape") }
             var v: UInt32 = 0
             for _ in 0..<4 {
                 let c = bytes[i]
@@ -157,7 +175,7 @@ indirect enum PackJSON: Equatable {
                 case UInt8(ascii: "0")...UInt8(ascii: "9"): d = UInt32(c - UInt8(ascii: "0"))
                 case UInt8(ascii: "a")...UInt8(ascii: "f"): d = UInt32(c - UInt8(ascii: "a") + 10)
                 case UInt8(ascii: "A")...UInt8(ascii: "F"): d = UInt32(c - UInt8(ascii: "A") + 10)
-                default: throw fail("bad \\u escape", path)
+                default: throw fail("bad \\u escape")
                 }
                 v = v * 16 + d
                 i += 1
@@ -165,24 +183,33 @@ indirect enum PackJSON: Equatable {
             return v
         }
 
-        mutating func string(path: String) throws(ParseError) -> String {
+        mutating func string() throws(ParseError) -> String {
             i += 1
+            // Most strings have no escape: take the bytes up to the closing quote as they are.
+            var j = i
+            while j < bytes.count, bytes[j] != UInt8(ascii: "\""), bytes[j] != UInt8(ascii: "\\"), bytes[j] >= 0x20 {
+                j += 1
+            }
+            if j < bytes.count, bytes[j] == UInt8(ascii: "\"") {
+                defer { i = j + 1 }
+                return String(decoding: bytes[i..<j], as: UTF8.self)
+            }
             var out: [UInt8] = []
             while true {
-                guard i < bytes.count else { throw fail("unterminated string", path) }
+                guard i < bytes.count else { throw fail("unterminated string") }
                 let c = bytes[i]
                 if c == UInt8(ascii: "\"") {
                     i += 1
                     break
                 }
-                if c < 0x20 { throw fail("control character in a string", path) }
+                if c < 0x20 { throw fail("control character in a string") }
                 if c != UInt8(ascii: "\\") {
                     out.append(c)
                     i += 1
                     continue
                 }
                 i += 1
-                guard i < bytes.count else { throw fail("unterminated string", path) }
+                guard i < bytes.count else { throw fail("unterminated string") }
                 let e = bytes[i]
                 i += 1
                 switch e {
@@ -195,27 +222,27 @@ indirect enum PackJSON: Equatable {
                 case UInt8(ascii: "r"): out.append(0x0D)
                 case UInt8(ascii: "t"): out.append(0x09)
                 case UInt8(ascii: "u"):
-                    var v = try hex4(path)
+                    var v = try hex4()
                     if (0xD800...0xDBFF).contains(v) {
                         guard bytes.count - i >= 2, bytes[i] == UInt8(ascii: "\\"), bytes[i + 1] == UInt8(ascii: "u")
-                        else { throw fail("lone surrogate in \\u escape", path) }
+                        else { throw fail("lone surrogate in \\u escape") }
                         i += 2
-                        let low = try hex4(path)
-                        guard (0xDC00...0xDFFF).contains(low) else { throw fail("lone surrogate in \\u escape", path) }
+                        let low = try hex4()
+                        guard (0xDC00...0xDFFF).contains(low) else { throw fail("lone surrogate in \\u escape") }
                         v = 0x10000 + ((v - 0xD800) << 10) + (low - 0xDC00)
                     } else if (0xDC00...0xDFFF).contains(v) {
-                        throw fail("lone surrogate in \\u escape", path)
+                        throw fail("lone surrogate in \\u escape")
                     }
-                    guard let scalar = Unicode.Scalar(v) else { throw fail("bad \\u escape", path) }
+                    guard let scalar = Unicode.Scalar(v) else { throw fail("bad \\u escape") }
                     out += Array(String(Character(scalar)).utf8)
-                default: throw fail("bad escape", path)
+                default: throw fail("bad escape")
                 }
             }
             // The whole file was checked as UTF-8 before parsing, and escapes produce valid UTF-8.
             return String(decoding: out, as: UTF8.self)
         }
 
-        mutating func number(path: String) throws(ParseError) -> PackJSON {
+        mutating func number() throws(ParseError) -> PackJSON {
             let start = i
             var integral = true
             if bytes[i] == UInt8(ascii: "-") { i += 1 }
@@ -224,22 +251,22 @@ indirect enum PackJSON: Equatable {
                 while p.i < p.bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(p.bytes[p.i]) { p.i += 1 }
                 return p.i - s
             }
-            guard i < bytes.count else { throw fail("bad number", path) }
+            guard i < bytes.count else { throw fail("bad number") }
             if bytes[i] == UInt8(ascii: "0") {
                 i += 1
             } else if digits(&self) == 0 {
-                throw fail("bad number", path)
+                throw fail("bad number")
             }
             if i < bytes.count, bytes[i] == UInt8(ascii: ".") {
                 integral = false
                 i += 1
-                guard digits(&self) > 0 else { throw fail("bad number", path) }
+                guard digits(&self) > 0 else { throw fail("bad number") }
             }
             if i < bytes.count, bytes[i] == UInt8(ascii: "e") || bytes[i] == UInt8(ascii: "E") {
                 integral = false
                 i += 1
                 if i < bytes.count, bytes[i] == UInt8(ascii: "+") || bytes[i] == UInt8(ascii: "-") { i += 1 }
-                guard digits(&self) > 0 else { throw fail("bad number", path) }
+                guard digits(&self) > 0 else { throw fail("bad number") }
             }
             let text = String(decoding: bytes[start..<i], as: UTF8.self)
             if integral, let v = Int64(text) { return .integer(v) }
@@ -251,9 +278,9 @@ indirect enum PackJSON: Equatable {
     static func childPath(_ parent: String, _ key: String) -> String {
         let plain =
             !key.isEmpty
-            && key.unicodeScalars.allSatisfy {
-                ($0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil)) || $0 == "_"
-                    || $0 == "$"
+            && key.utf8.allSatisfy {
+                (0x61...0x7A).contains($0) || (0x41...0x5A).contains($0) || (0x30...0x39).contains($0)
+                    || $0 == UInt8(ascii: "_") || $0 == UInt8(ascii: "$")
             }
         if plain { return "\(parent).\(key)" }
         let escaped = key.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")

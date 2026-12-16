@@ -64,8 +64,7 @@ public enum PackValidator {
         }
     }
 
-    /// Validates one pack file (§8.2 1–6, 8 and the built-in claims of 7). `checkExamples: false` skips the fixture
-    /// (the loader, §5.3).
+    /// Validates one pack file (§8.2 1–6, 8 and the built-in claims of 7). `checkExamples: false` skips the fixture.
     public static func validate(
         data: Data, fileName: String, builtinRuleIds: [String]? = nil, checkExamples: Bool = true
     ) -> PackValidation {
@@ -75,6 +74,18 @@ public enum PackValidator {
             warnings(pack, r)
             if checkExamples { checkExamplesOnFixture(pack, r) }
         }
+        return PackValidation(pack: r.errorCount == 0 ? pack : nil, findings: r.findings)
+    }
+
+    /// The loader's validation of a bundled pack (§5.3): every error check that decides what the pack may match and
+    /// how safe its candidates are (§8.2 1–7: structure, ids, patterns and roots, exclusions both ways, denied names,
+    /// shared locations, built-in claims, floors), without what only a reviewer reads: no warnings, and the example
+    /// paths are not checked, since examples are used by the fixture check alone. `fil rules lint` and
+    /// `RulePackTests.bundledPacksAreValid` run the full `validate`, so a bundled pack never differs between the two.
+    public static func validateForLoading(data: Data, fileName: String, builtinRuleIds: [String]) -> PackValidation {
+        let r = Reader()
+        r.loading = true
+        let pack = decode(data, fileName: fileName, builtinRuleIds: builtinRuleIds, r)
         return PackValidation(pack: r.errorCount == 0 ? pack : nil, findings: r.findings)
     }
 
@@ -120,9 +131,16 @@ public enum PackValidator {
 
     final class Reader {
         var findings: [PackFinding] = []
-        var errorCount: Int { findings.filter { $0.severity == .error }.count }
-        func error(_ path: String, _ message: String) { findings.append(PackFinding(.error, path, message)) }
-        func warning(_ path: String, _ message: String) { findings.append(PackFinding(.warning, path, message)) }
+        /// The loader's reading (`validateForLoading`): no warnings, example paths not checked.
+        var loading = false
+        private(set) var errorCount = 0
+        func error(_ path: String, _ message: String) {
+            findings.append(PackFinding(.error, path, message))
+            errorCount += 1
+        }
+        func warning(_ path: String, _ message: String) {
+            if !loading { findings.append(PackFinding(.warning, path, message)) }
+        }
 
         /// The members of an object; unknown keys and missing required keys are errors.
         func object(_ v: PackJSON?, _ path: String, keys: Set<String>, required: Set<String>, ignored: Set<String> = [])
@@ -155,9 +173,7 @@ public enum PackValidator {
             if !length.contains(s.count) {
                 error(path, "length \(s.count) is outside \(length.lowerBound)–\(length.upperBound) characters")
             }
-            if s.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
-                error(path, "control character")
-            }
+            if PackPattern.hasControlCharacter(s) { error(path, "control character") }
             return s
         }
 
@@ -254,7 +270,7 @@ public enum PackValidator {
         let name = r.string(top["name"], "$.name", length: 1...60)
         let bundleIds = r.strings(top["bundleIds"], "$.bundleIds", count: 0...16, length: 1...255) ?? []
         for (i, b) in bundleIds.enumerated()
-        where b.contains(where: { $0.isWhitespace || $0 == "/" }) || b.hasPrefix(".") || b.hasSuffix(".") {
+        where PackPattern.hasWhitespace(b) || b.contains("/") || b.hasPrefix(".") || b.hasSuffix(".") {
             r.error("$.bundleIds[\(i)]", "'\(b)' is not a bundle id")
         }
         let appNames = r.strings(top["appNames"], "$.appNames", count: 0...16, length: 1...60) ?? []
@@ -285,7 +301,7 @@ public enum PackValidator {
     }
 
     static func isHTTPS(_ s: String) -> Bool {
-        guard s.hasPrefix("https://"), !s.contains(where: \.isWhitespace), let url = URL(string: s),
+        guard s.hasPrefix("https://"), !PackPattern.hasWhitespace(s), let url = URL(string: s),
             url.scheme == "https", let host = url.host(), !host.isEmpty
         else { return false }
         return true
@@ -354,10 +370,10 @@ public enum PackValidator {
         if let x = r.object(o["examples"], path + ".examples", keys: ["match", "noMatch"], required: ["match"]) {
             matchExamples = r.strings(x["match"], path + ".examples.match", count: 1...32, length: 1...255) ?? []
             noMatchExamples = r.strings(x["noMatch"], path + ".examples.noMatch", count: 0...32, length: 1...255) ?? []
-            for (i, e) in matchExamples.enumerated() {
+            for (i, e) in matchExamples.enumerated() where !r.loading {
                 exampleErrors(e, "\(path).examples.match[\(i)]", mustBeAllowed: true, r)
             }
-            for (i, e) in noMatchExamples.enumerated() {
+            for (i, e) in noMatchExamples.enumerated() where !r.loading {
                 exampleErrors(e, "\(path).examples.noMatch[\(i)]", mustBeAllowed: false, r)
             }
         }
@@ -366,8 +382,11 @@ public enum PackValidator {
         if let kind, let match {
             for (i, p) in paths.enumerated() {
                 let pp = "\(path).paths[\(i)]"
-                for e in PackPattern.errors(p, kind: kind, match: match) { r.error(pp, "'\(p)': \(e)") }
-                if PackPattern.pathSyntaxErrors(p).isEmpty {
+                let syntax = PackPattern.pathSyntaxErrors(p)
+                let found =
+                    syntax.isEmpty ? PackPattern.errors(p, kind: kind, match: match, syntaxChecked: true) : syntax
+                for e in found { r.error(pp, "'\(p)': \(e)") }
+                if syntax.isEmpty {
                     for e in PackPattern.exclusionErrors(p) { r.error(pp, "'\(p)': \(e)") }
                 }
             }
@@ -407,9 +426,10 @@ public enum PackValidator {
 
     /// An example is a plain path relative to home: no wildcard; a `match` example must also pass §4.2.
     static func exampleErrors(_ e: String, _ path: String, mustBeAllowed: Bool, _ r: Reader) {
-        for x in PackPattern.pathSyntaxErrors(e) { r.error(path, "'\(e)': \(x)") }
+        let syntax = PackPattern.pathSyntaxErrors(e)
+        for x in syntax { r.error(path, "'\(e)': \(x)") }
         if e.contains("*") { r.error(path, "'\(e)': examples have no wildcards") }
-        if mustBeAllowed, PackPattern.pathSyntaxErrors(e).isEmpty,
+        if mustBeAllowed, syntax.isEmpty,
             let why = Rules.packExclusion(relative: e.split(separator: "/").map(String.init))
         {
             r.error(path, "'\(e)': excluded (\(why)); a match example must be a path a pack may take")

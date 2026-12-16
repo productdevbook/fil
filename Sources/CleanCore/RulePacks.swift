@@ -53,12 +53,18 @@ public enum RulePacks {
     }
 
     /// Every bundled pack file in file-name order, valid or not.
-    public static let bundledFiles: [Bundled] = BundledPacks.sources.map { source in
-        guard let data = Data(base64Encoded: source.base64) else {
-            return Bundled(file: source.file, pack: nil, error: "not embedded correctly")
+    public static let bundledFiles: [Bundled] = load(BundledPacks.sources)
+
+    /// Decodes and validates bundled sources with the loader's checks (`PackValidator.validateForLoading`).
+    static func load(_ sources: [(file: String, base64: String)]) -> [Bundled] {
+        let builtinIds = Rules.builtin.map(\.id)
+        return sources.map { source in
+            guard let data = Data(base64Encoded: source.base64) else {
+                return Bundled(file: source.file, pack: nil, error: "not embedded correctly")
+            }
+            let v = PackValidator.validateForLoading(data: data, fileName: source.file, builtinRuleIds: builtinIds)
+            return Bundled(file: source.file, pack: v.pack, error: v.errors.first.map(\.description))
         }
-        let v = PackValidator.validate(data: data, fileName: source.file, checkExamples: false)
-        return Bundled(file: source.file, pack: v.pack, error: v.errors.first.map(\.description))
     }
 
     /// The packs that validated, in id order.

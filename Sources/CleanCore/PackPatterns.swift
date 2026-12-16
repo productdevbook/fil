@@ -49,6 +49,11 @@ extension Rules {
     static let foldedDeniedNames: Set<String> = Set(deniedComponentNames.map(PackPattern.foldKey))
     static let packExcludedGlobs: [[PackPattern.Glob]] = packExcludedSubtrees.map(PackPattern.globs)
     static let sharedGlobs: [[PackPattern.Glob]] = (sharedLocations.sorted()).map(PackPattern.globs)
+    static let builtinClaimGlobs: [[PackPattern.Glob]] = builtinClaims.map(PackPattern.globs)
+    /// Each denied name with its literal glob, built once.
+    static let deniedGlobs: [(name: String, glob: PackPattern.Glob)] = deniedComponentNames.map {
+        ($0, PackPattern.Glob(literal: $0))
+    }
 
     /// Whether a name ends with a package suffix of `excludedPackageSuffixes`, case-insensitively.
     static func hasPackageSuffixFolded(_ name: String) -> Bool {
@@ -96,7 +101,7 @@ public enum PackPattern {
             source = component
             key = PackPattern.foldKey(component)
             pieces =
-                component.contains("*")
+                PackPattern.hasStar(component)
                 ? key.split(separator: "*", omittingEmptySubsequences: false).map {
                     Array(String($0).decomposedStringWithCanonicalMapping.unicodeScalars)
                 } : nil
@@ -113,34 +118,74 @@ public enum PackPattern {
         var isBareStar: Bool { source == "*" }
 
         /// Whether `name` (a real folder name) matches.
-        func matches(_ name: String) -> Bool {
-            guard let pieces else { return PackPattern.foldKey(name) == key }
-            return PackPattern.globMatch(
-                pieces, Array(PackPattern.foldKey(name).decomposedStringWithCanonicalMapping.unicodeScalars))
+        func matches(_ name: String) -> Bool { matches(key: PackPattern.foldKey(name)) }
+
+        /// Whether a name whose `foldKey` is `folded` matches.
+        func matches(key folded: String) -> Bool {
+            guard let pieces else { return folded == key }
+            return PackPattern.globMatch(pieces, PackPattern.matchScalars(folded))
         }
 
         /// Whether some name matches both.
         func intersects(_ other: Glob) -> Bool {
             switch (pieces, other.pieces) {
             case (nil, nil): return key == other.key
-            case (nil, _): return other.matches(source)
-            case (_, nil): return matches(other.source)
+            case (nil, _): return other.matches(key: key)
+            case (_, nil): return matches(key: other.key)
             case (let a?, let b?): return PackPattern.globsIntersect(a, b)
             }
         }
     }
 
     static func globs(_ pattern: String) -> [Glob] {
-        pattern.split(separator: "/", omittingEmptySubsequences: false).map { Glob(String($0)) }
+        components(pattern, omittingEmpty: false).map { Glob($0) }
+    }
+
+    /// The components of a path split at `/`. Split by Unicode scalar, as the file system splits by byte: a combining
+    /// mark after a `/` belongs to the next component.
+    static func components(_ path: String, omittingEmpty: Bool) -> [String] {
+        path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: omittingEmpty).map { String($0) }
+    }
+
+    /// Whether a name has a `*`.
+    static func hasStar(_ s: String) -> Bool { s.utf8.contains(UInt8(ascii: "*")) }
+
+    /// The scalars `globMatch` compares for a folded key: canonically decomposed, so the match does not depend on
+    /// Unicode normalization. An ASCII key is its own decomposition.
+    static func matchScalars(_ folded: String) -> [Unicode.Scalar] {
+        folded.utf8.allSatisfy({ $0 < 0x80 })
+            ? Array(folded.unicodeScalars) : Array(folded.decomposedStringWithCanonicalMapping.unicodeScalars)
+    }
+
+    /// Whether a string has a control character: Unicode general category Cc, which is exactly U+0000–U+001F and
+    /// U+007F–U+009F (a stable property), so no property table is read.
+    static func hasControlCharacter(_ s: String) -> Bool {
+        var ascii = true
+        for b in s.utf8 {
+            if b < 0x20 || b == 0x7F { return true }
+            if b >= 0x80 { ascii = false }
+        }
+        return !ascii && s.unicodeScalars.contains { (0x7F...0x9F).contains($0.value) }
+    }
+
+    /// `s.contains(where: \.isWhitespace)`, with ASCII checked byte by byte (tab, line feed, vertical tab, form
+    /// feed, carriage return, space); a string with other characters is checked character by character.
+    static func hasWhitespace(_ s: String) -> Bool {
+        var ascii = true
+        for b in s.utf8 {
+            if b == 0x20 || (0x09...0x0D).contains(b) { return true }
+            if b >= 0x80 { ascii = false }
+        }
+        return !ascii && s.contains(where: \.isWhitespace)
     }
 
     /// `*` matching of a name split at its stars.
     static func globMatch(_ pieces: [[Unicode.Scalar]], _ name: [Unicode.Scalar]) -> Bool {
         guard let first = pieces.first else { return name.isEmpty }
         if pieces.count == 1 { return name == first }
-        guard name.count >= first.count, Array(name.prefix(first.count)) == first else { return false }
+        guard name.count >= first.count, name.prefix(first.count).elementsEqual(first) else { return false }
         let last = pieces[pieces.count - 1]
-        guard name.count - first.count >= last.count, Array(name.suffix(last.count)) == last else { return false }
+        guard name.count - first.count >= last.count, name.suffix(last.count).elementsEqual(last) else { return false }
         var i = first.count
         let end = name.count - last.count
         for piece in pieces.dropFirst().dropLast() where !piece.isEmpty {
@@ -148,7 +193,7 @@ public enum PackPattern {
             var found = false
             var j = i
             while j + piece.count <= end {
-                if Array(name[j..<j + piece.count]) == piece {
+                if name[j..<j + piece.count].elementsEqual(piece) {
                     found = true
                     break
                 }
@@ -213,7 +258,8 @@ public enum PackPattern {
     /// An Apple component: `com.apple.` anywhere in a component (`com.apple.Safari`, a group
     /// `243LU875E5.groups.com.apple.podcasts`). D52 says "starting with"; any position is the stricter reading.
     public static func hasAppleComponent(_ pattern: String) -> Bool {
-        pattern.split(separator: "/").contains { foldKey(String($0)).contains("com.apple.") }
+        // `com.apple.` has no `/`, so finding it in the folded path finds it inside one component.
+        foldKey(pattern).contains("com.apple.")
     }
 
     static func isApple(_ component: String) -> Bool { foldKey(component).contains("com.apple.") }
@@ -226,10 +272,8 @@ public enum PackPattern {
         if path.hasPrefix("/") { errors.append("absolute path; give a path relative to home") }
         if path.hasPrefix("~") { errors.append("leading '~'; give a path relative to home without it") }
         if path.utf8.count > 255 { errors.append("longer than 255 bytes") }
-        if path.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0.value == 0 }) {
-            errors.append("control character")
-        }
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        if hasControlCharacter(path) { errors.append("control character") }
+        let parts = components(path, omittingEmpty: false)
         if parts.count > 12 { errors.append("more than 12 components") }
         if !path.hasPrefix("/"), parts.contains(where: \.isEmpty) { errors.append("empty component") }
         if parts.contains(where: { $0 == "." || $0 == ".." }) { errors.append("'.' or '..' component") }
@@ -248,7 +292,9 @@ public enum PackPattern {
 
     /// The allowed root of a pattern's components, or why it has none.
     static func root(of c: [String]) -> Result<Root, RootError> {
-        func eq(_ i: Int, _ word: String) -> Bool { i < c.count && foldKey(c[i]) == foldKey(word) }
+        // Folded once; the words below are ASCII, so lowercasing them is their fold.
+        let k = c.prefix(6).map(foldKey)
+        func eq(_ i: Int, _ word: String) -> Bool { i < k.count && k[i] == word.lowercased() }
         let n = c.count
         if eq(0, "Library") {
             if eq(1, "Caches") {
@@ -268,7 +314,7 @@ public enum PackPattern {
                     return .success(
                         Root(name: "Library/Containers/<id>/Data/Library/Caches", ownerEnd: 5, minimum: 6, kinds: nil))
                 }
-                if n > 2, foldKey(c[2]) == foldKey("com.apple.mail"), eq(3, "Data"), eq(4, "Library"),
+                if eq(2, "com.apple.mail"), eq(3, "Data"), eq(4, "Library"),
                     eq(5, "Mail Downloads")
                 {
                     return .success(
@@ -315,7 +361,7 @@ public enum PackPattern {
             }
             return .success(Root(name: ".<tool>/<y>", ownerEnd: 0, minimum: 2, kinds: nil))
         }
-        if let first = c.first, Rules.toolHomes.contains(where: { foldKey($0) == foldKey(first) }) {
+        if let first = k.first, Rules.toolHomes.contains(where: { $0.lowercased() == first }) {
             return .success(Root(name: "<toolhome>/<y>", ownerEnd: 0, minimum: 2, kinds: nil))
         }
         return .failure(.none)
@@ -335,15 +381,19 @@ public enum PackPattern {
     }
 
     /// Every error of §3.1 and §3.2 for one pattern of an entry.
-    static func errors(_ pattern: String, kind: PackKind, match: PackMatch) -> [String] {
-        var errors = pathSyntaxErrors(pattern)
+    /// `syntaxChecked`: the caller already found no `pathSyntaxErrors`.
+    static func errors(_ pattern: String, kind: PackKind, match: PackMatch, syntaxChecked: Bool = false) -> [String] {
+        var errors = syntaxChecked ? [] : pathSyntaxErrors(pattern)
         guard errors.isEmpty else { return errors }
-        let c = pattern.split(separator: "/").map(String.init)
-        for bad in ["?", "[", "]", "{", "}", "\\"] where pattern.contains(bad) {
+        let c = components(pattern, omittingEmpty: true)
+        let u = Array(pattern.utf8)
+        for bad in ["?", "[", "]", "{", "}", "\\"] as [Unicode.Scalar] where u.contains(UInt8(bad.value)) {
             errors.append("'\(bad)' is not allowed; only '*' inside one component")
         }
-        if pattern.contains("**") { errors.append("'**' is not allowed") }
-        if c.filter({ $0.contains("*") }).count > 3 { errors.append("more than 3 components with '*'") }
+        if zip(u, u.dropFirst()).contains(where: { $0 == UInt8(ascii: "*") && $1 == UInt8(ascii: "*") }) {
+            errors.append("'**' is not allowed")
+        }
+        if c.filter(hasStar).count > 3 { errors.append("more than 3 components with '*'") }
         if c.last == "*", !kind.allowsBareStar {
             errors.append("a last component of only '*' is allowed for kinds logs, crash-reports and old-versions")
         }
@@ -353,7 +403,7 @@ public enum PackPattern {
             if c.count < r.minimum {
                 errors.append("too shallow: \(r.name) needs at least \(r.minimum) components")
             }
-            if c.prefix(r.ownerEnd + 1).contains(where: { $0.contains("*") }) {
+            if c.prefix(r.ownerEnd + 1).contains(where: hasStar) {
                 errors.append("'*' in the owner part (\(r.name)); the folder that names the app must be literal")
             }
             if let kinds = r.kinds, !kinds.contains(kind) {
@@ -377,7 +427,7 @@ public enum PackPattern {
             }
         }
         for g in p where !g.isBareStar {
-            for name in Rules.deniedComponentNames where g.intersects(Glob(literal: name)) {
+            for (name, denied) in Rules.deniedGlobs where g.intersects(denied) {
                 errors.append("'\(g.source)' can name the denied folder '\(name)'")
             }
             // A name that ends in a package suffix as written; a glob ending in `*` is left to the run-time check,
@@ -390,7 +440,7 @@ public enum PackPattern {
         for (i, s) in Rules.sharedGlobs.enumerated() where p.count <= s.count && atOrBelow(s, p) {
             errors.append("is or contains the shared folder ~/\(Rules.sharedLocations.sorted()[i])")
         }
-        for claim in Rules.builtinClaims where atOrBelow(p, globs(claim)) {
+        for (claim, c) in zip(Rules.builtinClaims, Rules.builtinClaimGlobs) where atOrBelow(p, c) {
             errors.append(
                 "claimed by built-in rule `\(Rules.builtinClaimRule(claim))` (~/\(claim)); the pack would never report it"
             )
