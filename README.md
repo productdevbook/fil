@@ -95,7 +95,7 @@ fil rules schema            # the JSON Schema of rule packs
 
 fil help <command>          # same as fil <command> --help
 fil completion zsh          # print a completion script; also bash and fish
-fil --version               # prints "fil 0.7.0"; also -V
+fil --version               # prints "fil 0.7.1"; also -V
 ```
 
 Options of `fil scan [DIR]`:

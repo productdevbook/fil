@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-17
+
+### Fixed
+
+- An update could leave a folder that became readable again with sizes of 0 when FSEvents reported the change only on
+  its parent; the folder's totals are now recomputed (#99).
+
 ## [0.7.0] - 2026-12-16
 
 The first release with Fil.app (0.4.0 to 0.6.0 were never tagged; their changes are here).
@@ -160,7 +167,8 @@ The first release with Fil.app (0.4.0 to 0.6.0 were never tagged; their changes 
 - `scripts/release.sh` to build, sign with a Developer ID and notarize the arm64 tarball.
 - Homebrew install instructions.
 
-[Unreleased]: https://github.com/productdevbook/fil/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/productdevbook/fil/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/productdevbook/fil/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/productdevbook/fil/compare/v0.3.0...v0.7.0
 [0.3.0]: https://github.com/productdevbook/fil/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/productdevbook/fil/compare/v0.1.1...v0.2.0
