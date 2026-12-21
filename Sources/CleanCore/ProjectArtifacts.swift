@@ -96,7 +96,9 @@ extension Rules {
         for m in matches {
             if let r = repository(of: Int(nodes[m].parent), ctx, memo: &memo) { repoOf[m] = r }
         }
-        let tracked = await gitTrackedMatches(ctx, matches, repoOf: repoOf, what: "build folders")
+        var tracked = await gitTrackedMatches(ctx, matches, repoOf: repoOf, what: "build folders")
+        // A folder that is a repository itself, such as a worktree that holds the published site.
+        for m in matches where repository(of: m, ctx, memo: &memo) == m { tracked.insert(m) }
         // A refused folder stays claimed, so a later rule (`tagged-caches` for a Cargo `target`) does not offer it.
         for i in tracked { ctx.claim(tree.path(of: i), rule: "project-artifacts") }
         let newest = newestChange(ctx, inside: inside)

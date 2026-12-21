@@ -118,11 +118,12 @@ struct TaggedCachesTests {
     func taggedInRepository() async throws {
         try await Fixture.withAsync("home") { f in
             try f.mkdir("app/.git")
-            for name in ["app/kept", "app/free", "clone"] {
+            for name in ["app/kept", "app/free", "clone", "worktree"] {
                 try tag(f, name)
                 try f.mk("\(name)/x", bytes: 2 << 20)
             }
             try f.mkdir("clone/.git")
+            try f.mk("worktree/.git", bytes: 20)
             let ok = try await scan(f, git: .success("kept/x\0"))
             #expect(ok.candidates.map(\.id) == ["tagged-caches:app/free"])
             let failed = try await scan(f, git: .failed("exit 128"))

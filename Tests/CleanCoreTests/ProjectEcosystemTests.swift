@@ -250,6 +250,21 @@ struct ProjectGitTests {
         }
     }
 
+    @Test("a build folder that is itself a repository or a worktree is not listed")
+    func ownRepository() async throws {
+        try await Fixture.withAsync("home") { f in
+            for project in ["repo/site", "repo/plain", "alone"] {
+                try f.mk("\(project)/build.gradle", bytes: 10)
+                try f.mk("\(project)/build/x", bytes: 2 << 20)
+            }
+            try f.mkdir("repo/.git")
+            try f.mk("repo/site/build/.git", bytes: 20)
+            try f.mkdir("alone/build/.git")
+            let scan = try await scanWithTools(f, environment(f, runner: GitRunner { _ in .success("") }))
+            #expect(scan.candidates.map(\.id) == ["project-artifacts:repo/plain/build"])
+        }
+    }
+
     @Test("a real repository: the tracked node_modules is dropped, the ignored one is listed")
     func realGit() async throws {
         guard FileManager.default.isExecutableFile(atPath: "/usr/bin/git"),
