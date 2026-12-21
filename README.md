@@ -56,7 +56,7 @@ Fil.app shows where your disk space went, in the same sizes as `fil scan`.
 - **Scopes:** Home, Macintosh HD or a folder you choose.
 - **Disk Map:** a treemap of the scanned folder with a size-sorted list beside it. Open a folder to look inside it.
 - **Cleanup tab:** the same rules as `fil clean`. A confirmation sheet lists exactly what goes before anything is touched.
-- **Trash first:** the app moves files to the Trash. A few cleanup rules (simulators, Go caches, Docker, Homebrew) run the tool's own removal command instead; that is permanent, and the confirmation says so before anything runs. Protected folders, cloud-sync folders and app data containers are refused.
+- **Trash first:** the app moves files to the Trash. A few cleanup rules (simulators, Go caches, Docker) run the tool's own removal command instead; that is permanent, and the confirmation says so before anything runs. Protected folders, cloud-sync folders and app data containers are refused.
 - **Full Disk Access:** give it to Fil.app (not to your terminal) in System Settings → Privacy & Security → Full Disk Access, then quit and reopen Fil. The app shows a banner when it is missing.
 - **Stop:** a button (or ⌘.) stops a running scan or update. A stopped run saves nothing and is never shown as current.
 - **Free space and the Trash:** the status bar shows the free space of the scanned volume and the size of the Trash, which Move to Trash does not free. Empty Trash… asks Finder to empty it, after a confirmation; Fil never removes those files itself, Finder does. The first time, macOS asks for the Automation permission.
@@ -135,7 +135,7 @@ The first line of `fil scan` shows the clone-aware size (each APFS clone family 
 
 `fil scan --porcelain` prints one `key=value` line on stdout: `mode`, `alloc` (du-compatible), `logical`, `files`, `dirs`, `uncertain` (only with `--tolerant-hardlinks`), `cloneaware`, `shared` (not with `--private`) and `unreadable` (folders that could not be read). Fields are only ever appended, never removed, renamed or reordered, so read them by key.
 
-`fil list --json` prints `{"home", "candidates"}`; each candidate has `id`, `rule`, `path`, `bytes`, `safety`, `note`, `removal` and `pack` (`null` for built-in rules, else `id`, `entry`, `name`, `kind` and `title` of the rule pack entry). `fil clean --json` prints one document at the end, for a dry run and for `--yes`: `dryRun`, `home`, `items`, `leftOut` and `totals`. Each item has `id`, `rule`, `path`, `bytes`, `safety`, `removal`, `argv` (the command for a command removal, else null), `outcome`, `trashPath`, `error` and `pack`. `totals` has `trashBytes`, `commandBytes`, `handled` and `failed`. Keys are only ever added.
+`fil list --json` prints `{"home", "candidates"}`; each candidate has `id`, `rule`, `path`, `bytes`, `safety`, `note`, `removal`, `group` (the id of its project group, else `null`) and `pack` (`null` for built-in rules, else `id`, `entry`, `name`, `kind` and `title` of the rule pack entry). The top-level `groups` lists the project groups, each with `id`, `rule`, `label`, `kind`, `root`, `bytes`, `count` and `daysSinceChange`. `fil clean --json` prints one document at the end, for a dry run and for `--yes`: `dryRun`, `home`, `items`, `leftOut` and `totals`. Each item has `id`, `rule`, `path`, `bytes`, `safety`, `removal`, `argv` (the command for a command removal, else null), `outcome`, `trashPath`, `error`, `group` and `pack`. `totals` has `trashBytes`, `commandBytes`, `handled` and `failed`. Keys are only ever added.
 
 ### Exit status
 
