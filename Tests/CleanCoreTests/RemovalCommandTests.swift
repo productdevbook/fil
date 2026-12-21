@@ -114,9 +114,9 @@ struct RemovalCommandTests {
             #expect(rest.count == 3 && !stopped)
             #expect(["a commandRan"] + rest == results.map { "\($0.0.id) \($0.1)" })
             #expect(results.map(\.0.id) == ["a", "b", "c", "gone"])
-            // A builder chosen by the environment must not redirect `docker builder prune`.
+            // A builder chosen by the environment or by `docker buildx use` must not redirect `docker builder prune`.
             #expect(runner.environments.count == 2)
-            #expect(runner.environments.allSatisfy { $0["BUILDX_BUILDER"] == .some(nil) })
+            #expect(runner.environments.allSatisfy { $0["BUILDX_BUILDER"] == .some("default") })
         }
     }
 

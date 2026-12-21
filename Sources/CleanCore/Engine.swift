@@ -279,8 +279,9 @@ public enum Cleanup {
     }
 
     /// Changes to the environment of the removal commands. `docker builder prune` prunes the builder `BUILDX_BUILDER`
-    /// names, which may be on another computer, even when `-H` names the local engine.
-    static let removalEnvironment: [String: String?] = ["BUILDX_BUILDER": nil]
+    /// names or, after `docker buildx install`, the one `docker buildx use` chose; either may be on another computer,
+    /// even when `-H` names the local engine. `default` is the builder of the engine `-H` names.
+    static let removalEnvironment: [String: String?] = ["BUILDX_BUILDER": "default"]
 
     /// `execute`, also telling whether a cancellation cut it short: an item was left untouched or a running
     /// command was stopped. A cancellation after the last item finished is not "stopped early".
