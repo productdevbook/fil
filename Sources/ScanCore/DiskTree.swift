@@ -654,6 +654,9 @@ public final class DiskTree: @unchecked Sendable {
     public internal(set) var largeFileMin: Int64?
     /// An update changed the tree since it was loaded, scanned or saved: `Snapshot.advance` must not be used.
     var changedSinceSave = false
+    /// The event id in the snapshot file this tree was loaded from or last written to; nil when it was never saved.
+    /// `Snapshot.advance` moves only a file that still holds it.
+    var savedEventId: UInt64?
     let exclusions: [String: Set<String>]
     let hardlinks: HardlinkRegistry
     let clones: CloneRegistry
