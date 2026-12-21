@@ -192,6 +192,13 @@ public enum Rules {
         return excludedPackageSuffixes.contains { lower.hasSuffix($0) }
     }
 
+    /// Whether the Finder shows the folder as one file: the types the system knows, such as a presentation that is a
+    /// folder with its movies, besides `excludedPackageSuffixes`.
+    static func isPackage(_ folder: String) -> Bool {
+        let url = URL(fileURLWithPath: folder, isDirectory: true)
+        return (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+    }
+
     /// Whether a path relative to home is in an excluded subtree or at or below an excluded package. Subtree
     /// patterns match case-insensitively, like the suffixes.
     public static func isExcluded(relative: String) -> Bool {

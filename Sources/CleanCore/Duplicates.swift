@@ -180,9 +180,12 @@ extension Duplicates {
 
         var skipped: [Skipped] = []
         var groups: [[Entry]] = []
+        let homeNode = tree.node(at: home) ?? 0
+        var places: [Int: Bool] = [:]
         for size in bySize.keys.sorted(by: >) {
             var entries: [Entry] = []
             for (f, relative) in bySize[size]! {
+                guard !isPartOfSomething(Int(f.dir), tree, home: homeNode, memo: &places) else { continue }
                 let path = home + "/" + relative
                 let facts: FileFacts
                 do throws(FileFacts.ReadError) {
@@ -210,7 +213,6 @@ extension Duplicates {
 
         if !groups.isEmpty {
             let repositories = repositoryFolders(tree)
-            let homeNode = tree.node(at: home) ?? 0
             for g in groups.indices {
                 for i in groups[g].indices {
                     let e = groups[g][i]
@@ -241,6 +243,26 @@ extension Duplicates {
             if folders.contains(String(p)) { return true }
         }
         return false
+    }
+
+    /// Whether a folder is, or lies below home in, a package (a presentation can be a folder that holds its movies), the
+    /// build output or dependencies of a project, or a tagged cache. Without its file the first is damaged and the others
+    /// no longer work, and a copy in the last two goes when they are cleaned. They are not in `listed` while in use.
+    private static func isPartOfSomething(
+        _ node: Int, _ tree: DiskTree, home: Int, memo: inout [Int: Bool]
+    ) -> Bool {
+        guard node != home, node > 0 else { return false }
+        if let known = memo[node] { return known }
+        let parent = Int(tree.nodes[node].parent)
+        let own = DirMarker(rawValue: tree.nodes[node].markers)
+        let found =
+            isPartOfSomething(parent, tree, home: home, memo: &memo) || own.contains(.cachedirTag)
+            || Rules.artifactKind(
+                name: tree.nodes[node].name, parent: DirMarker(rawValue: tree.nodes[parent].markers), own: own,
+                siblings: { tree.nodes.filter { !$0.isDead && $0.parent == parent }.map(\.name) }) != nil
+            || Rules.isPackage(tree.path(of: node))
+        memo[node] = found
+        return found
     }
 
     /// One entry per data: the hard links of a file, and the full clones with an equal clone id (writing to a clone

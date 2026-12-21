@@ -329,11 +329,22 @@ public final class RuleContext: @unchecked Sendable {
         guard bytes >= 1 << 20, path.hasPrefix(home + "/"), !isClaimed(path),
             !Rules.isExcluded(relative: relative(path))
         else { return nil }
-        guard isSameRegularFile(path, fileID), !inUse(path) else { return nil }
+        guard isSameRegularFile(path, fileID), !inUse(path), !isInPackage(path) else { return nil }
         claim(path, rule: rule)
         return Candidate(
             id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes, safety: safety, note: note,
             removal: .trash, fileID: fileID, isFile: true)
+    }
+
+    /// Whether a folder between home and `path` is a package; a file inside belongs to the document.
+    private func isInPackage(_ path: String) -> Bool {
+        var folder = path
+        while let slash = folder.lastIndex(of: "/") {
+            folder = String(folder[..<slash])
+            guard folder.count > home.count else { return false }
+            if Rules.isPackage(folder) { return true }
+        }
+        return false
     }
 
     /// `lstat` shows a regular file with one link on the home device with the recorded identity.

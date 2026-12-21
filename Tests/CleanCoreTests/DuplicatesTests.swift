@@ -284,6 +284,28 @@ struct DuplicatesTests {
         }
     }
 
+    @Test("a file of a document package, a project's build output or dependencies, or a tagged cache takes no part")
+    func partOfSomething() throws {
+        try Fixture.with("home") { f in
+            let a = random(3 * mib)
+            for (marker, file) in [
+                ("one/package.json", "one/node_modules/tool/bin"), ("two/package.json", "two/node_modules/tool/bin"),
+                ("rust/Cargo.toml", "rust/target/release/bin"), ("mac/App.xcodeproj/project.pbxproj", "mac/build/bin"),
+                ("env/venv/pyvenv.cfg", "env/venv/lib/bin"), ("models/CACHEDIR.TAG", "models/deep/bin"),
+            ] {
+                try f.put(marker, [1])
+                try f.put(file, a)
+            }
+            // The system knows this type of folder; it is not one of the excluded suffixes.
+            try f.put("Notes.rtfd/movie", a)
+            // None of these folders is listed (they are in use), and still nothing is compared.
+            #expect(try f.plan().files == 0)
+            try f.put("other/node_modules/bin", a)  // no package.json beside it
+            try f.put("build/bin", a)
+            #expect(try f.plan().files == 2)
+        }
+    }
+
     @Test("only the sizes of the named files are compared")
     func onlySizes() throws {
         try Fixture.with("home") { f in
