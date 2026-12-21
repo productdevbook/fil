@@ -45,7 +45,7 @@ extension Rules {
             guard DirMarker(rawValue: nodes[i].markers).contains(.cachedirTag) else { continue }
             let path = tree.path(of: i)
             let rel = ctx.relative(path)
-            if rel == "Library" || rel.hasPrefix("Library/") || Rules.isExcluded(relative: rel)
+            if rel == "Library" || PathBytes.isInside(rel, "Library") || Rules.isExcluded(relative: rel)
                 || isGradleToolFolder(relative: rel)
             {
                 continue

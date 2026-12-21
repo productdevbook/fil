@@ -1017,8 +1017,8 @@ extension DiskTree {
     public func node(at path: String) -> Int? {
         let base = rootPath == "/" ? "" : rootPath
         if path == rootPath { return 0 }
-        guard path.hasPrefix(base + "/") else { return nil }
-        let comps = path.dropFirst(base.count + 1).split(separator: "/")
+        guard let below = PathBytes.relative(path, to: base) else { return nil }
+        let comps = PathBytes.components(below)
 
         links.lock.lock()
         defer { links.lock.unlock() }

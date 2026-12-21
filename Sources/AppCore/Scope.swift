@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ScanCore
 
 /// What the app scans (09 §4).
 public enum Scope: Sendable, Equatable {
@@ -43,7 +44,7 @@ public enum Scope: Sendable, Equatable {
     /// The path with `home` written as `~`.
     public static func tilde(_ path: String, home: String) -> String {
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathBytes.relative(path, to: home).map { "~/" + $0 } ?? path
     }
 
     /// `realpath` of an existing directory; nil for anything else.

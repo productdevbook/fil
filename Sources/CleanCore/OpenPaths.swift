@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ScanCore
 
 /// The files of all processes we may inspect, read once (chapter 04 §12.2): each process's current and root
 /// directory and its open vnode descriptors. Mapped files are not read: walking every process's regions
@@ -78,7 +79,7 @@ struct OpenPaths: Sendable {
             let mid = (lo + hi) / 2
             if paths[mid] < below { lo = mid + 1 } else { hi = mid }
         }
-        if lo < paths.count, paths[lo].hasPrefix(below) { return true }
+        if lo < paths.count, PathBytes.isInside(paths[lo], real == "/" ? "" : real) { return true }
         return paths.contains(real) && real != "/"
     }
 }

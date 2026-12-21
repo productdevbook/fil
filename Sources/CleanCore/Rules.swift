@@ -204,7 +204,7 @@ public enum Rules {
     /// Whether a path relative to home is in an excluded subtree or at or below an excluded package. Subtree
     /// patterns match case-insensitively, like the suffixes.
     public static func isExcluded(relative: String) -> Bool {
-        let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        let parts = PathBytes.components(relative).map(String.init)
         for pattern in excludedSubtrees {
             let pp = pattern.split(separator: "/").map(String.init)
             guard parts.count >= pp.count else { continue }
@@ -215,7 +215,7 @@ public enum Rules {
 
     /// Whether the path is a proper ancestor of an excluded subtree (a folder that would contain one).
     static func isAncestorOfExcluded(relative: String) -> Bool {
-        let parts = relative.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        let parts = PathBytes.components(relative).map(String.init)
         return excludedSubtrees.contains { pattern in
             let pp = pattern.split(separator: "/").map(String.init)
             return pp.count > parts.count && zip(parts, pp).allSatisfy { matches($1, $0) }
@@ -326,12 +326,11 @@ public enum Rules {
     {
         if isSharedLocation(path, ctx) { return .shared }
         let home = resolvedPath(ctx.home), real = resolvedPath(path)
-        guard real.hasPrefix(home + "/") else { return .shared }
-        let relative = String(real.dropFirst(home.count + 1))
-        let components = relative.split(separator: "/").map { $0.lowercased() }
+        guard let relative = PathBytes.relative(real, to: home).map(String.init) else { return .shared }
+        let components = PathBytes.components(relative).map { $0.lowercased() }
         guard components.count >= 2 else { return .notCache(relative: relative) }
         let def = resolvedPath(defaultPath)
-        let isDefault = real == def || real.hasPrefix(def + "/")
+        let isDefault = real == def || PathBytes.isInside(real, def)
         // The tool's own default location (or a versioned folder below it) needs no marker, unless the default
         // is a symlink somewhere below home: then "the default" could be any folder (`Homebrew` -> `Projects`).
         if isDefault, def == defaultPath {
@@ -351,8 +350,10 @@ public enum Rules {
 
     static func isSharedLocation(_ path: String, _ ctx: RuleContext) -> Bool {
         let home = resolvedPath(ctx.home), real = resolvedPath(path)
-        guard real.hasPrefix(home + "/") else { return real == home || home.hasPrefix(real + "/") }
-        return sharedLocations.contains(String(real.dropFirst(home.count + 1)))
+        guard let relative = PathBytes.relative(real, to: home) else {
+            return real == home || PathBytes.isInside(home, real == "/" ? "" : real)
+        }
+        return sharedLocations.contains(String(relative))
     }
 
     static func unavailableSimulators(_ ctx: RuleContext) async -> [Candidate] {

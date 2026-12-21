@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import ScanCore
 import Testing
@@ -171,6 +172,27 @@ let scenarios: [Scenario] = [
         setup: { f in
             try f.mk("x/a", bytes: 300_000); try f.clone("x/a", to: "y/b"); try f.mkdir("w")
         }, change: { f in try f.move("x/a", to: "w/a") }),
+    // `/` and the first scalar of these names are one `Character`: directly under the root and one level down.
+    Scenario(
+        "names that start with a joining scalar",
+        setup: { f in
+            try f.mkdir("sub")
+            for name in joiningNames {
+                try #require(Darwin.mkdir(f.root + "/" + name, 0o755) == 0)
+                try #require(Darwin.mkdir(f.root + "/sub/" + name, 0o755) == 0)
+            }
+        },
+        change: { f in
+            for name in joiningNames {
+                for folder in ["/", "/sub/"] {
+                    let fd = open(f.root + folder + name + "/file", O_WRONLY | O_CREAT, 0o644)
+                    try #require(fd >= 0)
+                    let bytes = [UInt8](repeating: 1, count: 100_000)
+                    try #require(write(fd, bytes, bytes.count) == bytes.count)
+                    close(fd)
+                }
+            }
+        }),
 ]
 
 extension Fixture {

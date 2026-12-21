@@ -118,7 +118,7 @@ public enum RulePacks {
                         matches.append(
                             Match(
                                 entry: e, pattern: p, node: n, file: nil, path: path,
-                                parts: ctx.relative(path).split(separator: "/").map(String.init)))
+                                parts: PathBytes.components(ctx.relative(path)).map(String.init)))
                     }
                 } else if let last = globs.last {
                     let dirs = Set(walk(ctx, from: home, Array(globs.dropLast())).map(Int32.init))
@@ -127,7 +127,7 @@ public enum RulePacks {
                         matches.append(
                             Match(
                                 entry: e, pattern: p, node: Int(f.dir), file: f, path: path,
-                                parts: ctx.relative(path).split(separator: "/").map(String.init)))
+                                parts: PathBytes.components(ctx.relative(path)).map(String.init)))
                     }
                 }
             }
@@ -170,14 +170,14 @@ public enum RulePacks {
                 continue
             }
             // 2. Size, below home, claims.
-            guard m.path.hasPrefix(ctx.home + "/"), !m.path.contains("\u{FFFD}") else {
+            guard PathBytes.isInside(m.path, ctx.home), !m.path.contains("\u{FFFD}") else {
                 miss(.changed, reserve: false)
                 continue
             }
             if let rule = ctx.claimant(of: m.path) ?? ctx.claimantBelow(m.path) {
                 // A match inside a candidate of this pack is simply part of it; inside a folder this pack declined,
                 // it says so.
-                if rule != pack.id || !out.contains(where: { m.path.hasPrefix($0.path + "/") }) {
+                if rule != pack.id || !out.contains(where: { PathBytes.isInside(m.path, $0.path) }) {
                     miss(.claimed(by: rule), reserve: false)
                 }
                 continue

@@ -21,13 +21,13 @@ extension Rules {
                 dir = known
             } else {
                 let p = ctx.tree.path(of: Int(f.dir))
-                dir = p == ctx.home ? "" : p.hasPrefix(ctx.home + "/") ? String(p.dropFirst(ctx.home.count + 1)) : nil
+                dir = p == ctx.home ? "" : PathBytes.relative(p, to: ctx.home).map(String.init)
                 dirs[f.dir] = .some(dir)
             }
             guard let dir else { continue }
             let rel = dir.isEmpty ? f.name : dir + "/" + f.name
-            if rel.split(separator: "/").contains(where: { $0.hasPrefix(".") }) { continue }
-            if rel.hasPrefix("Library/") { continue }
+            if PathBytes.components(rel).contains(where: { $0.hasPrefix(".") }) { continue }
+            if PathBytes.isInside(rel, "Library") { continue }
             out.append((f, rel))
         }
         return out
@@ -42,7 +42,7 @@ extension Rules {
     /// more than 30 days ago. The age is the time the file arrived in its folder; reading never changes it.
     static func oldInstallers(_ ctx: RuleContext, now: Date = Date()) -> [Candidate] {
         let records = visibleRecords(ctx).filter { f, rel in
-            guard rel.hasPrefix("Downloads/"), f.added > 0 else { return false }
+            guard PathBytes.isInside(rel, "Downloads"), f.added > 0 else { return false }
             let name = f.name.lowercased()
             return installerSuffixes.contains { name.hasSuffix($0) } && days(from: f.added, to: now) > installerAgeDays
         }

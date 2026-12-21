@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ScanCore
 
 /// Which folders Move to Trash from the map refuses, and why (09 §8.2). The check runs before anything is built.
 public enum TrashGuard {
@@ -66,6 +67,6 @@ public enum TrashGuard {
     }
 
     private static func components(_ path: String) -> [String] {
-        path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        PathBytes.components(path).map(String.init)
     }
 }

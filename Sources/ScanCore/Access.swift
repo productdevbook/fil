@@ -28,7 +28,7 @@ public enum Permissions {
         _ path: String, ownerUID: uid_t?, home: String = NSHomeDirectory(),
         myUID: uid_t = getuid()
     ) -> UnreadableKind {
-        func under(_ prefix: String) -> Bool { path == prefix || path.hasPrefix(prefix + "/") }
+        func under(_ prefix: String) -> Bool { path == prefix || PathBytes.isInside(path, prefix) }
         if protectedSystemPrefixes.contains(where: under) { return .privacyProtected }
         if protectedHomeFolders.contains(where: { under(home + "/" + $0) }) { return .privacyProtected }
         if let owner = ownerUID, owner != myUID { return .otherUser }
@@ -63,7 +63,7 @@ public enum Permissions {
         return out.sorted {
             let (a, b) = (rank($0.kind), rank($1.kind))
             if a != b { return a < b }
-            let (da, db) = ($0.path.split(separator: "/").count, $1.path.split(separator: "/").count)
+            let (da, db) = (PathBytes.components($0.path).count, PathBytes.components($1.path).count)
             return da != db ? da < db : $0.path < $1.path
         }
     }

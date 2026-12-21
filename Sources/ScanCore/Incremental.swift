@@ -786,14 +786,10 @@ public enum Incremental {
         _ path: String, prefixes: [String],
         aliases: [FirmlinkTable.Alias] = []
     ) -> [Substring]? {
-        var p = Substring(path)
-        while p.count > 1 && p.hasSuffix("/") { p = p.dropLast() }
+        var p = PathBytes.trimmed(Substring(path))
         if !aliases.isEmpty { p = aliases.translate(p) }
         for prefix in prefixes {
-            if p == prefix || (prefix.isEmpty && p == "/") { return [] }
-            if p.hasPrefix(prefix + "/") {
-                return p.dropFirst(prefix.count + 1).split(separator: "/")
-            }
+            if let below = PathBytes.rest(of: p, after: Substring(prefix)) { return PathBytes.components(below) }
         }
         return nil
     }
@@ -1035,7 +1031,9 @@ final class EventHistory: @unchecked Sendable {
             #else
                 let f = flags[i]
             #endif
-            let path = paths[i] as! String
+            // Split and compared by its bytes later: native UTF-8 once, instead of a bridged string.
+            var path = paths[i] as! String
+            path.makeContiguousUTF8()
             if f & FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone) != 0 {
                 #if DEBUG
                     if h.faults.dropHistoryDone { continue }
@@ -1147,9 +1145,7 @@ final class EventHistory: @unchecked Sendable {
     private func isPreMarker(_ path: String) -> Bool { preMarkerPaths.contains(Self.trimmed(path)) }
 
     private static func trimmed(_ path: String) -> String {
-        var p = Substring(path)
-        while p.count > 1 && p.hasSuffix("/") { p = p.dropLast() }
-        return String(p)
+        String(PathBytes.trimmed(Substring(path)))
     }
 
     /// A fresh directory of our own, resolved through symlinks (/var -> /private/var) as FSEvents reports it.

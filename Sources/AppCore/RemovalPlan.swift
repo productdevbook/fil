@@ -2,6 +2,7 @@ import CleanCore
 import Darwin
 import Foundation
 import MapCore
+import ScanCore
 
 /// A confirmed selection split into what goes to the Trash and what a tool's own command removes for good
 /// (09 §9.3). Info-only candidates never enter a plan.
@@ -72,7 +73,7 @@ public enum MapRemoval {
         }
         return kept.sorted { view.total(of: $0, mode: mode) > view.total(of: $1, mode: mode) }.map { id in
             let path = view.path(of: id)
-            let rel = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
+            let rel = PathBytes.relative(path, to: home).map(String.init) ?? path
             return Candidate(
                 id: "map:" + rel, ruleId: "map", path: path, bytes: view.total(of: id, mode: mode), safety: .review,
                 removal: .trash, fileID: FileID(dev: dev, ino: ino_t(view.fileID(of: id))))
