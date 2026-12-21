@@ -197,6 +197,10 @@ public enum Cleanup {
         case commandFailed(tool: String, reason: String)
         /// The run was cancelled while this item's command was running; the command was stopped.
         case interrupted
+        /// A duplicate: the copy that would stay is gone, was replaced or was written to since the compare.
+        case keptCopyChanged
+        /// A duplicate: it became a clone of another file, so moving it frees nothing.
+        case sharesData
         /// The system's own, already localized, description.
         case system(String)
 
@@ -208,6 +212,8 @@ public enum Cleanup {
             case .timedOut(let seconds): "timed out after \(seconds) s; the command was stopped"
             case .commandFailed(let tool, let reason): "\(tool) failed: \(reason)"
             case .interrupted: "interrupted; the command was stopped"
+            case .keptCopyChanged: "the copy that would stay changed or is gone; skipped"
+            case .sharesData: "it now shares its data with another file; moving it frees nothing; skipped"
             case .system(let text): text
             }
         }
@@ -341,6 +347,12 @@ public enum Cleanup {
                     report(c, .failed(.pathChanged))
                     continue
                 }
+                if c.duplicate != nil || c.ruleId == Duplicates.ruleId,
+                    let why = duplicateRefusal(c, home: home, homeDev: homeDev)
+                {
+                    report(c, .failed(why))
+                    continue
+                }
                 do {
                     if let url = try trasher.trash(URL(fileURLWithPath: c.path)) {
                         report(c, movedItem(at: url, is: id) ? .trashed(url) : .failed(.movedOtherItem(url)))
@@ -362,26 +374,54 @@ extension Cleanup {
     static func stillSameItem(
         path: String, home: String, homeDev: dev_t, id: FileID, isFile: Bool = false
     ) -> Bool {
-        guard path.hasPrefix(home + "/"), id.dev == homeDev else { return false }
+        guard id.dev == homeDev else { return false }
+        return withParent(of: path, home: home, homeDev: homeDev) { fd, last in
+            var st = stat()
+            guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
+                (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
+            else { return false }
+            return st.st_dev == id.dev && st.st_ino == id.ino
+        } ?? false
+    }
+
+    /// Opens home, then every ancestor of `path` below it without following symlinks, all on the home volume, and
+    /// calls `body` with the parent folder's descriptor and the last component. Nil when a step fails.
+    private static func withParent<T>(
+        of path: String, home: String, homeDev: dev_t, _ body: (Int32, String) -> T?
+    ) -> T? {
+        guard path.hasPrefix(home + "/") else { return nil }
         let components = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
-        guard let last = components.last, !components.contains(where: { $0 == "." || $0 == ".." }) else { return false }
+        guard let last = components.last, !components.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         var fd = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return nil }
         defer { close(fd) }
         var st = stat()
-        guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return false }
+        guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return nil }
         for component in components.dropLast() {
             let next = openat(fd, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard next >= 0 else { return false }
+            guard next >= 0 else { return nil }
             close(fd)
             fd = next
-            guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return false }
+            guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return nil }
         }
-        guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
-            (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
-        else { return false }
-        return st.st_dev == id.dev && st.st_ino == id.ino
+        return body(fd, last)
+    }
+
+    /// Why a copy may not be moved now (chapter 04 §12.10); nil when it may. Nothing is read again: the stamps prove
+    /// that both files still hold the contents that were compared. The kept copy may have more than one link.
+    static func duplicateRefusal(_ c: Candidate, home: String, homeDev: dev_t) -> Failure? {
+        func facts(_ path: String) -> FileFacts? {
+            withParent(of: path, home: home, homeDev: homeDev) { fd, last in
+                guard let f = try? FileFacts.read(path: last, in: fd), !f.isDataless else { return nil }
+                return f
+            }
+        }
+        guard let proof = c.duplicate, proof.keptStamp.id != proof.stamp.id, let kept = facts(proof.keptPath),
+            kept.stamp.proves(proof.keptStamp)
+        else { return .keptCopyChanged }
+        guard let own = facts(c.path), own.stamp.proves(proof.stamp) else { return .pathChanged }
+        return own.frees >= proof.minBytes ? nil : .sharesData
     }
 
     /// The re-check of §7.2 from the per-user cache folder `C` (chapter 04 §12.4): `path` is exactly

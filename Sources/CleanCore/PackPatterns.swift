@@ -43,8 +43,8 @@ extension Rules {
         return "pkg-caches"
     }
 
-    /// Ids a pack may not take besides the built-in rule ids.
-    static let reservedPackIds: Set<String> = ["pack", "rules", "all"]
+    /// Ids a pack may not take besides the built-in rule ids (`duplicates` is not one of `Rules.all`).
+    static let reservedPackIds: Set<String> = ["pack", "rules", "all", Duplicates.ruleId]
 
     static let foldedDeniedNames: Set<String> = Set(deniedComponentNames.map(PackPattern.foldKey))
     static let packExcludedGlobs: [[PackPattern.Glob]] = packExcludedSubtrees.map(PackPattern.globs)

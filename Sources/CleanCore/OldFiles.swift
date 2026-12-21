@@ -12,16 +12,16 @@ extension Rules {
 
     /// Large-file records with their path relative to home, without anything under `Library`, outside home, or
     /// below (or named like) a hidden entry.
-    private static func visibleRecords(_ ctx: RuleContext) -> [(file: LargeFile, relative: String)] {
+    static func visibleRecords(_ tree: DiskTree, home: String) -> [(file: LargeFile, relative: String)] {
         var dirs: [Int32: String?] = [:]
         var out: [(file: LargeFile, relative: String)] = []
-        for f in ctx.tree.largeFiles {
+        for f in tree.largeFiles {
             let dir: String?
             if let known = dirs[f.dir] {
                 dir = known
             } else {
-                let p = ctx.tree.path(of: Int(f.dir))
-                dir = p == ctx.home ? "" : p.hasPrefix(ctx.home + "/") ? String(p.dropFirst(ctx.home.count + 1)) : nil
+                let p = tree.path(of: Int(f.dir))
+                dir = p == home ? "" : p.hasPrefix(home + "/") ? String(p.dropFirst(home.count + 1)) : nil
                 dirs[f.dir] = .some(dir)
             }
             guard let dir else { continue }
@@ -41,7 +41,7 @@ extension Rules {
     /// `old-installers` (chapter 04 §12.7): disk images, installer packages and archives in `~/Downloads` added
     /// more than 30 days ago. The age is the time the file arrived in its folder; reading never changes it.
     static func oldInstallers(_ ctx: RuleContext, now: Date = Date()) -> [Candidate] {
-        let records = visibleRecords(ctx).filter { f, rel in
+        let records = visibleRecords(ctx.tree, home: ctx.home).filter { f, rel in
             guard rel.hasPrefix("Downloads/"), f.added > 0 else { return false }
             let name = f.name.lowercased()
             return installerSuffixes.contains { name.hasSuffix($0) } && days(from: f.added, to: now) > installerAgeDays
@@ -61,7 +61,7 @@ extension Rules {
         _ ctx: RuleContext, now: Date = Date(), minBytes: Int64 = largeOldMinBytes, limit: Int = largeOldLimit
     ) -> [Candidate] {
         func lastTouch(_ f: LargeFile) -> Int64 { max(f.modified, f.added, f.accessed) }
-        let records = visibleRecords(ctx).filter { f, _ in
+        let records = visibleRecords(ctx.tree, home: ctx.home).filter { f, _ in
             let name = f.name.lowercased()
             return f.alloc >= minBytes && lastTouch(f) > 0 && f.links == 1 && !f.sharesAllBlocks
                 && !vmSuffixes.contains { name.hasSuffix($0) } && days(from: lastTouch(f), to: now) > largeOldAgeDays
