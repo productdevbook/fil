@@ -86,7 +86,9 @@ public struct LargeFile: Sendable, Equatable {
 }
 
 public struct ScanOptions: Sendable {
-    public var threads: Int
+    /// Worker threads, always 1...64: no worker would leave a tree empty without an error.
+    public var threads: Int { didSet { threads = Self.clampedThreads(threads) } }
+    private static func clampedThreads(_ n: Int) -> Int { min(max(n, 1), 64) }
     #if DEBUG
         /// Test-only faults injected into every directory read; compiled out of release builds.
         var faults = DirFaults.environment
@@ -112,7 +114,7 @@ public struct ScanOptions: Sendable {
         threads: Int = 8, privateSize: Bool = false, crossDevices: Bool = false, strictHardlinks: Bool = true,
         firmlinks: FirmlinkTable = .system
     ) {
-        self.threads = max(1, threads)
+        self.threads = Self.clampedThreads(threads)
         self.strictHardlinks = strictHardlinks
         self.privateSize = privateSize
         self.crossDevices = crossDevices

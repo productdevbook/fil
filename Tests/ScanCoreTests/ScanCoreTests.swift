@@ -391,6 +391,20 @@ struct FullScanTests {
         }
     }
 
+    @Test("the thread count stays within 1...64, also when it is set later")
+    func threadCount() throws {
+        #expect(ScanOptions(threads: 0).threads == 1 && ScanOptions(threads: 1000).threads == 64)
+        try Fixture.with { f in
+            try f.mk("a/b", bytes: 5000)
+            for (set, used) in [(0, 1), (-1, 1), (1000, 64), (3, 3)] {
+                var options = ScanOptions()
+                options.threads = set
+                #expect(options.threads == used)
+                #expect(try Scanner.scan(f.root, options: options).root.totalAlloc == f.duBytes())
+            }
+        }
+    }
+
     @Test("a corrupt snapshot is rejected, not trusted")
     func corruptSnapshot() throws {
         try withSnapshotDir { dir in
