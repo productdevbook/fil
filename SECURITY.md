@@ -9,15 +9,15 @@ Do not open a public issue for security problems. Include the Fil version, macOS
 
 ## Scope
 
-In scope: the engine libraries (ScanCore, CleanCore, MapCore) and the `fil` CLI.
+In scope: Fil.app (`Sources/FilApp` and its logic in `Sources/AppCore`), the engine libraries (ScanCore, CleanCore, MapCore), the `fil` CLI, the rule packs in `rules/packs/` and the released app and command line archives.
 
 Severity guide:
 
-- Critical: anything that could delete, overwrite, or move user data unexpectedly. This includes cleaning rules that match outside their intended paths, symlink or path-traversal escapes, race conditions between scan and clean, and any permanent deletion (Fil must only move items to the Trash).
+- Critical: anything that could delete, overwrite, or move user data unexpectedly. This includes cleaning rules that match outside their intended paths, symlink or path-traversal escapes, race conditions between scan and clean, and any permanent deletion the user did not confirm (Fil moves items to the Trash; only a tool's own removal command and Finder's Empty Trash delete for good, and both say so first).
 - High: privilege escalation, or reading data the user did not choose to scan.
 - Medium and lower: crashes, incorrect sizes, or information leaks in output (for example, paths exposed despite `--private`).
 
-Out of scope: the proprietary Fil desktop app (report those to the author directly), and issues requiring an already-compromised machine.
+Out of scope: issues requiring an already-compromised machine.
 
 ## Supported versions
 
