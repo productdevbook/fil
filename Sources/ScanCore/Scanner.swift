@@ -550,6 +550,18 @@ struct DirReader {
 
     func deallocate() { buf.deallocate() }
 
+    /// Opens a directory for listing, by `cPath` when set; -1 with `errno` when it fails.
+    static func openDirectory(_ path: String, _ cPath: [CChar]?, options: ScanOptions) -> Int32 {
+        #if DEBUG
+            if let e = options.faults.open[path] {
+                errno = e
+                return -1
+            }
+        #endif
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        return cPath.map { open($0, flags) } ?? open(path, flags)
+    }
+
     /// Multiply-linked regular files are not counted in the outcome: `links` (emptied first) receives them, and the
     /// caller claims or defers them as one batch (chapter 01 §4.4). `checkOwnDevice` overrides `Config.checkOwnDevice`
     /// for this directory. `cPath`, when set, is what is opened (NUL-terminated bytes; `path` is then only a display
@@ -564,8 +576,7 @@ struct DirReader {
             if config.faults.removeBeforeOpen.contains(path) { try? FileManager.default.removeItem(atPath: path) }
             if let move = config.faults.renameBeforeOpen[path], move.count == 2 { rename(move[0], move[1]) }
         #endif
-        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-        let fd = cPath.map { open($0, flags) } ?? open(path, flags)
+        let fd = Self.openDirectory(path, cPath, options: config.options)
         guard fd >= 0 else {
             out.openError = errno
             out.opened = false

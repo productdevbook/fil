@@ -644,6 +644,8 @@ public final class DiskTree: @unchecked Sendable {
     /// Live folders flagged `incomplete`, which every update reads again. Nil after a full scan or a load (the next
     /// update finds them with one pass over the nodes); then kept by each update, so that later ones skip the pass.
     var incompleteDirs: [Int32]?
+    /// Live `unreadable` folders, which every update tries to open again. Kept like `incompleteDirs`.
+    var unreadableDirs: [Int32]?
     /// The large-file table (chapter 01 §5.2): every regular, non-dataless file with an allocation of at least
     /// `largeFileMin`, in no particular order. A listing of a directory replaces its records; `compact` drops the
     /// records of dead directories and renumbers the others. Empty when `largeFileMin` is nil.
@@ -821,6 +823,7 @@ public final class DiskTree: @unchecked Sendable {
             map[Int(m.parent)] < 0 ? nil : MountPoint(parent: map[Int(m.parent)], name: m.name)
         }
         incompleteDirs = incompleteDirs?.compactMap { map[Int($0)] < 0 ? nil : map[Int($0)] }
+        unreadableDirs = unreadableDirs?.compactMap { map[Int($0)] < 0 ? nil : map[Int($0)] }
         if !largeFiles.isEmpty {
             largeFiles = largeFiles.compactMap { f in
                 guard map[Int(f.dir)] >= 0 else { return nil }

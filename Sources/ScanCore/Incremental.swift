@@ -9,6 +9,8 @@ public struct UpdateReport: Sendable {
     public var dirsRead = 0  // directories re-read on their own (contents changed)
     public var subtreesScanned = 0  // new or flagged directories walked in full
     public var dirsRemoved = 0
+    /// Of `dirsRead`: folders read again only because they hold a skipped mount point, in which nothing had changed.
+    public internal(set) var dirsUnchanged = 0
     public var historyTime: Duration = .zero
     public var applyTime: Duration = .zero
     /// Tolerant mode: bytes this update added to `DiskTree.uncertainBytes`, and the first such files.
@@ -22,8 +24,8 @@ public struct UpdateReport: Sendable {
 
     /// The update read, walked or removed a directory: the tree may differ from the snapshot it was loaded from, so
     /// it must be saved (not `Snapshot.advance`d) and is not "up to date". False when every event fell outside the
-    /// tree (the barrier's own folder, ...).
-    public var treeChanged: Bool { dirsRead > 0 || subtreesScanned > 0 || dirsRemoved > 0 }
+    /// tree (the barrier's own folder, ...), or when only the folders of skipped mount points were read and none differed.
+    public var treeChanged: Bool { dirsRead > dirsUnchanged || subtreesScanned > 0 || dirsRemoved > 0 }
 }
 
 /// Why an incremental update was not possible; the caller then does a full scan (except after `cancelled`).
@@ -215,14 +217,17 @@ public enum Incremental {
         // A folder read only in part is read again on every update until a read is complete: the error may be gone
         // without any event. Empty for almost every tree. Known from the previous update of this tree; after a load or a
         // full scan, one pass over the flags.
-        let retry: [Int32] =
-            tree.incompleteDirs?.filter { tree.nodes[Int($0)].incomplete && !tree.nodes[Int($0)].isDead }
-            ?? tree.nodes.withUnsafeBufferPointer { nodes in
-                var ids: [Int32] = []
-                for i in nodes.indices where nodes[i].incomplete && !nodes[i].isDead { ids.append(Int32(i)) }
-                return ids
-            }
+        let (retry, unreadableBefore) = flaggedFolders(tree)
         tree.incompleteDirs = retry
+        tree.unreadableDirs = unreadableBefore
+        // Likewise a folder that could not be opened: Full Disk Access granted since the snapshot changes no file, so no
+        // event tells. One `open` per unreadable folder; the ones that open now are read again.
+        let reopened = unreadableBefore.filter { id in
+            let fd = DirReader.openDirectory(tree.path(of: Int(id)), tree.cPath(of: Int(id)), options: options)
+            guard fd >= 0 else { return false }
+            close(fd)
+            return true
+        }
         // A mount point left out of the scan counts the volume root's own blocks in its parent. No event reaches the parent
         // when the volume under it is swapped or its root grows, so the parents of the recorded mount points are read
         // again on every update (few mounts; none with `--cross-devices`, which enters them).
@@ -231,7 +236,7 @@ public enum Incremental {
             ? [] : Set(tree.mountPoints.map(\.parent).filter { !tree.nodes[Int($0)].isDead })
         guard
             !events.isEmpty || !mountParents.isEmpty || !mounts.mounted.isEmpty || !mounts.uncovered.isEmpty
-                || !retry.isEmpty
+                || !retry.isEmpty || !reopened.isEmpty
         else {
             return nil
         }
@@ -256,7 +261,7 @@ public enum Incremental {
         }
         // Its old contents are hidden now; the rescan's own-device check finds the other volume and removes the node.
         full.formUnion(mounts.mounted)
-        shallow.formUnion(mountParents)
+        shallow.formUnion(reopened)
         // The parent's re-read counts the mount point's own space (the volume root's `st_blocks`, as `du -x` does).
         for id in mounts.mounted { shallow.insert(tree.nodes[Int(id)].parent) }
         // The folder under an unmounted volume is visible again: its parent's re-read finds it as a new directory.
@@ -267,6 +272,9 @@ public enum Incremental {
             shallow.insert(id)
             if id != 0 && !stillSameDirectory(id, in: tree) { shallow.insert(tree.nodes[Int(id)].parent) }
         }
+        // Nothing says that these changed. Their re-read counts as a change of the tree only if it finds one.
+        let idle = mountParents.subtracting(shallow).subtracting(full)
+        shallow.formUnion(mountParents)
         func underFull(_ id: Int32, includingSelf: Bool) -> Bool {
             var i = includingSelf ? id : tree.nodes[Int(id)].parent
             while i >= 0 {
@@ -281,6 +289,7 @@ public enum Incremental {
 
         // 2. Re-read changed directories in parallel, then apply the results in id order.
         // Hard links are claimed only after their old records are dropped.
+        let idleBefore = listedFacts(of: idle, in: tree)
         let reread = shallow.sorted()
         let outcomes = readDirectories(
             reread.map { tree.path(of: Int($0)) }, cPaths: reread.map { tree.cPath(of: Int($0)) },
@@ -295,7 +304,6 @@ public enum Incremental {
         var changed: [Int32] = []  // own sizes or children changed; totals are fixed up from here
         var killRoots: [Int32] = []
         var unreadable: [Int32] = []  // kept, but a full scan would not know what is inside
-        var readable: [Int32] = []  // unreadable children that can be listed again
         var newDirs: [Int32] = []
         var pendingLinks: [(dir: Int32, inode: UInt64, alloc: Int64, logical: Int64, cloneAware: Int64)] = []
         var pendingClones: [(dir: Int32, members: [CloneMember])] = []
@@ -376,7 +384,7 @@ public enum Incremental {
                 if n.fileID == 0 { tree.nodes[Int(c)].fileID = listedID }
                 known.insert(key)
                 // A permission change shows up only as an event on the parent. A child we can no longer list is
-                // emptied like a full scan leaves it; one that became listable again is walked.
+                // emptied like a full scan leaves it.
                 // A child re-read or rescanned on its own is settled there.
                 if shallow.contains(c) || full.contains(c) { return }
                 let denied = denied.contains(key)
@@ -391,11 +399,9 @@ public enum Incremental {
                     tree.nodes[Int(c)].newestModified = 0
                     changed.append(c)
                     unreadable.append(c)
-                } else if !denied && n.unreadable {
-                    // Walked below; its totals must be recomputed from what the walk finds in it.
-                    changed.append(c)
-                    readable.append(c)
                 }
+                // An unreadable child that can be opened again is in `shallow` (`reopened`): permissions alone do not
+                // tell, a privacy (TCC) denial leaves them as they are.
             }
             for (k, name) in out.childDirs.enumerated() where !known.contains(listed[k]) {
                 newDirs.append(Int32(tree.nodes.count))
@@ -477,7 +483,7 @@ public enum Incremental {
         // 4. Walk new directories and flagged subtrees in one parallel pass.
         // A flagged directory may have been removed by its parent's re-read (deleted, or now a mount point); a dead
         // node has no path of its own.
-        let targets = (full.sorted() + newDirs + readable).filter { !tree.nodes[Int($0)].isDead }
+        let targets = (full.sorted() + newDirs).filter { !tree.nodes[Int($0)].isDead }
         report.subtreesScanned = targets.count
         let gone = Scanner.rescanSubtrees(targets, in: tree, options: options, checkRootDevice: true, cancel: cancel)
         // Check point 5: the walk may have stopped early, leaving queued folders empty.
@@ -540,7 +546,65 @@ public enum Incremental {
         flagged.formUnion(targets)
         for i in firstNew..<tree.nodes.count where tree.nodes[i].incomplete { flagged.insert(Int32(i)) }
         tree.incompleteDirs = flagged.filter { tree.nodes[Int($0)].incomplete && !tree.nodes[Int($0)].isDead }.sorted()
+        // Likewise unreadable, plus the children a listing showed as denied.
+        flagged.formUnion(unreadableBefore)
+        flagged.formUnion(unreadable)
+        for i in firstNew..<tree.nodes.count where tree.nodes[i].unreadable { flagged.insert(Int32(i)) }
+        tree.unreadableDirs = flagged.filter { tree.nodes[Int($0)].unreadable && !tree.nodes[Int($0)].isDead }.sorted()
+
+        // What a re-read changed in another folder (a size or an owner that moved) is a change too.
+        if !changed.contains(where: { !idle.contains($0) }) {
+            let after = listedFacts(of: idle, in: tree)
+            report.dirsUnchanged = idle.count { idleBefore[$0] == after[$0] && shallow.contains($0) }
+        }
         return nil
+    }
+
+    /// The live `incomplete` and `unreadable` folders: as the previous update of this tree left them, or after a load or
+    /// a full scan by one pass over the flags.
+    private static func flaggedFolders(_ tree: DiskTree) -> (incomplete: [Int32], unreadable: [Int32]) {
+        if let incomplete = tree.incompleteDirs, let unreadable = tree.unreadableDirs {
+            return (
+                incomplete.filter { tree.nodes[Int($0)].incomplete && !tree.nodes[Int($0)].isDead },
+                unreadable.filter { tree.nodes[Int($0)].unreadable && !tree.nodes[Int($0)].isDead }
+            )
+        }
+        return tree.nodes.withUnsafeBufferPointer { nodes in
+            var incomplete: [Int32] = [], unreadable: [Int32] = []
+            for i in nodes.indices where (nodes[i].incomplete || nodes[i].unreadable) && !nodes[i].isDead {
+                if nodes[i].incomplete { incomplete.append(Int32(i)) }
+                if nodes[i].unreadable { unreadable.append(Int32(i)) }
+            }
+            return (incomplete, unreadable)
+        }
+    }
+
+    /// What the tree keeps of a folder's own listing. Access times are left out: reading a file is no change, and the
+    /// recorded ones are only a lower bound anyway.
+    private struct ListedFacts: Equatable {
+        var sizes: [Int64]
+        var unreadable: Bool, incomplete: Bool
+        var markers: UInt32, newestModified: UInt32
+        var mountPoints: Set<String> = []
+        var largeFiles: [LargeFile] = []
+    }
+
+    private static func listedFacts(of ids: Set<Int32>, in tree: DiskTree) -> [Int32: ListedFacts] {
+        guard !ids.isEmpty else { return [:] }
+        var out: [Int32: ListedFacts] = [:]
+        for id in ids where !tree.nodes[Int(id)].isDead {
+            let n = tree.nodes[Int(id)]
+            out[id] = ListedFacts(
+                sizes: [n.ownAlloc, n.ownLogical, n.ownFiles, n.ownCloneAware], unreadable: n.unreadable,
+                incomplete: n.incomplete, markers: n.markers, newestModified: n.newestModified)
+        }
+        for m in tree.mountPoints where ids.contains(m.parent) { out[m.parent]?.mountPoints.insert(m.name) }
+        for var f in tree.largeFiles where ids.contains(f.dir) {
+            f.accessed = 0
+            out[f.dir]?.largeFiles.append(f)
+        }
+        for id in out.keys { out[id]!.largeFiles.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) } }
+        return out
     }
 
     struct MountChanges {
