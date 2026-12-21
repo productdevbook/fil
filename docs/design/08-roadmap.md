@@ -6,7 +6,7 @@ Milestones in build order. Each ships on its own and leaves the released `fil` b
 Order of need: numbers people can trust, then cleaning that cannot hurt, then releases that cannot ship a broken
 build, then a CLI scripts can rely on, then speed at scale, then the map library, then finishing touches, then the
 app built on all of them, then getting the space back in the app, then finding more space to get back, then letting everyone add what they
-know about their own apps.
+know about their own apps, then making updates exact in the rare cases found by review and finding duplicate files.
 
 ## M1 · Trustworthy numbers
 
@@ -100,7 +100,7 @@ while virtual machines and emulators are never touched (owner decision). Spec:
 [04 §12](04-cleanup.md#12-m10--more-space-finding-reclaimable-data-generically).
 
 Items: F-070, F-071, F-072, F-073, F-074, F-075, F-076, F-077, F-078, F-079, F-081, F-082, F-083. Not used: F-069 (pull request
-#69). Later (no milestone): F-080 (duplicates).
+#69). F-080 (duplicates) moved to M12.
 
 Order: F-070 (folder facts, engine: `model: opus`, `/code-review`, bench) first, with F-072 (file candidates, in-use
 check) in parallel: they touch different targets; then F-071 (large-file table) after F-070, same files. Then the rules,
@@ -129,8 +129,28 @@ file); when two catalog branches merge, CI lints all packs together and catches 
 the owner's confirmations and can be answered at any time before the tag. M11 builds on M10 (PR #84): it starts once
 that branch is merged or stacks on it (`feat/rule-packs`).
 
+## M12 · Accuracy and duplicates
+
+**Goal:** an update shows the same numbers as a full scan in every case a review of 0.7.1 could break, cleanup never
+offers tracked, in-use or remote data, and `fil dupes` and the app find large files with the same content and keep one
+copy of each. Specs: [03 §5.8, §5.9](03-incremental-and-snapshots.md), [04 §12.10, §13](04-cleanup.md),
+[05 §11](05-cli.md), [07 §13.9](07-build-and-release.md), [09 §9.6, §9.7](09-app.md).
+
+Items: F-080, F-100, F-101, F-102, F-103, F-104, F-105, F-106, F-107, F-108. Not used: F-098 (pull request #98), F-099
+(pull request #99).
+
+Order: three lines run in parallel. Engine: F-100, then F-101 (same files; `model: opus`, `/code-review` before commit).
+Cleanup: F-102, then F-080 (both change `Engine.swift` and `Model.swift`; `model: opus`), then F-104 (CLI) and F-105 (app)
+in parallel; F-103 (packs, lint, author guide) at any time. Repository: F-106 at any time, its CHANGELOG lines last. The
+path helper of F-100 also touches CleanCore: whichever of F-100 and F-102 merges second rebases. F-107
+(chapters) after all of them. F-108 collects the owner's confirmations and actions and can be answered at any time before
+the tag; its CLA answer decides what happens to `cla.yml`.
+
 ## Orders that cannot change
 
+- F-100 (snapshot tag 10, mode bit 4) and F-101 ship in the same release: every older snapshot is rebuilt once.
+- F-102 before F-080, and F-080 before F-104 and F-105: the app and the CLI use its types, and all touch the removal
+  path.
 - F-022 (tests before release) and F-039 (checksum file) merge before the next tag, or the next release can ship
   untested or with a checksum `shasum -c` rejects.
 - F-005, F-015 and F-033 all change the snapshot file; they ship in the same release as snapshot format 6, so the
@@ -163,6 +183,7 @@ that branch is merged or stacks on it (`feat/rule-packs`).
 | v0.5.0 | M9 | Stop a scan (app button, Ctrl-C in the CLI), free space and Trash size in the app, Empty Trash through Finder. Public API additions in ScanCore: `CancelToken`, a `cancel:` parameter on `Scanner.scan` and `Incremental.update`, and the case `UpdateFailure.cancelled` (an exhaustive `switch` outside ScanCore must handle it). CLI: exit status 130 for an interrupted scan (added to the table; no code changes meaning). The app gets its first entitlement (Apple Events) and asks for the Automation permission the first time Empty Trash is used. |
 | v0.6.0 | M10 | New rule ids in `fil list --json` (`rule` values `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`, `large-old-files`); file candidates; the first Trash move outside home (the per-user cache folder, Metal caches only). Public API additions: `DirNode.markers`/`newestModified`, `DirMarker`, `LargeFile`, `DiskTree.largeFiles`, `ScanOptions.largeFileMin`, `Candidate.isFile`, new `CandidateNote` cases (an exhaustive `switch` outside CleanCore must handle them), `ToolEnvironment.userCacheRoot`, a `userCacheRoot:` parameter on `execute`. Snapshot: mode bits 2 and 3, sections 8 and 9 (format 6 kept); the first run after upgrading does one full scan. `project-artifacts` notes change text and order (stale first). |
 | v0.7.0 | M11 | Rule packs: `rules/packs/*.json` compiled in by a build-tool plugin; one rule per pack (new `rule` values = pack ids in `fil list --json`), new key `candidates[].pack` (null for built-in rules), new command `fil rules` (`list`, `lint`, `test`, `schema`), selector `<pack>/<entry>`. Packs run between `project-artifacts` and the generic rules, so some folders that `app-caches` or `app-data-caches` listed move to a pack rule with a new candidate id (`<pack>:<path>` instead of `app-caches:<path>`) and maybe a stricter safety. Public API additions: `Candidate.pack`, `PackSource`, `PackKind`, `RulePack`, `PackValidator`. No snapshot change. |
+| v0.8.0 | M12 | New command `fil dupes` (JSON keys of 05 §11.3, id `duplicates`); `fil list` marks permanent removals in its human output (JSON unchanged). Snapshot: mode bit 4 and section 10 (format 6 kept); the first run after upgrading does one full scan. Public API additions: `UpdateFailure.rootReplaced`, `DiskTree.multiLinkDirs`, `Duplicates`, `DuplicateGroup`, `DuplicateFile`, `FileStamp`, `Candidate.duplicate`, new `Cleanup.Failure` and `CandidateNote` cases (an exhaustive `switch` outside the libraries must handle them), a result callback on `executeReporting`. `docker` and `pkg-caches` list less: only a local engine, no cache in use. |
 
 ## Role agents
 
@@ -190,6 +211,7 @@ Every agent file gets `disallowedTools: Agent` and only that: no list of unrelat
 | M7 · Finishing touches | 3 | F-027, F-045, F-050 | 0 | 1 | 1 | 0 | 0 | 1 | 0 |
 | M8 · App | 7 (+1 not used) | F-053–F-059 | 0 | 0 | 0 | 0 | 3 | 3 | 1 |
 | M9 · Space back | 8 (+1 not used) | F-061–F-068 | 1 | 0 | 1 | 0 | 3 | 2 | 1 |
-| M10 · More space | 13 (+1 not used, 1 later) | F-070–F-079, F-081–F-083 (later: F-080) | 2 | 9 | 0 | 0 | 0 | 1 | 1 |
+| M10 · More space | 13 (+1 not used) | F-070–F-079, F-081–F-083 | 2 | 9 | 0 | 0 | 0 | 1 | 1 |
 | M11 · Rule packs | 13 (+1 not used) | F-085–F-097 | 0 | 8 | 1 | 0 | 1 | 2 | 1 |
-| **Total** | **90 (+1 withdrawn, 5 not used, 1 later)** | F-001–F-097 | 23 | 24 | 12 | 1 | 7 | 17 | 6 |
+| M12 · Accuracy and duplicates | 10 (+2 not used) | F-080, F-100–F-108 | 2 | 3 | 1 | 0 | 1 | 1 | 2 |
+| **Total** | **100 (+1 withdrawn, 7 not used)** | F-001–F-108 | 25 | 27 | 13 | 1 | 8 | 18 | 8 |
