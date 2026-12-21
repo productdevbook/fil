@@ -97,7 +97,7 @@ the one key that is accepted and ignored.
 | `id` | string | yes | `^[a-z0-9]+(-[a-z0-9]+)*$`, 2–40 characters, equals the file name without `.json`, unique, not a built-in rule id (§6 list) and not `pack`, `rules`, `all`. It is the pack's rule id (D50). |
 | `name` | string | yes | The app's or tool's own name, 1–60 characters, not localized (`Slack`, `JetBrains IDEs`, `npm`). |
 | `bundleIds` | array of string | no | Bundle ids of the app (and of its App Store or beta variants). Used by the running-app check (§4.4). A pack for a command-line tool has none. |
-| `appNames` | array of string | no | Process or app names for the running check when there is no bundle id (`node`, `java` are refused: too generic). |
+| `appNames` | array of string | no | Names of apps with a window (`NSRunningApplication.localizedName`) for the running check when there is no bundle id (`node`, `java` are refused: too generic). **[Change]** (F-103, D67) Not process names: a command-line tool is covered by the in-use check (§4.4). |
 | `homepage` | string | yes | `https://` URL of the app or tool. |
 | `maintainers` | array of string | yes, ≥ 1 | GitHub handles without `@`, `^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$`. Informational (D47, §9.5). |
 | `summary` | object | yes | `{ "en": string, "tr"?: string }`, each 10–200 characters, one sentence a non-developer understands. Shown as the rule's explanation. A missing `tr` is a lint warning; the app falls back to `en`. |
@@ -563,27 +563,33 @@ emulators are never touched) holds for packs without exception.
   `bundledPacksAreValid` run the full validation and are the gate; `RulePackEmbed` validates nothing at build time
   (it would make CleanCore depend on itself).
 
-Open questions:
+- **D67** (F-103, M12) `appNames` means app names, not process names (§2.3). Reading the process table for them would
+  catch little: a tool that has files open below the match already hides it (in-use check).
 
-1. A user-local packs folder (`~/.config/fil/rules/`) later, every candidate capped at `review`, labelled "local
-   pack", never selected by rule id? Or never?
-2. A per-pack minimum total (like D26's 50 MiB) to keep many 1–5 MB rows out of the list? For now 1 MiB per item.
-3. A workflow that mentions a pack's maintainers on pull requests that change it (needs `pull_request_target` care)?
-4. Accept Turkish text from contributors without a Turkish-speaking reviewer, or keep `tr` to the owner?
-5. Should `fil rules test` be able to clean (`--yes`) for authors? For now no: list only.
-6. Tool-command packs in a later schema (e.g. `conda clean`, `brew cleanup`) with a fixed allowlist of argv shapes?
-   For now no (D38).
-7. Should `build-output` also skip denied names below the match, as D53 does for `package-cache` and `models`? For
-   now no.
-8. `old-versions` for bare version folder names (Blender's `Library/Application Support/Blender/4.2`): D51 strips a
-   trailing version from a product name, and a bare version has none, so the `blender` pack is not built. Allow a
-   pattern-level product name? For now left out.
-9. Unity's `Library/Unity` (Asset Store downloads, caches) is not an allowed root (§3.2). Add one? For now left out.
-10. Podcasts downloads live in its Apple group container under `Library/Cache` (singular), which D52 does not allow.
-    Add a named Apple exception (kind `offline-media`, review)? For now left out.
-11. Folders that hold `.git` (cargo `git/checkouts`, pub `git`, pre-commit) are never listed by the git check (§4.2
-    4). Allow `.git` inside `package-cache` folders of named tools? For now left out.
-12. Turkish kind label for `logs` is "Günlükler" while the built-in `logs` rule says "Kayıtlar". Pick one word.
+Open questions, with the answers of 2026-12-22 (measured on the owner's Mac; open ones are in F-108):
+
+1. A user-local packs folder (`~/.config/fil/rules/`)? **Owner decides**; for now no: any process that can write to home
+   could add cleanup rules, and the review of packs would be bypassed.
+2. A per-pack minimum total (like D26's 50 MiB)? **No**: 1 MiB per item stays. A 50 MiB floor would hide 5 rows (31 MB)
+   and make small packs look broken to their authors.
+3. A workflow that mentions a pack's maintainers on pull requests? **Not before** a pack has a maintainer other than
+   the owner; then from the base branch, without a checkout, `pull-requests: write` only.
+4. Turkish text from contributors? **Accepted**; the owner reviews it with the pack.
+5. Should `fil rules test` be able to clean (`--yes`)? **No**: that would clean from a file nobody reviewed.
+6. Tool-command packs (e.g. `conda clean`, `brew cleanup`)? **No** in schema 1 (D38). A tool that needs its own command
+   gets a built-in rule.
+7. Should `build-output` also skip denied names below the match, as D53 does for `package-cache` and `models`? **No**; no
+   bundled entry loses a match to it.
+8. `old-versions` for bare version folder names (Blender)? **No**: those folders hold the user's settings, extensions and
+   presets, which are never pack material (§2.6).
+9. Unity's `Library/Unity`? **Not a root**: it holds Asset Store packages that may not come back. The package cache is
+   `Library/Caches/Unity/upm` in current versions; it joins the `unity` pack (`package-cache`, `review`) in F-103, so
+   `app-caches` no longer offers it as `safe`.
+10. Podcasts downloads in the Apple group container? **No** (D52): a feed may have dropped the episode. Reopened only
+    with a test on a Mac that has downloads.
+11. Folders that hold `.git` inside package caches of named tools? **No**: "a folder with `.git` is never listed" stays
+    simple, and Cargo removes unused checkouts itself.
+12. Turkish label for `logs`: **"Günlükler"** in both places, as macOS's Console says; `rule.logs.title` changes (F-105).
 
 ## 13. The catalog
 
