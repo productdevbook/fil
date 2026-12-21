@@ -899,6 +899,37 @@ the CLA check on Your first pull request".
   "`Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`)". Add one line under the Build bullet:
   "Release: `docs/design/07-build-and-release.md`; never run `scripts/release.sh` or push tags unless asked."
 
+### 13.9 M12: checks that were designed and not built (F-106)
+
+**[Change]** Read from the workflow files at 0.7.1.
+
+- **Tag on main.** The `test` job of `release.yml` checks out with `fetch-depth: 0` and, for a tag, runs
+  `git merge-base --is-ancestor "$GITHUB_SHA" origin/main` (section 12).
+- **Fail before the tests, not after signing.** The same job's Version step compares the tag with `version` in
+  `Sources/fil/main.swift` and requires a `## [X.Y.Z]` section in `CHANGELOG.md`; the job also runs the format lint and
+  `fil rules lint rules/packs/*.json`.
+- **Recovery run** (`tap_version`). It refuses a version lower than the one in the tap's `Casks/fil.rb`, and ends with
+  exit 0 when the rendered cask equals the published one (`git diff --quiet -- Casks/fil.rb`).
+- **Notarization result.** `scripts/release.sh` submits the app zip as in section 11.2: `--output-format json`, the status
+  must be `Accepted`, else `notarytool log` is printed and the script fails.
+- **CI triggers.** `push` only on `main`, plus `pull_request`: a pull request's commit is built once, not twice, and a
+  tag is not built next to the release run. This replaces `branches: ["**"]` of section 3.
+- **CI steps.** The Toolchain step of both workflows checks `test -d "$DEVELOPER_DIR"` (section 2); the format lint
+  covers `Package.swift`.
+- **Pack load budget.** The 20 ms of chapter 11 §5.3 are asserted only in a release test build, which does not compile
+  (the tests need debug faults). CI times the release binary after the pack lint: the best of 10 runs of
+  `fil rules list` is under 100 ms, process start included (20–30 ms on the owner's Mac under load). It catches a load
+  time that grew several times, not the exact budget.
+- **Templates.** `.github/ISSUE_TEMPLATE/feature_request.yml` (Problem, Proposed behaviour, Alternatives; label
+  `enhancement`): blank issues are off, so an idea has no form today.
+- **`SECURITY.md`** covers Fil.app and AppCore; the sentence that calls the app proprietary goes.
+
+**CLA (owner decision, F-108).** The workflow of section 13.7 cannot start: GitHub blocks `pull_request_target` in public
+repositories unless an Actions policy allows it, and its action is archived. The hosted CLA Assistant is active as well and
+sets the status `license/cla`. For now: the hosted one is the check that counts, `cla.yml` stays untouched, neither is a
+required check. When the owner confirms, `cla.yml` is removed and `CONTRIBUTING.md`, `CLA.md` section 6 and section 13.7
+change with it.
+
 ## 14. Steps only the repository owner can do
 
 1. Create the ruleset on `main` (section 13.6).
