@@ -415,11 +415,11 @@ public enum Rules {
             ctx.makeExternal(
                 rule: "docker", key: "build-cache", path: "docker:build-cache", bytes: d.buildCacheBytes,
                 safety: .review, note: .dockerEstimate,
-                removal: .command(argv: [d.docker, "builder", "prune", "-f"])),
+                removal: .command(argv: [d.docker, "-H", d.host, "builder", "prune", "-f"])),
             ctx.makeExternal(
                 rule: "docker", key: "dangling-images", path: "docker:dangling-images",
                 bytes: d.danglingImageBytes, safety: .review, note: .dockerEstimate,
-                removal: .command(argv: [d.docker, "image", "prune", "-f"])),
+                removal: .command(argv: [d.docker, "-H", d.host, "image", "prune", "-f"])),
         ].compactMap { $0 }
     }
 }

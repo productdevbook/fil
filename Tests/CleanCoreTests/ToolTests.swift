@@ -700,7 +700,9 @@ let dockerDFVerbose = """
 
 @Suite("Docker")
 struct DockerTests {
-    let df = "/fake/bin/docker system df -v --format json"
+    let df = "/fake/bin/docker -H unix:///fake/docker.sock system df -v --format json"
+    let inspect = "/fake/bin/docker context inspect --format {{.Endpoints.docker.Host}}"
+    let local = CommandResult.success("unix:///fake/docker.sock\n")
 
     @Test("sizes parse; only what the prune commands free is counted")
     func parsing() throws {
@@ -725,7 +727,8 @@ struct DockerTests {
     @Test("build cache and dangling images are review candidates with prune commands; never volumes or containers")
     func candidates() async throws {
         try await Fixture.withAsync("tools") { f in
-            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [df: .success(dockerDFVerbose)])
+            let (env, _) = fakeEnvironment(
+                f, tools: ["docker"], answers: [inspect: local, df: .success(dockerDFVerbose)])
             let scan = try await scanWithTools(f, env)
             let docker = scan.candidates.filter { $0.ruleId == "docker" }
             #expect(Set(docker.map(\.id)) == ["docker:build-cache", "docker:dangling-images"])
@@ -736,7 +739,8 @@ struct DockerTests {
             let argvs = docker.compactMap { c -> [String]? in if case .command(let a) = c.removal { a } else { nil } }
             #expect(
                 Set(argvs) == [
-                    ["/fake/bin/docker", "builder", "prune", "-f"], ["/fake/bin/docker", "image", "prune", "-f"],
+                    ["/fake/bin/docker", "-H", "unix:///fake/docker.sock", "builder", "prune", "-f"],
+                    ["/fake/bin/docker", "-H", "unix:///fake/docker.sock", "image", "prune", "-f"],
                 ])
             #expect(
                 !argvs.joined().contains {
@@ -751,7 +755,7 @@ struct DockerTests {
     func daemonDown() async throws {
         try await Fixture.withAsync("tools") { f in
             let down = CommandResult.failed("exit 1: Cannot connect to the Docker daemon")
-            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [df: down])
+            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [inspect: local, df: down])
             let scan = try await scanWithTools(f, env)
             #expect(!scan.candidates.contains { $0.ruleId == "docker" })
             #expect(scan.skippedCommands.isEmpty)
@@ -761,15 +765,44 @@ struct DockerTests {
     @Test("a hanging daemon leaves a note; a stopped engine app is not even asked")
     func timeoutAndStoppedApp() async throws {
         try await Fixture.withAsync("tools") { f in
-            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [df: .timedOut])
+            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [inspect: local, df: .timedOut])
             let answer = await DockerQuery.query(env)
             #expect(answer.value == nil)
-            #expect(answer.notes == ["docker system df -v --format json: timed out after 3 s"])
+            #expect(
+                answer.notes == ["docker -H unix:///fake/docker.sock system df -v --format json: timed out after 3 s"])
             let (stopped, runner) = fakeEnvironment(
-                f, tools: ["docker"], answers: [df: .success(dockerDFVerbose)],
+                f, tools: ["docker"], answers: [inspect: local, df: .success(dockerDFVerbose)],
                 dockerMayAutostart: true)
             #expect(await DockerQuery.query(stopped).value == nil)
             #expect(runner.calls.isEmpty)
+        }
+    }
+
+    @Test("an engine on another computer is never asked and gives a skipped line")
+    func remoteEngine() async throws {
+        try await Fixture.withAsync("tools") { f in
+            for host in ["tcp://192.0.2.1:2375", "ssh://builder@example.com"] {
+                let (env, runner) = fakeEnvironment(f, tools: ["docker"], answers: [inspect: .success(host + "\n")])
+                let scan = try await scanWithTools(f, env)
+                #expect(!scan.candidates.contains { $0.ruleId == "docker" })
+                #expect(
+                    scan.skippedCommands == [
+                        "docker: the current engine is not on this Mac (\(host)); it is not listed"
+                    ])
+                #expect(runner.calls == [inspect])
+            }
+            // An endpoint that cannot be read is not taken for a local one.
+            for (answer, why) in [
+                (CommandResult.failed("exit 1: boom"), "exit 1: boom"), (.success("\n"), "unexpected output"),
+                (.timedOut, "timed out after 3 s"),
+            ] {
+                let (env, runner) = fakeEnvironment(f, tools: ["docker"], answers: [inspect: answer])
+                let report = await DockerQuery.query(env)
+                #expect(report.value == nil)
+                #expect(
+                    report.notes == ["docker context inspect --format {{.Endpoints.docker.Host}}: \(why)"])
+                #expect(runner.calls == [inspect])
+            }
         }
     }
 
@@ -778,7 +811,7 @@ struct DockerTests {
         try await Fixture.withAsync("tools") { f in
             let json =
                 #"{"Images":[],"BuildCache":[{"CacheType":"regular","InUse":"false","Shared":"false","Size":"2GB"}]}"#
-            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [df: .success(json)])
+            let (env, _) = fakeEnvironment(f, tools: ["docker"], answers: [inspect: local, df: .success(json)])
             let scan = try await scanWithTools(f, env)
             #expect(scan.candidates.filter { $0.ruleId == "docker" }.map(\.id) == ["docker:build-cache"])
         }

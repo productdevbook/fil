@@ -5,6 +5,9 @@ import Foundation
 public struct DockerReport: Sendable, Equatable {
     /// Absolute path of the `docker` binary the removal commands use.
     public var docker: String
+    /// The local engine (`unix://` socket) the sizes come from. The removal commands name it with `-H`, so a context
+    /// switched in the meantime cannot send them somewhere else.
+    public var host: String
     /// What `docker builder prune -f` frees (see `DockerQuery.parseVerboseDF`).
     public var buildCacheBytes: Int64
     /// What `docker image prune -f` frees: unique sizes of dangling images no container uses.
@@ -89,12 +92,33 @@ enum DockerQuery {
         return (cache, dangling)
     }
 
-    /// Nil value: Docker is missing, its engine is not running, or it did not answer.
+    /// The query for the engine the `docker` command talks to: the current context's, or `DOCKER_HOST` when set. It
+    /// reads the CLI's configuration only and contacts no engine.
+    static let endpointQuery = ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]
+
+    /// Whether a Docker host is a socket on this Mac; anything else (`ssh://`, `tcp://`) may be another computer,
+    /// whose build cache is not this disk's.
+    static func isLocal(_ host: String) -> Bool { host.hasPrefix("unix:///") }
+
+    /// Nil value: Docker is missing, its engine is not running, not on this Mac, or it did not answer.
     static func query(_ env: ToolEnvironment) async -> ToolAnswer<DockerReport?> {
         guard let docker = env.locate("docker"), !env.dockerMayAutostart() else {
             return ToolAnswer(value: nil, notes: [])
         }
-        let argv = [docker, "system", "df", "-v", "--format", "json"]
+        let inspect = [docker] + endpointQuery
+        let endpoint = await env.runner.run(inspect, timeout: env.timeout)
+        guard case .success(let out) = endpoint else {
+            return ToolAnswer(value: nil, notes: ["\(env.describe(inspect)): \(env.reason(endpoint))"])
+        }
+        let host = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isLocal(host), !host.contains(where: \.isNewline) else {
+            let line =
+                host.contains("://")
+                ? "docker: the current engine is not on this Mac (\(host)); it is not listed"
+                : "\(env.describe(inspect)): unexpected output"
+            return ToolAnswer(value: nil, notes: [line])
+        }
+        let argv = [docker, "-H", host, "system", "df", "-v", "--format", "json"]
         let r = await env.runner.run(argv, timeout: env.timeout)
         switch r {
         case .failed:
@@ -107,7 +131,7 @@ enum DockerQuery {
             }
             return ToolAnswer(
                 value: DockerReport(
-                    docker: docker, buildCacheBytes: sizes.buildCache,
+                    docker: docker, host: host, buildCacheBytes: sizes.buildCache,
                     danglingImageBytes: sizes.danglingImages), notes: [])
         }
     }
