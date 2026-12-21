@@ -133,6 +133,7 @@ removal (`Cleanup.swift:189-208`, As built #42): `fil: interrupted; the remainin
 | `fil --version`, `fil -V` | `fil 0.1.1` (the `version` constant) on stdout, exit 0 | **[Exists]** `main.swift:94-95` |
 | `fil` (nothing) | Usage error `missing command`, exit 2 | **[Exists]** `main.swift:89` |
 | `fil <other>` | Usage error `unknown command '<other>'`, exit 2 | **[Exists]** `main.swift:112-113` |
+| `fil dupes [<id>]… …` | Section 11 | **[New]** (F-104) |
 | `fil completion <zsh\|bash\|fish>` | Section 8 | **[Change] (#27)** |
 
 `fil help completion` prints the completion help. `fil help help` is the main help **[Change] (#26)**
@@ -150,6 +151,7 @@ Commands:
   doctor              Check Full Disk Access for the terminal app
   list                List cleanup candidates in the home folder
   clean <id|rule>...  Clean candidates (dry run unless --yes)
+  dupes [id]...       Find large files with the same content (dry run unless --yes)
   completion <shell>  Print a completion script for zsh, bash or fish
   help [command]      Show help for a command
 
@@ -161,7 +163,7 @@ Exit status:
   0  success
   1  error (doctor: Full Disk Access missing or unknown)
   2  usage error
-  3  clean --yes: one or more items failed
+  3  clean --yes, dupes --yes: one or more items failed
   130  interrupted (Ctrl-C)
 
 Run 'fil help <command>' for details.
@@ -485,7 +487,8 @@ Move items to the Trash with: fil clean <id|rule> --yes
    `  (<duration>)`. Info-only candidates (the Trash) are excluded.
 5. **Hint** **[Exists]** `Cleanup.swift:105`: dim `Move items to the Trash with: fil clean <id|rule> --yes`.
    **[Change] (#8)**: `Preview with: fil clean <id|rule>   Clean with: fil clean <id|rule> --yes`, because
-   command rules do not use the Trash.
+   command rules do not use the Trash. Both changes are still open in 0.7.1 and are built with F-104; the JSON
+   `removal` value (5.4) does not change.
 
 `--timings` writes to stderr before stdout output **[Exists]** `Cleanup.swift:34-68`: two-space indented
 rows `snapshot load`, `incremental update  (<n> events[, <n> uncertain bytes])` or
@@ -721,7 +724,7 @@ Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more 
 | 133 | Any uncaught Swift error (e.g. `fil scan /nonexistent/x`) | Never **[Change] (#1)** |
 
 Per command (target): `scan` 0/1/2/130; `doctor` 0/1/2; `list` 0/1/2/130; `clean` 0/1/2/3/130; `help`, `--version` 0/2;
-`completion` 0/2.
+`completion` 0/2; `dupes` 0/1/2/3/130 (F-104).
 
 ---
 
@@ -791,6 +794,84 @@ Gaps today, all fixed by the change:
   which is permanent and marked as such."
 
 ---
+
+## 11. `fil dupes [<id>...]`
+
+**[New]** (F-104; engine F-080, chapter 04 §12.10; decision D58) Finds files of at least 50 MiB with the same content
+and moves the named copies to the Trash. It reads those files completely, so it is a command of its own and not a rule
+of `list` or `clean`.
+
+### 11.1 Help text
+
+```
+Usage: fil dupes [<id>...] [--home DIR] [--yes] [--json] [--timings] [--no-color]
+
+  --home DIR   use DIR instead of the home folder
+  --yes        move the named copies to the Trash (default: dry run)
+  --json       machine-readable output
+  --timings    phase timings on stderr
+  --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
+
+Finds files of at least 50 MiB with the same content and reads them completely to compare them. Without an id it only
+lists. An id is a file id, a group id (every copy that is offered) or 'duplicates' (every copy offered in every group).
+One copy of each group always stays; name the kept one to keep another instead.
+
+Exit status: 0 success, 1 error (nothing matches, or no copy would stay), 2 usage error, 3 one or more items failed,
+130 interrupted.
+```
+
+No `--porcelain` (only `scan` has it; scripts use `--json`) and no `--min` (the large-file table starts at 50 MiB).
+
+### 11.2 What runs
+
+1. Steps 1–4 of 5.1: the rules run once, because files below a folder they list are left out. The snapshot is saved for
+   a listing and with `--yes`, not for a dry run with ids (#13).
+2. The plan, then the compare. With only file ids, just the size groups that hold those files are compared; a group id
+   or `duplicates` compares all.
+3. Progress on stderr, terminal only: `Comparing 12 of 29 files · 1.2 of 3.3 GB`.
+4. Without an id: the listing. With ids: the output of `clean` (6.2, 6.3, 6.4) with rule `duplicates`, safety `review`.
+
+| Input | Result |
+| --- | --- |
+| no duplicates | `No duplicate files of 50 MB or more.`, exit 0 |
+| `--yes` without an id | usage error `dupes --yes needs at least one id`, exit 2 |
+| an id that matches nothing | `fil: nothing matches '<id>'`, exit 1 |
+| every file of a group named | `fil: at least one copy has to stay: <group id>`, exit 1, nothing moved |
+| a named file that cannot be moved | `fil: <id> cannot be moved: <reason>`, exit 1, nothing moved |
+| `fil clean duplicates`, `fil clean duplicates:…` | usage error `use 'fil dupes' for duplicates`, exit 2 |
+| Ctrl-C while comparing | `fil: interrupted while comparing; nothing was moved`, stdout empty, exit 130 |
+
+Ctrl-C in the scan before it and in the removal after it: as 1.5.
+
+### 11.3 Listing
+
+```
+Duplicate files  ~
+  2.1 GB can be freed  2 groups
+
+  700.0 MB each  3 copies  id duplicates#ccd6014ec0be
+      kept    ~/Movies/a.mov
+    700.0 MB  ~/Desktop/a.mov          id duplicates:Desktop/a.mov
+    700.0 MB  ~/Downloads/a.mov        id duplicates:Downloads/a.mov
+  ...
+Not compared: 1 file (changed or unreadable); see --json.
+Move copies to the Trash with: fil dupes <id> --yes
+```
+
+A file that cannot be moved prints `stays` in place of its size and the reason at the end: `shares its data`,
+`hard link`, `in a git repository`, `in use`.
+
+`--json` without ids:
+
+```json
+{ "home": "...", "compared": { "files": 29, "bytes": 3300000000 },
+  "groups": [ { "id": "duplicates#...", "sha256": "...", "size": 0, "bytes": 0, "kept": "duplicates:...",
+    "files": [ { "id": "...", "path": "...", "bytes": 0, "added": 0, "stays": null, "alsoAt": [] } ] } ],
+  "skipped": [ { "path": "...", "reason": "changed" } ] }
+```
+
+`groups[].bytes` is the sum over the offered files; `stays` is null, `sharesData`, `hardLink`, `inRepository` or `inUse`;
+`reason` is `changed`, `unreadable` or `cloudOnly`. The compatibility rule of 5.4 applies.
 
 ## As built
 
