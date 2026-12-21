@@ -369,6 +369,60 @@ syscalls per such family, updates only.
 - **[Exists]** Tolerant (`--tolerant-hardlinks`, `list`, `clean`): the file is counted where met, its `alloc` is
   added once per inode to `DiskTree.uncertainBytes` and `UpdateReport.uncertainBytes`.
 
+### 5.8 Changes FSEvents does not report
+
+**[Change]** (F-100) Each case below was reproduced on 0.7.1: the update says "up to date" with sizes that `--full` and
+`du` contradict.
+
+1. **The last of several links is deleted (D62).** macOS sends no event when `unlink` removes the last remaining link of
+   a file that once had more than one (content stores such as pnpm's). Deleted bytes then stay counted for good.
+   - A folder that ever listed a file with more than one link gets a **multi-link flag**. It is sticky: a re-read keeps
+     it when all link counts are back to 1, because that is exactly the silent state. Only a full scan clears it.
+   - The tree keeps, for flagged folders only, the folder's own modification time in nanoseconds, taken before the
+     listing (`DiskTree.multiLinkDirs`: node id → time).
+   - Every update calls `lstat` on the flagged folders after the replay and re-reads those whose time differs. An update
+     whose flagged folders are unchanged is still "up to date".
+   - Stored in the snapshot (§6.5, tag 10). **Limit:** a file already down to one link when it is first scanned is not
+     known to have had more; its deletion stays unseen until something else changes its folder or a full scan runs.
+2. **A file that grows while it is open (D63).** Events come when a file is closed. Every update calls `lstat` on each
+   large-file record (§6.5, tag 9; about a thousand on the owner's home) and re-reads the folder when size, blocks or
+   modification time differ: databases, VM images, downloads. **Limit:** a file under 50 MiB at the last scan that
+   grows while it stays open is unseen until it is closed.
+3. **A file born while the update waits for its history** and then hard-linked is counted twice in strict mode: its
+   event lies before the stored event id, its birth after `scanStart`, so §5.7 takes it for new. The birth cutoff is
+   read after the barrier (update) and after `FSEventsGetCurrentEventId()` (full scan), so it is never earlier than the
+   stored event id. Cost: now and then one full scan more.
+4. **A remaining link or clone.** When a re-read or a removal drops a member of a hard-link entry or a clone family,
+   the folders of its remaining holders (`owner`, `original`, `others`) are re-read in one more small pass before the
+   claims (§5.5). Today the survivor keeps an old clone total and old large-file flags (`sharesAllBlocks`, `links`),
+   and `large-old-files` hides it.
+5. **A folder of lone clones cloned as a whole** (`clonefile(2)` on a folder). The members' original no longer exists,
+   so `adoptOriginals` (§5.6) finds nothing and the family counts twice in `cloneaware`. A scan records a single file
+   whose clone id is not its own file id as a family with one member, so an update meets a known family. If this grows
+   the snapshot of the owner's home by more than 5 %, it is not built and chapter 02 §3.4 states the limit instead.
+6. **Names that start with a combining character.** Paths are split at `/` and compared by UTF-8 bytes, never by
+   `Character` (`/` followed by U+0301 is one `Character`, so today the event is dropped). One helper serves
+   `relativeComponents`, `DiskTree.node(at:)`, `Firmlinks.swift` and the `hasPrefix(home + "/")` checks of CleanCore.
+
+Idle cost: the `lstat` calls of 1 and 2 together stay under 50 ms on the owner's home (`fil scan -v`), and the budget of
+chapter 01 §12 holds.
+
+### 5.9 The root, unreadable folders and mounts
+
+**[Change]** (F-101)
+
+- **Root replaced.** A rename that puts another folder at the root's path is an event outside the watched path. After
+  the `lstat` of §3, `st_ino` must equal the root node's `fileID` (when that is not 0), and again after the replay; else
+  `UpdateFailure.rootReplaced` and a full scan.
+- **Unreadable folders are tried again.** Granting Full Disk Access sends no event, so a folder once denied stays at 0.
+  The tree keeps a list of its live `unreadable` nodes (as `incompleteDirs`); every update tries one
+  `open(O_RDONLY | O_DIRECTORY)` on each and walks in full those that open.
+- **Mount points alone are not a change.** Parents of recorded mount points are still re-read on every update, but
+  count towards `UpdateReport.treeChanged` only when something differs from the node before (own sizes, markers,
+  `newestModified`, children, mount records, large-file records) or an event, a mount change or a retry asked for that
+  folder too. Today a root with any skipped mount (`fil scan /`) is never "up to date" and rewrites its snapshot on
+  every run.
+
 ## 6. Snapshot file
 
 ### 6.1 Location
@@ -539,6 +593,16 @@ add it to the `snapshot load` line. `nil`-returning behaviour is otherwise uncha
     `sharesAllBlocks`) · `links` u32 · `modified` i64 · `accessed` i64 · `added` i64. `dir` must be a live node id,
     else `corrupt`; count bounded like the other tables.
   - Older format-6 readers reject these files (bit 31), which is wanted: they would drop the facts on save.
+- **[Change] (F-100)** Mode byte bit 4 = multi-link folders recorded; every scan sets it, so a snapshot written before
+  M12 is rebuilt by **one** full scan. Section tag `10`, must-understand: count u32, then per flagged folder `dir` i32 ·
+  `modified` i64 (nanoseconds). `dir` must be a live node id and occur once, else `corrupt`; the count is bounded by the
+  node count.
+- **[Change] (F-101)** `getNodes` rejects a negative own size and keeps running sums with `addingReportingOverflow`;
+  hard-link and clone-family sizes are checked the same way. Overflow is `corrupt` (a full scan), never a trap.
+- **[Change] (F-101)** `Snapshot.advance` can move the event id of an older file another process has just saved, and the
+  changes in between are then never seen. The tree remembers the event id it was loaded or saved with; `advance` reads
+  the 8 bytes at `eventIdOffset` and returns false (the caller saves in full) unless they are equal. An exclusive
+  `flock` on the snapshot covers the check and the write, and `save`. This replaces "it never skips a change" in §6.3.
 
 ## 7. Update failures
 
@@ -560,6 +624,7 @@ partly updated tree is dropped and never saved.
 | `unattributedHardLink(paths:)` | strict mode, section 5.7 | `unattributed hard link: <first 5 paths> (+N more)` |
 | `firmlinksChanged` | `aliases(for: root)` ≠ stored aliases | `firmlinks changed` |
 | `dataVolumeRoot` (#5) | root lies on the data volume and holds a firmlink target below it (checked first) | `incremental updates are not supported for a data-volume root that holds firmlinked folders` |
+| `rootReplaced` (**[New]**, F-101) | the folder at the root's path is not the one that was scanned (section 5.9) | `root folder was replaced` |
 | `cancelled` (**[New]**, F-061) | the caller's `CancelToken` was set at a check point (section 7.3) | `cancelled` |
 
 ### 7.2 What the user sees

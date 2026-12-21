@@ -254,6 +254,9 @@ Operations:
   `unreadable`, existed before this update and was not re-read by it. The previous owner stops counting the
   family; the original's directory already counts the file through rule 1.
 - `preferOriginals` runs again at the end of each update.
+- **[Change] (F-100)** Two cases break this today: the folder that keeps the other member after one is removed is not
+  re-read, and a whole folder of lone clones cloned with `clonefile(2)` counts each family twice. Rules: chapter 03
+  §5.8, points 4 and 5.
 
 **[Change] (#16)** `forget`, `resolveOrphans` and `remap` iterate the whole table. Same fix as the
 `HardlinkRegistry` (chapter 01, 6.4): a `byDir: [Int32: [UInt64]]` index of the families where a directory is
