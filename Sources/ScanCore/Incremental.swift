@@ -33,6 +33,9 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
     case rootUnreadable(errno: Int32)
     /// The root is now on another volume than the one the tree was scanned on.
     case volumeChanged(expected: String, found: String)
+    /// Another folder is at the root's path now (its `st_ino` is not the scanned one's): a swap by rename is an event on
+    /// the root's parent, which the history of the root does not hold.
+    case rootReplaced
     /// FSEvents flagged the history as incomplete: names of the flags and the path they came with.
     case historyUntrusted(flags: [String], path: String)
     /// The history replay did not finish within its time limit.
@@ -63,6 +66,7 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
         case .rootUnreadable(let e): "root unreadable (\(String(cString: strerror(e))))"
         case .volumeChanged(let a, let b):
             "volume changed (\(a.isEmpty ? "unknown" : a) -> \(b.isEmpty ? "unknown" : b))"
+        case .rootReplaced: "root replaced by another folder"
         case .historyUntrusted(let flags, let path): "history untrusted (\(flags.joined(separator: ", ")) at \(path))"
         case .historyTimeout(let s): "history replay timed out after \(s) s"
         case .barrierTimeout(let s): "barrier event timed out after \(s) s"
@@ -104,6 +108,9 @@ public enum Incremental {
         }
         // Device numbers are assigned at mount time and may differ after a reboot.
         tree.rootDev = st.st_dev
+        // 0: a snapshot written without identities.
+        let rootID = tree.nodes[0].fileID
+        guard rootID == 0 || st.st_ino == rootID else { return .failure(.rootReplaced) }
         guard options.firmlinks.aliases(for: tree.rootPath) == tree.aliases else { return .failure(.firmlinksChanged) }
 
         var report = UpdateReport()
@@ -154,6 +161,9 @@ public enum Incremental {
             return .failure(why)
         }
         t.lap("apply")
+        // Folders were read by path: the root must still be the one the history is about.
+        guard lstat(tree.rootPath, &st) == 0 else { return .failure(.rootUnreadable(errno: errno)) }
+        guard st.st_dev == tree.rootDev, rootID == 0 || st.st_ino == rootID else { return .failure(.rootReplaced) }
         if report.treeChanged { tree.changedSinceSave = true }
         tree.eventId = history.barrierId
         tree.scanStart = cutoff

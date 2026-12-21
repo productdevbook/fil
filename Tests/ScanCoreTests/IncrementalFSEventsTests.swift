@@ -575,13 +575,9 @@ struct IncrementalFSEventsTests {
                 try f.move("t", to: "t.old")
                 try f.mk("t/b", bytes: 10_000)
                 let tree = try #require(Snapshot.load(rootPath: root, privateSize: false, in: dir).tree)
-                switch Incremental.update(tree) {
-                case .failure(let why):
-                    // RootChanged: a full scan follows.
-                    if case .historyUntrusted = why {} else { Issue.record("unexpected failure: \(why)") }
-                case .success(let report):
-                    #expect(report.treeChanged, "\(report)")
-                    #expect(Totals(tree) == Totals(try Scanner.scan(root)), "replaced root: \(Totals(tree))")
+                guard case .failure(.rootReplaced) = Incremental.update(tree) else {
+                    Issue.record("expected rootReplaced")
+                    return
                 }
             }
         }
