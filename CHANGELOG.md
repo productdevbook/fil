@@ -7,6 +7,49 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+The first scan after upgrading is one full scan, because the snapshot records which folders held files with more than
+one link (snapshot mode bit 4).
+
+### Added
+
+- Duplicate large files: files of 50 MiB or more with the same content are found on request by reading them
+  completely. One copy of each always stays, clones and hard links are never offered as duplicates, and both files are
+  checked again right before a copy goes to the Trash (#80).
+- `fil dupes [<id>...]` lists duplicate files and moves the named copies to the Trash, as a dry run unless you pass
+  `--yes`; Ctrl-C stops the comparison (#104).
+- Fil.app has a Duplicate files section in the Cleanup tab with its own button and confirmation (#105).
+- The `gradle-extras` pack finds the archives of Gradle's downloaded JDKs and the `unity` pack Unity's package cache,
+  both as `review` (#103).
+- A feature request form for GitHub issues (#106).
+
+### Changed
+
+- `fil list` marks a removal that runs a tool's command as permanent (`runs: <command> (permanent)`) (#104).
+- Fil.app shows each removal's outcome as it happens, has the rule and safety in the Disk Map's hover bar, shows
+  "updating after cleanup…", and translates more of its own messages (#105).
+- `fil rules list --long` shows each pack entry's description, and `--json` has it (#104).
+- An evidence URL in a rule pack may have up to 500 characters; the pack guide says "app names" for `appNames` and
+  gives the minimum depth of hidden folders (#103).
+- A release is refused before signing when the tag is not on `main` or does not match the version, or when the
+  changelog section is missing; a rejected notarization prints Apple's log; the tap is never moved back to an older
+  version (#106).
+- `SECURITY.md` covers Fil.app (#106).
+
+### Fixed
+
+- An incremental update kept counting a file whose last hard link was deleted, missed a large file that grew while it
+  stayed open, could count a hard-linked new file twice, left old clone and hard-link figures on the remaining copy,
+  and missed changes in folders whose name starts with a combining character (#100).
+- A replaced root folder is now noticed and scanned in full; a folder that was unreadable is read again once it opens;
+  a damaged snapshot gives a full scan instead of a crash; an older scan no longer overwrites a newer snapshot; a
+  mounted volume inside the root no longer makes every update rewrite the snapshot (#101).
+- Cleanup no longer offers build folders that git tracks after a case-only rename or through another rule, package
+  caches that are in use, or Android system images used by an AVD in another folder, and the `docker` rule works only
+  with an engine on this Mac (#102).
+- Checkboxes in Fil.app keep your choices across a refresh (#102).
+- Fil.app no longer lets a removal and a scan overlap, offers no cleaning on last-known sizes, keeps Empty Trash off
+  while the Trash is measured, and measures it less often (#105).
+
 ## [0.7.1] - 2026-12-17
 
 ### Fixed
