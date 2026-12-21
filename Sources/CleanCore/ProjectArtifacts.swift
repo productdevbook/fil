@@ -96,7 +96,9 @@ extension Rules {
         for m in matches {
             if let r = repository(of: Int(nodes[m].parent), ctx, memo: &memo) { repoOf[m] = r }
         }
-        let tracked = await gitTrackedMatches(ctx, matches, repoOf: repoOf)
+        let tracked = await gitTrackedMatches(ctx, matches, repoOf: repoOf, what: "build folders")
+        // A refused folder stays claimed, so a later rule (`tagged-caches` for a Cargo `target`) does not offer it.
+        for i in tracked { ctx.claim(tree.path(of: i), rule: "project-artifacts") }
         let newest = newestChange(ctx, inside: inside)
         var made: [(candidate: Candidate, root: Int, kind: ArtifactKind, repo: Int?)] = []
         for i in matches where !tracked.contains(i) {
@@ -182,7 +184,7 @@ extension Rules {
     }
 
     /// The nearest repository of a folder: itself or an ancestor (up to home) with a `.git` folder or `.git` file.
-    private static func repository(of node: Int, _ ctx: RuleContext, memo: inout [Int: Int]) -> Int? {
+    static func repository(of node: Int, _ ctx: RuleContext, memo: inout [Int: Int]) -> Int? {
         var path: [Int] = []
         var n = node
         var found: Int?
@@ -200,10 +202,28 @@ extension Rules {
         return found
     }
 
+    /// Pathspecs for the tracked files at or below `path` (relative to the repository) in any letter case: after a
+    /// case-only rename of a folder the index keeps the old name (`core.ignorecase`), and a plain path finds nothing.
+    /// Git folds ASCII only, so in a name with other letters each of them becomes `*`; the caller compares the answer
+    /// with `PackPattern.foldKey`.
+    static func gitPathspecs(_ path: String) -> [String] {
+        if path.utf8.allSatisfy({ $0 < 0x80 }) { return [":(icase,literal)" + path] }
+        var glob = ""
+        for c in path {
+            if !c.isASCII {
+                if glob.last != "*" { glob.append("*") }
+            } else {
+                if "*?[]\\".contains(c) { glob.append("\\") }
+                glob.append(c)
+            }
+        }
+        return [":(icase,glob)" + glob, ":(icase,glob)" + glob + "/**"]
+    }
+
     /// The matches with a file tracked by git below them, or that lie in a repository whose tracked files could
-    /// not be listed (fail safe: git missing, failing or timing out).
-    private static func gitTrackedMatches(
-        _ ctx: RuleContext, _ matches: [Int], repoOf: [Int: Int]
+    /// not be listed (fail safe: git missing, failing or timing out). `what` names the matches in the skipped lines.
+    static func gitTrackedMatches(
+        _ ctx: RuleContext, _ matches: [Int], repoOf: [Int: Int], what: String
     ) async -> Set<Int> {
         var byRepo: [Int: [Int]] = [:]
         for m in matches {
@@ -215,7 +235,7 @@ extension Rules {
         // skipped line for the whole run says why).
         guard let git = ctx.tools.git else { return all }
         guard let exe = git.path else {
-            ctx.noteSkippedCommand("git not found; build folders inside repositories are not listed")
+            ctx.noteSkippedCommand("git not found; \(what) inside repositories are not listed")
             return all
         }
 
@@ -239,21 +259,31 @@ extension Rules {
         }
 
         let environment: [String: String?] = [
-            "GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1",
+            "GIT_OPTIONAL_LOCKS": "0",
             "GIT_DIR": nil, "GIT_WORK_TREE": nil, "GIT_INDEX_FILE": nil,
+            // These would change or forbid the pathspec magic of `gitPathspecs`.
+            "GIT_LITERAL_PATHSPECS": nil, "GIT_GLOB_PATHSPECS": nil, "GIT_NOGLOB_PATHSPECS": nil,
+            "GIT_ICASE_PATHSPECS": nil,
         ]
         enum Answer: Sendable { case tracked([Int]), failed(repo: Int, repoPath: String, reason: String) }
         let runner = git.runner, timeout = git.timeout
         func query(_ u: Unit) async -> Answer {
-            let argv = [exe, "-C", u.repoPath, "ls-files", "-z", "--cached", "--"] + u.paths
+            let argv = [exe, "-C", u.repoPath, "ls-files", "-z", "--cached", "--"] + u.paths.flatMap(gitPathspecs)
             switch await runner.run(argv, timeout: timeout, environment: environment) {
             case .success(let out):
-                let files = out.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)
-                var hit: [Int] = []
-                for (n, p) in zip(u.nodes, u.paths) where files.contains(where: { $0 == p || $0.hasPrefix(p + "/") }) {
-                    hit.append(n)
+                var asked: [String: [Int]] = [:]
+                for (n, p) in zip(u.nodes, u.paths) { asked[PackPattern.foldKey(p), default: []].append(n) }
+                var hit: Set<Int> = []
+                for file in out.split(separator: "\0", omittingEmptySubsequences: true) {
+                    // The file itself (a submodule) or any folder above it is one of the asked paths.
+                    var p = PackPattern.foldKey(String(file))[...]
+                    while true {
+                        if let nodes = asked[String(p)] { hit.formUnion(nodes) }
+                        guard let slash = p.lastIndex(of: "/") else { break }
+                        p = p[..<slash]
+                    }
                 }
-                return .tracked(hit)
+                return .tracked(Array(hit))
             case .failed(let why): return .failed(repo: u.repo, repoPath: u.repoPath, reason: why)
             case .timedOut:
                 return .failed(
@@ -286,7 +316,7 @@ extension Rules {
         for (repo, (path, reason)) in failedRepos.sorted(by: { $0.key < $1.key }) {
             drop.formUnion(byRepo[repo] ?? [])
             let rel = path == ctx.home ? "~" : "~/" + ctx.relative(path)
-            ctx.noteSkippedCommand("git ls-files in \(rel): \(reason); its build folders are not listed")
+            ctx.noteSkippedCommand("git ls-files in \(rel): \(reason); its \(what) are not listed")
         }
         return drop
     }

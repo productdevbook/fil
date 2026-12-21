@@ -91,6 +91,46 @@ struct TaggedCachesTests {
         }
     }
 
+    /// git answers with `tracked`, as `ls-files -z` prints it, for every query.
+    private func scan(_ f: Fixture, git: CommandResult) async throws -> Cleanup.Scan {
+        let env = ToolEnvironment(
+            home: f.root, runner: GitRunner { _ in git }, locate: { $0 == "git" ? "/fake/bin/git" : nil })
+        return try await scanWithTools(f, env)
+    }
+
+    @Test("a tagged build folder that project-artifacts refused is not offered here: tracked, git failing, no tools")
+    func refusedArtifact() async throws {
+        try await Fixture.withAsync("home") { f in
+            try f.mkdir("app/.git")
+            try f.mk("app/Cargo.toml", bytes: 20)
+            try tag(f, "app/target")
+            try f.mk("app/target/keep.bin", bytes: 3 << 20)
+            func offered(_ s: Cleanup.Scan) -> [String] { s.candidates.map(\.id) }
+            #expect(offered(try await scan(f, git: .success("target/keep.bin\0"))).isEmpty)
+            #expect(offered(try await scan(f, git: .timedOut)).isEmpty)
+            #expect(offered(try await scanCandidates(f)).isEmpty)
+            #expect(offered(try await scan(f, git: .success(""))) == ["project-artifacts:app/target"])
+        }
+    }
+
+    @Test(
+        "a tagged folder inside a repository needs git's word that nothing in it is tracked; a repository never is one")
+    func taggedInRepository() async throws {
+        try await Fixture.withAsync("home") { f in
+            try f.mkdir("app/.git")
+            for name in ["app/kept", "app/free", "clone"] {
+                try tag(f, name)
+                try f.mk("\(name)/x", bytes: 2 << 20)
+            }
+            try f.mkdir("clone/.git")
+            let ok = try await scan(f, git: .success("kept/x\0"))
+            #expect(ok.candidates.map(\.id) == ["tagged-caches:app/free"])
+            let failed = try await scan(f, git: .failed("exit 128"))
+            #expect(failed.candidates.isEmpty)
+            #expect(failed.skippedCommands == ["git ls-files in ~/app: exit 128; its cache folders are not listed"])
+        }
+    }
+
     @Test("a project artifact keeps its claim: a tagged Cargo target stays project-artifacts")
     func claimedByEarlierRule() async throws {
         try await Fixture.withAsync("home") { f in

@@ -188,10 +188,13 @@ struct ProjectGitTests {
             let argv = try #require(runner.calls.first)
             #expect(
                 Array(argv.prefix(7)) == ["/fake/bin/git", "-C", f.root + "/repo", "ls-files", "-z", "--cached", "--"])
-            #expect(Set(argv.dropFirst(7)) == ["a/node_modules", "b/node_modules"])
+            #expect(
+                Set(argv.dropFirst(7)) == [":(icase,literal)a/node_modules", ":(icase,literal)b/node_modules"])
             let env = try #require(runner.environments.first)
             #expect(env["GIT_OPTIONAL_LOCKS"] == .some("0"))
-            for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] { #expect(env[key] == .some(nil)) }
+            for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSPECS"] {
+                #expect(env[key] == .some(nil))
+            }
             #expect(scan.skippedCommands.allSatisfy { !$0.contains("git") })
         }
     }
@@ -269,6 +272,33 @@ struct ProjectGitTests {
                 locate: { $0 == "git" ? "/usr/bin/git" : nil }, timeout: .seconds(10))
             let scan = try await scanWithTools(f, env)
             #expect(artifacts(scan).map(\.id) == ["project-artifacts:repo/ignored/node_modules"])
+        }
+    }
+
+    @Test("a real repository: a tracked folder stays out after a rename of only the letter case, whatever its name")
+    func caseOnlyRename() async throws {
+        guard FileManager.default.isExecutableFile(atPath: "/usr/bin/git"),
+            runTool("/usr/bin/git", ["--version"]) == 0
+        else { return }
+        try await Fixture.withAsync("home") { f in
+            let git = ["-C", f.path("repo")]
+            // Plain, pathspec magic taken literally, and letters git does not fold.
+            let names = [("src", "Src"), ("b[1]*", "B[1]*"), ("\u{f6}dev", "\u{d6}dev")]
+            for (old, _) in names {
+                try f.mk("repo/\(old)/build.gradle", bytes: 10)
+                try f.mk("repo/\(old)/build/tool.bin", bytes: 3 << 20)
+            }
+            #expect(runTool("/usr/bin/git", git + ["init", "-q"]) == 0)
+            #expect(runTool("/usr/bin/git", git + ["add", "-f", "."]) == 0)
+            // Not tracked, and a name the patterns above must not swallow.
+            try f.mk("repo/b1x/build.gradle", bytes: 10)
+            try f.mk("repo/b1x/build/tool.bin", bytes: 3 << 20)
+            let env = ToolEnvironment(
+                home: f.root, runner: SystemCommandRunner(workingDirectory: f.root),
+                locate: { $0 == "git" ? "/usr/bin/git" : nil }, timeout: .seconds(10))
+            #expect(artifacts(try await scanWithTools(f, env)).map(\.id) == ["project-artifacts:repo/b1x/build"])
+            for (old, new) in names { try f.rename("repo/\(old)", to: "repo/\(new)") }
+            #expect(artifacts(try await scanWithTools(f, env)).map(\.id) == ["project-artifacts:repo/b1x/build"])
         }
     }
 }

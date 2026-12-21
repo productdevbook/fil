@@ -32,7 +32,8 @@ extension Rules {
     }
 
     /// Chapter 04 §12.5: folders whose program marked them as caches with a valid `CACHEDIR.TAG`, top-most only,
-    /// outside `Library` and the excluded subtrees. A parent's id is smaller than its children's, so one forward
+    /// outside `Library` and the excluded subtrees. A folder inside a git repository is reported only when git says that
+    /// none of its files is tracked, as for `project-artifacts`; a tagged repository itself never is. A parent's id is smaller than its children's, so one forward
     /// pass finds the top-most match.
     static func taggedCaches(_ ctx: RuleContext) async -> [Candidate] {
         let tree = ctx.tree
@@ -54,8 +55,19 @@ extension Rules {
             inside[i] = true
             matches.append(i)
         }
+        // Only folders `make` could report need git; most tagged build folders are claimed by `project-artifacts`.
+        matches = matches.filter { nodes[$0].totalAlloc >= 1 << 20 && !ctx.isClaimed(tree.path(of: $0)) }
+        var memo: [Int: Int] = [:]
+        var repoOf: [Int: Int] = [:]
+        for m in matches {
+            if let r = repository(of: Int(nodes[m].parent), ctx, memo: &memo) { repoOf[m] = r }
+        }
+        var refused = await gitTrackedMatches(ctx, matches, repoOf: repoOf, what: "cache folders")
+        for m in matches where ctx.children(of: m).contains(where: { nodes[$0].name == ".git" }) { refused.insert(m) }
+        for i in refused { ctx.claim(tree.path(of: i), rule: "tagged-caches") }
         return matches.compactMap { i in
-            ctx.make(
+            guard !refused.contains(i) else { return nil }
+            return ctx.make(
                 rule: "tagged-caches", node: i, safety: .review,
                 note: .appData(app: nodes[Int(nodes[i].parent)].name), generic: true)
         }
