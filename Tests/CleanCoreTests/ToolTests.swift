@@ -347,6 +347,64 @@ struct CachePathTests {
         }
     }
 
+    /// `pkg-caches` and the later rules with a faked in-use check.
+    private func scan(_ f: Fixture, _ env: ToolEnvironment, inUse: Set<String>) async throws
+        -> (ids: [String], skipped: [String])
+    {
+        let tree = try Scanner.scan(f.root, options: ScanOptions(strictHardlinks: false))
+        let busy = Set(inUse.map { f.path($0) })
+        let ctx = RuleContext(
+            home: f.root, tree: tree, runningBundleIds: [], isRealHome: false,
+            tools: Cleanup.startToolQueries(home: f.root, environment: env), isInUse: { busy.contains($0) })
+        var ids: [String] = []
+        for rule in Rules.builtin where ["pkg-caches", "tagged-caches", "app-caches"].contains(rule.id) {
+            ids += await rule.candidates(ctx).map(\.id)
+        }
+        return (ids.sorted(), ctx.skippedCommands)
+    }
+
+    @Test("a package cache in use is not offered by any rule and is named in a skipped line")
+    func packageCacheInUse() async throws {
+        try await Fixture.withAsync("tools") { f in
+            for dir in [".gradle/caches", "Library/Caches/pip", "Library/Caches/CocoaPods", ".cargo/registry/cache"] {
+                try f.mk(dir + "/f", bytes: 2_000_000)
+            }
+            try f.mk("Library/Caches/Yarn/f", bytes: 1000)  // too small to be listed: no line either
+            try "Signature: 8a477f597d28d172789f06886806bc55\n"
+                .write(toFile: f.path(".gradle/caches/CACHEDIR.TAG"), atomically: true, encoding: .utf8)
+            let (env, _) = fakeEnvironment(f, tools: [], answers: [:])
+            let r = try await scan(f, env, inUse: [".gradle/caches", "Library/Caches/pip", "Library/Caches/Yarn"])
+            #expect(r.ids == ["pkg-caches:.cargo/registry/cache", "pkg-caches:Library/Caches/CocoaPods"])
+            #expect(
+                r.skipped == [
+                    "~/Library/Caches/pip is in use and not listed",
+                    "~/.gradle/caches is in use and not listed; gradle --stop ends idle daemons",
+                ])
+            let idle = try await scan(f, env, inUse: [])
+            #expect(idle.ids.count == 4 && idle.skipped.isEmpty)
+        }
+    }
+
+    @Test("one Go cache in use keeps both Go commands out")
+    func goCacheInUse() async throws {
+        try await Fixture.withAsync("tools") { f in
+            try f.mk("go/pkg/mod/f", bytes: 2_000_000)
+            try f.mk("Library/Caches/go-build/f", bytes: 2_000_000)
+            let (env, _) = fakeEnvironment(
+                f, tools: ["go"],
+                answers: [
+                    "/fake/bin/go env GOMODCACHE GOCACHE": .success(
+                        f.path("go/pkg/mod") + "\n" + f.path("Library/Caches/go-build") + "\n")
+                ])
+            #expect(try await scan(f, env, inUse: []).ids.count == 2)
+            for busy in ["go/pkg/mod", "Library/Caches/go-build"] {
+                let r = try await scan(f, env, inUse: [busy])
+                #expect(r.ids.isEmpty)
+                #expect(r.skipped == ["~/\(busy) is in use; the Go caches are not listed"])
+            }
+        }
+    }
+
     @Test("a damaged tool-paths.json (wrong count, relative paths) is ignored: defaults, no crash")
     func corruptCache() async throws {
         try await Fixture.withAsync("tools") { f in
