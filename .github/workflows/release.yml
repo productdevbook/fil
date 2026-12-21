@@ -9,7 +9,8 @@ name: Release
 # Recovery: a manual run with `tap_version` (e.g. 0.2.0) runs only `tap`, for that already published
 # release (0.4.0 or later, the first with an app): it takes the SHA-256 of the app zip from the release's
 # .sha256 asset and renders, audits, installs and
-# pushes the cask. Nothing is built, signed or published.
+# pushes the cask. Nothing is built, signed or published. It refuses a version lower than the tap's cask and
+# pushes nothing when the cask is already the same.
 on:
   push:
     tags: ["v*"]
@@ -284,6 +285,18 @@ jobs:
           brew trust productdevbook/tap
           echo "TAP=$(brew --repository productdevbook/tap)" >> "$GITHUB_ENV"
 
+      # A recovery run may name any published release; it must not take users back to an older one.
+      - name: Refuse to downgrade the cask
+        if: inputs.tap_version != ''
+        run: |
+          CASK=$TAP/Casks/fil.rb
+          [[ -f $CASK ]] || exit 0
+          CURRENT=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$CASK")
+          [[ $CURRENT =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no version in the tap's cask"; exit 1; }
+          if [[ "$(printf '%s\n%s\n' "$VERSION" "$CURRENT" | sort -V | tail -n1)" != "$VERSION" ]]; then
+            echo "::error::the tap has $CURRENT; refusing to go back to $VERSION"; exit 1
+          fi
+
       - name: Write the cask
         run: |
           CASK=$TAP/Casks/fil.rb
@@ -317,6 +330,11 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
+          # A repeated recovery run renders the published cask again: nothing to push.
+          git -C "$TAP" add -- Casks/fil.rb
+          if git -C "$TAP" diff --cached --quiet -- Casks/fil.rb; then
+            echo "::notice::the tap already has this cask; nothing to push"; exit 0
+          fi
           git -C "$TAP" commit -m "fil $VERSION" -- Casks/fil.rb
           git -C "$TAP" push git@github.com:productdevbook/homebrew-tap.git HEAD:main
 
