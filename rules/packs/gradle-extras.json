@@ -2,14 +2,14 @@
   "$schema": "../rule-pack.schema.json",
   "schema": 1,
   "id": "gradle-extras",
-  "name": "Gradle wrapper",
+  "name": "Gradle",
   "homepage": "https://gradle.org",
   "maintainers": [
     "productdevbook"
   ],
   "summary": {
-    "en": "Gradle distributions downloaded by project wrappers; each project downloads its version again. Caches, JDKs and daemon are not touched.",
-    "tr": "Proje wrapper'larının indirdiği Gradle dağıtımları; her proje kendi sürümünü yeniden indirir. JDK ve daemon'a dokunulmaz."
+    "en": "Gradle distributions downloaded by project wrappers and the archives of JDKs Gradle already unpacked. Installed JDKs and the daemon are not touched.",
+    "tr": "Proje wrapper'larının indirdiği Gradle dağıtımları ve Gradle'ın açtığı JDK'ların arşivleri. Kurulu JDK'lara ve daemon'a dokunulmaz."
   },
   "entries": [
     {
@@ -44,6 +44,46 @@
           ".gradle/daemon",
           ".gradle/wrapper",
           ".gradle/native"
+        ]
+      }
+    },
+    {
+      "id": "jdk-archives",
+      "title": {
+        "en": "JDK download archives",
+        "tr": "JDK indirme arşivleri"
+      },
+      "kind": "installers",
+      "safety": "review",
+      "match": "file",
+      "paths": [
+        ".gradle/jdks/*.tar.gz",
+        ".gradle/jdks/*.zip"
+      ],
+      "when": {
+        "minAgeDays": 1
+      },
+      "description": {
+        "en": "The files Gradle downloaded to install a JDK. The installed JDK is a folder next to the archive and stays.",
+        "tr": "Gradle'ın bir JDK kurmak için indirdiği dosyalar. Kurulu JDK arşivin yanındaki klasördür ve yerinde kalır."
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "Gradle downloads the archive again only when it has to install that JDK again."
+      },
+      "evidence": [
+        "https://docs.gradle.org/current/userguide/toolchains.html",
+        "Gradle finds an installed JDK by a marker file in its folder; it reads the archive only while installing that JDK."
+      ],
+      "examples": {
+        "match": [
+          ".gradle/jdks/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.5_11.tar.gz",
+          ".gradle/jdks/zulu17-macosx_aarch64.zip"
+        ],
+        "noMatch": [
+          ".gradle/jdks",
+          ".gradle/jdks/eclipse_adoptium-21-aarch64-os_x.2",
+          ".gradle/jdks/eclipse_adoptium-21-aarch64-os_x.2/src.zip"
         ]
       }
     }

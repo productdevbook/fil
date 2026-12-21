@@ -11,8 +11,8 @@
     "productdevbook"
   ],
   "summary": {
-    "en": "Editor logs and Unity Hub caches. Unity's package and asset caches sit outside the folders packs may reach.",
-    "tr": "Unity Editor günlükleri ve Unity Hub önbellekleri. Paket ve varlık önbellekleri paketlerin erişebildiği klasörlerin dışındadır."
+    "en": "Editor logs, Unity Hub caches and the global package cache. Projects and Asset Store downloads are not touched.",
+    "tr": "Unity Editor günlükleri, Unity Hub önbellekleri ve genel paket önbelleği. Projelere ve Asset Store indirmelerine dokunulmaz."
   },
   "entries": [
     {
@@ -39,6 +39,38 @@
         ],
         "noMatch": [
           "Library/Logs/Unity"
+        ]
+      }
+    },
+    {
+      "id": "package-cache",
+      "title": {
+        "en": "Global package cache",
+        "tr": "Genel paket önbelleği"
+      },
+      "kind": "package-cache",
+      "safety": "review",
+      "paths": [
+        "Library/Caches/Unity/upm"
+      ],
+      "when": {
+        "appRunning": "review"
+      },
+      "regenerates": {
+        "by": "download",
+        "how": "The Package Manager downloads a package from its registry again when a project needs it."
+      },
+      "evidence": [
+        "https://docs.unity.com/en-us/engine/current/manual/packages-list/package-manager-caches/upm-cache",
+        "The manual names ~/Library/Caches/Unity/upm as the global cache on macOS; evicted packages are fetched from the registry again."
+      ],
+      "examples": {
+        "match": [
+          "Library/Caches/Unity/upm"
+        ],
+        "noMatch": [
+          "Library/Caches/Unity",
+          "Library/Unity/Asset Store-5.x"
         ]
       }
     },
