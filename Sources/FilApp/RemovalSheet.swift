@@ -287,6 +287,7 @@ private struct OutcomeLine: View {
                 String(
                     localized: "Moved to the Trash, but macOS did not say where; check the Trash", bundle: .module)
             case .timedOut(let seconds): String(localized: "Stopped after \(seconds) s", bundle: .module)
+            case .commandFailed, .interrupted: why.description
             case .system(let text): text
             }
         }

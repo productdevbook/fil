@@ -193,6 +193,11 @@ public enum Cleanup {
         case movedUnverified
         /// A removal command ran longer than allowed and was stopped (SIGTERM, then SIGKILL).
         case timedOut(seconds: Int)
+        /// A removal command ran and failed; `reason` is its exit status and first error line, as the tool wrote it.
+        case commandFailed(tool: String, reason: String)
+        /// The run was cancelled while this item's command was running; the command was stopped.
+        case interrupted
+        /// The system's own, already localized, description.
         case system(String)
 
         public var description: String {
@@ -201,6 +206,8 @@ public enum Cleanup {
             case .movedOtherItem(let url): "a different item was moved to the Trash at \(url.path); put it back"
             case .movedUnverified: "moved to the Trash, but the system did not say where; check the Trash"
             case .timedOut(let seconds): "timed out after \(seconds) s; the command was stopped"
+            case .commandFailed(let tool, let reason): "\(tool) failed: \(reason)"
+            case .interrupted: "interrupted; the command was stopped"
             case .system(let text): text
             }
         }
@@ -265,18 +272,29 @@ public enum Cleanup {
         ).results
     }
 
+    /// Changes to the environment of the removal commands. `docker builder prune` prunes the builder `BUILDX_BUILDER`
+    /// names, which may be on another computer, even when `-H` names the local engine.
+    static let removalEnvironment: [String: String?] = ["BUILDX_BUILDER": nil]
+
     /// `execute`, also telling whether a cancellation cut it short: an item was left untouched or a running
     /// command was stopped. A cancellation after the last item finished is not "stopped early".
+    /// `onResult` is called once per item, in order, as soon as its outcome is known and before the next item starts;
+    /// it runs on the task that calls this function, so it should only hand the outcome over.
     public static func executeReporting(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
-        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory()
+        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory(),
+        onResult: (@Sendable (Candidate, Outcome) -> Void)? = nil
     )
         async -> (results: [(Candidate, Outcome)], stoppedEarly: Bool)
     {
         var stoppedEarly = false
         let runner = runner ?? SystemCommandRunner(workingDirectory: home, gracePeriod: .seconds(5))
         var results: [(Candidate, Outcome)] = []
+        func report(_ c: Candidate, _ outcome: Outcome) {
+            results.append((c, outcome))
+            onResult?(c, outcome)
+        }
         var ran: [[String]: Outcome] = [:]
         let homeDev: dev_t = {
             var st = stat(); return stat(home, &st) == 0 ? st.st_dev : 0
@@ -286,28 +304,29 @@ public enum Cleanup {
             if Task.isCancelled { stoppedEarly = true; break }
             switch c.removal {
             case .none:
-                results.append((c, .nothingToDo))
+                report(c, .nothingToDo)
             case .command(let argv):
                 if let prev = ran[argv] {
-                    results.append((c, prev.isFailure ? prev : .commandShared))
+                    report(c, prev.isFailure ? prev : .commandShared)
                     continue
                 }
                 let outcome: Outcome
-                switch await runner.run(argv, timeout: removalTimeout) {
+                switch await runner.run(argv, timeout: removalTimeout, environment: removalEnvironment) {
                 case .success: outcome = .commandRan
                 case .failed(let why):
                     // A failure while the task is cancelled is the Ctrl-C stop, not the tool's own failure.
                     if Task.isCancelled { stoppedEarly = true }
-                    outcome = .failed(.system("\(((argv.first ?? "") as NSString).lastPathComponent) failed: \(why)"))
+                    outcome = .failed(
+                        .commandFailed(tool: ((argv.first ?? "") as NSString).lastPathComponent, reason: why))
                 case .timedOut:
                     if Task.isCancelled {
                         stoppedEarly = true
-                        outcome = .failed(.system("interrupted; the command was stopped"))
+                        outcome = .failed(.interrupted)
                     } else {
                         outcome = .failed(.timedOut(seconds: Int(removalTimeout.components.seconds)))
                     }
                 }
-                results.append((c, outcome))
+                report(c, outcome)
                 ran[argv] = outcome
             case .trash:
                 // Re-check right before moving (chapter 04 §7.2). A window remains between the last check and
@@ -319,17 +338,17 @@ public enum Cleanup {
                         || stillSameUserCache(
                             path: c.path, root: userCacheRoot, homeDev: homeDev, id: id, isFile: c.isFile)
                 else {
-                    results.append((c, .failed(.pathChanged)))
+                    report(c, .failed(.pathChanged))
                     continue
                 }
                 do {
                     if let url = try trasher.trash(URL(fileURLWithPath: c.path)) {
-                        results.append((c, movedItem(at: url, is: id) ? .trashed(url) : .failed(.movedOtherItem(url))))
+                        report(c, movedItem(at: url, is: id) ? .trashed(url) : .failed(.movedOtherItem(url)))
                     } else {
-                        results.append((c, .failed(.movedUnverified)))
+                        report(c, .failed(.movedUnverified))
                     }
                 } catch {
-                    results.append((c, .failed(.system(error.localizedDescription))))
+                    report(c, .failed(.system(error.localizedDescription)))
                 }
             }
         }
