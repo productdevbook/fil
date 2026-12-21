@@ -49,9 +49,14 @@ public enum Scanner {
         var st = stat()
         guard lstat(path, &st) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 
-        let scanStart = nowNanoseconds()
         // Taken before walking: anything that changes during the scan is replayed next time.
         let eventId = FSEventsGetCurrentEventId()
+        #if DEBUG
+            options.faults.afterEventId?()
+        #endif
+        // After the event id: a file whose creation the next update will not replay must be older than this, or that
+        // update would take it for a new file when it meets a hard link to it (`HardlinkRegistry.vet`).
+        let scanStart = nowNanoseconds()
         let tree = DiskTree(
             rootPath: path, rootDev: st.st_dev, privateSize: options.privateSize,
             crossDevices: options.crossDevices, nodes: [DirNode(parent: -1, name: path, fileID: st.st_ino)],
@@ -915,6 +920,11 @@ struct DirReader {
     struct DirFaults: Sendable {
         /// errno for successive `getattrlistbulk` calls of a directory instead of calling it; 0 makes the real call.
         var bulk: [String: [Int32]] = [:]
+        /// errno for the `open` of a directory, also when an update tries an unreadable one again: a privacy (TCC) denial,
+        /// which leaves no file-system event when it ends.
+        var open: [String: Int32] = [:]
+        /// Called by a full scan right after it read the event id.
+        var afterEventId: (@Sendable () -> Void)?
         /// Directories whose first listed entry is reported with `ATTR_CMN_ERROR` = `EIO`.
         var entryError: Set<String> = []
         /// Directories removed, with their contents, right before they are opened (gone between listing and opening).
@@ -991,6 +1001,8 @@ struct DirReader {
         var extraFlags: FSEventStreamEventFlags = 0
         /// The run's token is cancelled when the wait for HistoryDone starts.
         var cancelOnHistoryWait = false
+        /// Called when the main stream's HistoryDone arrived, before the barrier file is made.
+        var beforeBarrier: (@Sendable () -> Void)?
         /// The folder (with a trailing slash) holding the update's barrier folder instead of the temporary folder, so a
         /// test sees only its own.
         var barrierRoot: String?

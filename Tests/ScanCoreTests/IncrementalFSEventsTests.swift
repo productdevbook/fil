@@ -1,6 +1,6 @@
 import Darwin
 import Foundation
-import ScanCore
+@testable import ScanCore
 import Testing
 import TestSupport
 
@@ -663,6 +663,53 @@ struct IncrementalFSEventsTests {
                     #expect(Totals(tree) == Totals(full))
                 }
             }
+        }
+    }
+
+    @Test("a file made while an update waits for its history, then hard-linked, is not counted twice")
+    func createdWhileWaiting() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("a/old", bytes: 5000)
+                try f.mkdir("b")
+                try Snapshot.save(try Scanner.scan(f.root), in: dir)
+                let tree = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
+                var options = ScanOptions()
+                options.faults.history.beforeBarrier = { try? f.mk("a/new", bytes: 60_000) }
+                switch Incremental.update(tree, options: options) {
+                case .failure(.historyGap): return  // fseventsd lost part of its log (#51)
+                case .failure(let why):
+                    Issue.record("update failed: \(why)")
+                    return
+                case .success: break
+                }
+                var st = stat()
+                try #require(lstat(f.path("a/new"), &st) == 0)
+                let born = Int64(st.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_birthtimespec.tv_nsec)
+                #expect(tree.scanStart > born, "the next update must take the file for an old one")
+                #expect(Totals(tree) == Totals(try Scanner.scan(f.root)))
+
+                try f.link("a/new", to: "b/link")
+                switch Incremental.update(tree) {
+                case .success: #expect(Totals(tree).sameRoot(as: Totals(try Scanner.scan(f.root))))
+                case .failure(.unattributedHardLink), .failure(.historyGap): break  // a full scan follows
+                case .failure(let why): Issue.record("update failed: \(why)")
+                }
+            }
+        }
+    }
+
+    @Test("a full scan's cutoff for new files is not before its event id")
+    func scanStartAfterEventId() throws {
+        try Fixture.with { f in
+            try f.mk("a/old", bytes: 5000)
+            var options = ScanOptions()
+            options.faults.afterEventId = { try? f.mk("a/new", bytes: 100) }
+            let tree = try Scanner.scan(f.root, options: options)
+            var st = stat()
+            try #require(lstat(f.path("a/new"), &st) == 0)
+            let born = Int64(st.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_birthtimespec.tv_nsec)
+            #expect(tree.scanStart > born)
         }
     }
 

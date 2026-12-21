@@ -109,8 +109,6 @@ public enum Incremental {
         var report = UpdateReport()
         var t = Timings.Lap("update")
         let start = ContinuousClock.now
-        // Before the barrier event is made, like in a full scan: later changes are replayed by the next update.
-        let startWallClock = Scanner.nowNanoseconds()
         let history: EventHistory
         #if DEBUG
             let fetched = EventHistory.fetch(
@@ -124,6 +122,10 @@ public enum Incremental {
             return .failure(why)
         case .success(let h): history = h
         }
+        // After the barrier event, whose id the tree gets: the next update does not replay the creation of a file made
+        // while this one waited, so such a file must be older than the cutoff (`HardlinkRegistry.vet`). A file born
+        // between the barrier and this line costs at most a full scan.
+        let cutoff = Scanner.nowNanoseconds()
         if Timings.enabled {
             FileHandle.standardError.write(
                 Data(
@@ -154,7 +156,7 @@ public enum Incremental {
         t.lap("apply")
         if report.treeChanged { tree.changedSinceSave = true }
         tree.eventId = history.barrierId
-        tree.scanStart = startWallClock
+        tree.scanStart = cutoff
         if tree.hardlinks.unattributed {
             report.uncertainBytes = tree.hardlinks.unattributedAlloc
             report.uncertainPaths = tree.hardlinks.unattributedPaths
@@ -987,6 +989,9 @@ final class EventHistory: @unchecked Sendable {
         case .cancelled: failure = .cancelled
         case .signalled:
             guard let barrier else { break }
+            #if DEBUG
+                faults.beforeBarrier?()
+            #endif
             let fd = open(barrier.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             if fd >= 0 {
                 close(fd)

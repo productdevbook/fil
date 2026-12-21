@@ -620,7 +620,8 @@ public final class DiskTree: @unchecked Sendable {
     /// FSEvents id captured *before* the scan started; replaying from here never misses a change.
     public internal(set) var eventId: UInt64
     public internal(set) var volumeUUID: String
-    /// Wall-clock start (ns since epoch) of the scan or update this tree reflects; see `HardlinkRegistry.unattributed`.
+    /// Wall-clock time (ns since epoch) taken right after `eventId` was fixed by the scan or update this tree reflects,
+    /// so every file made up to that event was born before it; see `HardlinkRegistry.unattributed`.
     public internal(set) var scanStart: Int64
     /// Counters of the last full scan (`fullScanStart`). An update leaves them unchanged: they are totals, which a
     /// re-read cannot correct (its own counts are in `UpdateReport.stats`). Kept in the snapshot.
