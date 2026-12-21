@@ -434,6 +434,15 @@ struct RulePackTests {
             errors(["when": ["requireChildren": ["a/b"]]]).contains { $0.contains("must be one folder name") })
         #expect(errors(["when": ["minBytes": 1000]]).contains { $0.contains("minBytes") })
         #expect(errors(["evidence": ["too short"]]).contains { $0.contains("evidence[0]") })
+        // A link may be longer than a sentence, as in the schema (§2.4).
+        let url = "https://example.com/"
+        func link(_ n: Int) -> String { url + String(repeating: "a", count: n - url.count) }
+        #expect(errors(["evidence": [link(340), link(500), String(repeating: "a", count: 300)]]).isEmpty)
+        #expect(errors(["evidence": [link(501)]]).contains { $0.contains("evidence[0]") })
+        #expect(
+            errors(["evidence": [String(repeating: "a", count: 301)]]).contains {
+                $0.contains("a sentence of 20–300 characters")
+            })
     }
 
     // MARK: Claims and overlaps (§6, §8.2 7)
