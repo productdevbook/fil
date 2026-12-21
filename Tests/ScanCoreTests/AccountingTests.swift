@@ -87,6 +87,27 @@ struct CloneAccountingTests {
         }
     }
 
+    @Test(
+        "a placeholder in a clone family adds its logical size only, the rest of the family counts once",
+        arguments: ["a", "b"])
+    func datalessMember(placeholder: String) throws {
+        try Fixture.with("dataless") { f in
+            try f.mk("x/a", bytes: 1_000_000)
+            try f.clone("x/a", to: "y/b")
+            try f.clone("x/a", to: "z/c")
+            let a = allocated(f.path("x/a"))
+            var o = ScanOptions()
+            o.faults.dataless = [placeholder]
+            let tree = try Scanner.scan(f.root, options: o)
+            #expect(tree.stats.datalessLogical == 1_000_000)
+            #expect(tree.root.totalFiles == 3 && tree.root.totalLogical == 2_000_000)
+            #expect(tree.root.totalAlloc == 2 * a)
+            #expect(tree.root.totalCloneAware == a)
+            #expect(tree.root.totalAlloc - tree.root.totalCloneAware == a, "shared")
+            #expect(tree.stats.cloneDupes == 1)
+        }
+    }
+
     @Test("clone families survive a snapshot round trip and updates keep them")
     func snapshotKeepsFamilies() throws {
         try withSnapshotDir { dir in
