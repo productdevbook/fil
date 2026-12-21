@@ -135,7 +135,7 @@ current nor last-known: never show it" (chapter 03 §9 rule 1).
   incremental updates work (chapter 03 §8.4 maps events for root `/`). A root of `/System/Volumes/Data` holds
   firmlink targets, so `Incremental.update` always refuses it with `UpdateFailure.dataVolumeRoot` (chapter 03 §7.1):
   every open would be a full scan, and its paths would read `/System/Volumes/Data/Users/...`. The sealed system
-  volume (`/System`, `/usr`, a few GB) is part of `/` and shows as such; it is never removable (section 8.2).
+  volume (`/System`, `/usr`, about 14 GB) is part of `/` and shows as such; it is never removable (section 8.2).
   Decision D2.
 - While a scan or update runs, the scope menu and Rescan are disabled (section 5.4).
 
@@ -432,6 +432,48 @@ Buttons: Cancel (default) and Clean (destructive role). Nothing runs before Clea
    the map shows exactly that).
 3. The home session reruns `Cleanup.scan`; `CleanupSelection.update(candidates:)` drops what is gone. When the map's
    session is not the home session, both are updated.
+
+### 9.6 Duplicate files
+
+**[New]** (F-105; engine F-080, chapter 04 §12.10; decision D60) The last section of the Cleanup list, also shown when
+there is nothing else to clean. It starts only by its button.
+
+- **AppCore.** `enum DuplicatesPhase { idle, comparing, ready, stopped }`. `AppModel`: `duplicateGroups`,
+  `duplicatesPhase`, `duplicateProgress`, `duplicateChoice: Set<String>`, `findDuplicates()`, `toggleDuplicate(_:)`,
+  `requestDuplicateRemoval()`. `ScanSession` (it owns the tree) gains `duplicatePlan(listed:)`. `Duplicates.compare`
+  blocks, so it runs on its own dispatch queue, never on the cooperative pool.
+- The run uses `beginJob()`/`endJob()`: Stop (Cmd-.) works unchanged, `isRunning` includes it (Refresh, the scope menu
+  and removals are off) and the Trash is not measured meanwhile. Light mode passes `light: true`.
+- **States.** Idle: "Find files of 50 MB or more with the same content." and the button "Find Duplicates". Comparing: a
+  determinate bar and "Comparing 12 of 29 files". Ready: one `DisclosureGroup` per group, "<name> · 3 copies · 700 MB
+  each", with one row per file: a checkbox and the path; the kept file reads "Kept"; a file with `stays` has no checkbox
+  and shows the reason. Context menu as in section 9.2. Stopped: no result, the button again.
+- Nothing is preselected. The checkbox of the last unchecked file of a group is disabled, so one copy always stays.
+- Its own button "Move to Trash…"; never mixed with "Clean…", so a folder that holds a kept copy cannot go in the same
+  run. `RemovalRequest.Origin` gains `.duplicates`; the confirmation is titled "Move N copies to the Trash?" and shows
+  under each file "Stays: <kept path>". The removal is section 9.4, with the re-check of chapter 04 §12.10.5.
+- A new scan or update drops the results, except the update after the section's own removal: then moved files leave
+  their group and a group with one file left disappears.
+
+### 9.7 Fixes in M12
+
+**[Change]** (F-105) Sections 5.3, 7.4, 9.4 and 9.5 already ask for the first four; they were not built.
+
+- **Outcomes as they arrive** (9.4). `Cleanup.executeReporting` gets an optional `@Sendable` callback per result;
+  `AppModel` publishes each to `removalRun` on the main actor.
+- **Hover bar** (7.4): the rule title and the safety of a candidate folder; `TreeView` keeps the rule id per coloured node.
+- **"updating after cleanup…"** (5.3): the update after a removal has its own phase or flag and status line.
+- **Clean on old numbers** (5.3). Clean is disabled and `requestCleanup` refuses while a last-known label shows. When the
+  update after a removal is stopped or fails, the Cleanup tab is invalidated in **every** scope and shows Try Again; no
+  new home scan starts by itself, because the user has just pressed Stop.
+- **A run and a confirmation never overlap.** `confirmRemoval` refuses with the `waitForScan` notice while a run is going
+  or the view is last-known; `open`, `refresh` and `rescan` do nothing while a removal request is open (today Cmd-R works
+  under the sheet).
+- **Fil's own sentences are translated.** "<tool> failed: …" and "interrupted; the command was stopped" become typed
+  `Cleanup.Failure` cases, and the reasons for a new scan a typed enum in `SessionPhase`, with `en` and `tr` strings. The
+  descriptions of `UpdateFailure` and `LoadFailure` stay English (D7).
+- **Plurals** (12). File and folder counts are interpolated as integers with one/other variations; a line with two counts
+  uses a substitution per count.
 
 ## 10. Full Disk Access
 
@@ -762,7 +804,7 @@ Taken in this chapter (2026-12-16) where the brief gave none; each is in the M8 
 - **D1** Testable logic goes into a separate library target `AppCore`, not into `FilApp` with `@testable`: tests
   then link no SwiftUI and no `@main`, and AppCore imports no UI framework.
 - **D2** The Macintosh HD scope scans `/`, not `/System/Volumes/Data` (section 4): incremental updates work, paths
-  read as in Finder, the data volume is still counted once. Cost: the sealed system volume (a few GB) is included.
+  read as in Finder, the data volume is still counted once. Cost: the sealed system volume (about 14 GB) is included.
 - **D3** The Cleanup tab always works on the home folder; in other scopes it opens its own home session when first
   shown (section 9.1). No CleanCore change to run rules on a tree rooted elsewhere.
 - **D4** The CLI lives in `Contents/Helpers/fil` (case-insensitive name clash with `Contents/MacOS/Fil`).
@@ -785,11 +827,14 @@ Taken in this chapter (2026-12-16) where the brief gave none; each is in the M8 
 
 ## 18. Open questions for the owner
 
-- D2: is including the sealed system volume in "Macintosh HD" acceptable, or should the scope be the data volume
-  with every open a full scan?
-- D5: should Move to Trash also work outside the home folder (for example `/Applications/Big.app` owned by the
-  user)? That needs a CleanCore change to `execute`'s home and device checks.
-- The screenshot for the README (F-059), and enabling GitHub Sponsors for `productdevbook` if it is not yet.
+Answers of 2026-12-22; open ones are in F-108.
+
+- D2: is including the sealed system volume in "Macintosh HD" acceptable? **Yes**: about 14 GB (1.5 % of the owner's
+  disk), real disk use, and updates stay possible.
+- D5: should Move to Trash also work outside the home folder (for example `/Applications/Big.app`)? **Owner decides**;
+  for now no: it weakens the home-only check every removal relies on, and Reveal in Finder covers it.
+- The README screenshot `docs/images/fil-app.png`: **owner**, taken with `-FilHome <fixture>` so that no personal name
+  shows. GitHub Sponsors is enabled.
 
 ## As built
 

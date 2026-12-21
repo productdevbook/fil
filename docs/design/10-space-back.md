@@ -366,12 +366,27 @@ chapter 09 (no cancellation) is replaced by D13–D15 and D21.
 
 ## 10. Open questions for the owner
 
-- D16: is emptying the whole Trash (also items the user put there) acceptable, given the confirmation names the
-  size and says so?
-- D18: should the Trash also be measured when the app becomes active (a short scan of `~/.Trash` each time), or
-  only after Fil's own runs and removals? The design measures after runs and removals, and on activation only when
-  the last measurement is older than 60 s.
-- Should a later milestone print free space and the Trash size in `fil scan` (a porcelain field)?
+Answers of 2026-12-22; the open one is in F-108.
+
+- D16: is emptying the whole Trash acceptable? **Yes, as built**: Finder's command has no per-item form, and the
+  confirmation names the size and says so.
+- D18: measure the Trash when the app becomes active? **Yes, with a limit** (section 11).
+- Should `fil scan` print free space and the Trash size? **Owner decides**; for now no. If wanted: `free=` as the last
+  porcelain field and no Trash size.
+
+## 11. Changes in M12
+
+**[Change]** (F-105)
+
+- **Activation.** `appBecameActive` measures the Trash every time today. It measures only when the last measurement is
+  older than 60 s, or when the `lstat` modification time of a Trash root differs from the one at that measurement (so a
+  Trash emptied in Finder never shows its old size), or when that `lstat` fails. Requests after scans, removals and
+  emptying are never limited.
+- **Empty Trash while measuring.** While a measurement runs or is requested, the size is not known to be right: the
+  Empty Trash… buttons are disabled. The sentence about Full Disk Access (section 5.2) appears only for `.unknown`, never
+  for a size not measured yet.
+- **Stop in flight.** Move to Trash… while a stop is in flight says "Wait until the scan has stopped."
+  (`TrashNotice.waitForStop`, `tr` "Tarama durana kadar bekleyin."), not "Wait until the scan has finished…".
 
 ## As built
 
