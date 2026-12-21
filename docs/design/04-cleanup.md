@@ -525,6 +525,7 @@ Before F-075:
   `[<docker>, "builder", "prune", "-f"]`) and `docker:dangling-images` (path `docker:dangling-images`,
   removal `[<docker>, "image", "prune", "-f"]`). Note `dockerEstimate`. Safety `review`.
 - Never volumes, containers, unused-but-tagged images, never `--all`.
+- **[Change]** (F-102) Only an engine on this Mac: §13.4.
 
 ### 6.12 `trash`
 
@@ -618,6 +619,8 @@ yields `nothingToDo`.
 
 ### 8.2 Interactive selection model (`CleanupSelection`)
 
+**[Change]** (F-102) `update` and `toggleGroup` change as in §13.3.
+
 **[Exists]** (`Selection.swift`) UI-free state of a checkbox list:
 
 - `update(candidates:)`: keeps choices of ids still present, drops vanished ids, checks a candidate only the
@@ -664,8 +667,8 @@ fil clean <candidate-id|rule-id>... [--home DIR] [--yes] [--timings] [--no-color
   - After `--yes`: `Moved <X> to the Trash in <n> item(s). Space is freed when you empty the Trash.` and
     `Removed <Y> permanently in <m> item(s) by running the tools' own commands.` (each only when non-zero).
     `commandShared` items count toward `<Y>`.
-  - `fil list` footer: `Clean items with: fil clean <id|rule> --yes (trash items go to the Trash; command
-    items are removed permanently)`.
+  - `fil list` row and footer: chapter 05 §5.3 has the exact text (`runs: <argv> (permanent)`); still open in 0.7.1,
+    built with F-104.
   - README "Safety model": replace "Fil never deletes files" with: items inside your home folder are moved
     to the Trash; the rules `simulators-unavailable`, `simulator-runtimes`, Go caches in `pkg-caches` and
     `docker` run the tool's own removal command, which is not recoverable from the Trash; the dry run shows
@@ -1056,20 +1059,165 @@ downloads them again when needed."
   (6.4 GB), `modules-2` and the per-version folders with their `transforms`. No change. `~/.gradle/wrapper/dists`,
   `jdks` and `daemon` stay out (open question 4).
 
-### 12.10 Later: duplicate large files
+### 12.10 Duplicate large files (`duplicates`)
 
-**[New]** (F-080, not in v0.6.0) Design only; built in a later milestone.
+**[New]** (F-080, milestone M12) Files of at least 50 MiB with the same content: Fil finds them on request, keeps one
+copy of each and offers the others for the Trash. Command: chapter 05 §11 (F-104); app: chapter 09 §9.6 (F-105).
+Decisions D55–D61 (§13.8). It reads file contents, so it never runs during `fil list`, `fil clean` or a refresh of the
+Cleanup tab, and `duplicates` is **not** in `Rules.all`; the id joins `Rules.reservedPackIds`. No ScanCore change and
+no snapshot change: the input is the large-file table (§12.1).
 
-- Input: the large-file table (§12.1), so only files of at least 50 MiB, never a walk.
-- Steps, each on the survivors of the previous: group by `logical`; drop members of the same APFS clone family
-  (`sharesAllBlocks` with equal `cloneID`: they share blocks, removing one frees nothing) and equal `fileID` (hard
-  links); hash the first and last 64 KiB; then a full SHA-256 of the rest, read with `F_NOCACHE` and `F_RDAHEAD`, at
-  low I/O priority, stoppable with the `CancelToken`. Files read: only same-size candidates.
-- Runs only on request (`fil dupes`, an app button), never during `list`: it reads file contents.
-- Output: groups of identical files; each group keeps the one added first; the others are `review` file candidates
-  of rule `duplicates` (Trash), never preselected. Later option: replace a copy with an APFS clone (`clonefile`)
-  instead of moving it.
-- Excluded subtrees and packages as in §12.2; Photos and Music libraries never.
+#### 12.10.1 Types
+
+New files `Sources/CleanCore/FileStamp.swift` and `Sources/CleanCore/Duplicates.swift`:
+
+```swift
+/// What must not change between the compare and the move. generation == 0 is never equal to anything.
+public struct FileStamp: Sendable, Equatable {
+    public let id: FileID; public let size: Int64
+    public let modifiedSeconds: Int64; public let modifiedNanoseconds: Int64
+    public let generation: UInt32
+}
+public struct DuplicateFile: Sendable, Identifiable {
+    public enum Stays: String, Sendable { case sharesData, hardLink, inRepository, inUse }
+    public let id: String            // "duplicates:<path relative to home>"
+    public let path: String
+    public let bytes: Int64          // what moving it frees
+    public let added: Int64
+    public let stays: Stays?         // nil: may be moved
+    public let alsoAt: [String]      // other hard links and full clones, not read
+    public let stamp: FileStamp
+}
+public struct DuplicateGroup: Sendable, Identifiable {
+    public let id: String            // "duplicates#<first 12 hex digits of the SHA-256>"
+    public let size: Int64; public let sha256: String
+    public let files: [DuplicateFile]    // keep order (§12.10.4): files[0] is kept by default
+    /// Candidates for the chosen files; nil when no file of the group would stay.
+    public func candidates(moving: Set<String>) -> [Candidate]?
+}
+public enum Duplicates {
+    public struct Plan: Sendable { public let files: Int; public let bytes: Int64 /* and the size groups */ }
+    public struct Skipped: Sendable { public let path: String; public let why: Reason }
+    // Reason: changed, unreadable(errno), cloudOnly
+    public struct Result: Sendable {
+        public let groups: [DuplicateGroup]; public let skipped: [Skipped]
+        public let filesRead: Int; public let bytesRead: Int64
+    }
+    public static func plan(tree: DiskTree, home: String, listed: [Candidate],
+                            isInUse: @Sendable (String) -> Bool, onlySizesOf: Set<String>? = nil) -> Plan
+    public static func compare(_ plan: Plan, light: Bool = false, progress: DuplicateProgress? = nil,
+                               cancel: CancelToken? = nil) throws -> Result   // CancellationError
+}
+```
+
+#### 12.10.2 Plan: attributes only, no content is read
+
+1. Input `tree.largeFiles`. Dropped: files outside home; with a hidden component; under `Library`; excluded
+   (`Rules.isExcluded`, and the virtual-machine suffixes of `OldFiles.swift`); below `Music/Music`, `Music/iTunes` or
+   `Movies/TV` (their media lies outside the library packages; a list of this feature only); below any folder of
+   `listed` whose removal is `.trash` or `.command`. The hidden and `Library` filter is `visibleRecords`
+   (`OldFiles.swift`), made internal and shared.
+2. Group by `logical`; keep groups of two or more files. `onlySizesOf` limits the plan to the size groups that hold
+   the given file ids.
+3. One `getattrlist` per remaining file (`FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED`): id, size, link count, flags,
+   modification time, `ATTR_CMN_GEN_COUNT`, `ALLOCSIZE`, `ATTR_CMNEXT_PRIVATESIZE`, `CLONEID`, `EXT_FLAGS`. A size or
+   inode other than the record's: skipped, `changed`.
+4. Files with the same inode collapse into one, then files with `EF_SHARES_ALL_BLOCKS` and the same clone id (a write to
+   a clone gives it a new clone id, so equal ids mean equal contents). The others become `alsoAt` and are not read.
+5. What moving a file frees (D56): `frees = EF_MAY_SHARE_BLOCKS set ? privateSize : allocSize`. `sharesAllBlocks` is not
+   enough: a clone partly rewritten with the same bytes no longer has the flag and still shares almost all its blocks
+   (measured: 65 MiB file, 4 MiB freed). `PRIVATESIZE` alone is not enough either: it is 0 for a compressed file.
+6. `stays`: `hardLink` (more than one link), `sharesData` (`frees` below 50 MiB), `inRepository` (as
+   `RulePacks.insideRepository`), `inUse` (`RuleContext.defaultInUse()`, one process snapshot). Such a file is never
+   offered but may be the kept copy.
+7. A group with fewer than two files, or with no file that may be moved, is dropped.
+
+#### 12.10.3 Compare: content
+
+1. Largest files first. Four `Thread`s with quality of service `.utility` and one 4 MiB page-aligned buffer each. Each
+   thread sets for itself (`IOPOL_SCOPE_THREAD`, nothing for the process): disk policy `IOPOL_UTILITY`; access-time
+   updates off (else a compare would hide the files from `large-old-files`, which uses the access time, for 180
+   days); materialization of cloud files off. `light`: one thread, `.background`, `IOPOL_THROTTLE`.
+2. Open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` (a path that became a FIFO must not block). `fstat`: a
+   regular file without `SF_DATALESS`, else `cloudOnly` or `changed`. `fgetattrlist`: the stamp equals the plan's and
+   its generation is not 0. Then `F_NOCACHE`; no `F_RDAHEAD` (measured: no gain).
+3. SHA-256 (CryptoKit) of the first and last 64 KiB; regroup; drop groups that no longer qualify (§12.10.2 step 7).
+4. SHA-256 of the whole file. The cancel token is checked before every read. At the end the bytes read equal the size
+   and the stamp is unchanged, else the file is skipped as `changed`.
+5. Group by digest. A cancelled run throws `CancellationError` and returns nothing.
+
+Measured (12 files of 1.5 GiB): 1, 2, 4 and 8 readers give 1.2, 2.5, 4.0 and 4.0 GB/s; a cancel returns within a few
+milliseconds. On the owner's home the plan leaves 29 files in 11 groups, 3.3 GB to read, out of 994 large files.
+
+**Known limit:** with two separate clone families of equal content none of the members is offered, because moving one
+member of a family frees nothing.
+
+#### 12.10.4 Which copy stays
+
+D55. Order inside a group; the first file is kept, and every file with `stays` stays as well:
+
+1. files that cannot be moved (`stays != nil`): when the other copy is a clone or a hard link, moving the independent
+   copy is the only choice that frees anything;
+2. files outside `~/Downloads` before files inside it (a download is usually the older of two copies, so "added first"
+   alone would keep it and offer the copy the user filed);
+3. earliest `added` (0 counts as latest);
+4. shorter path, then byte order, so the result never depends on thread timing.
+
+The user may choose the default kept copy for moving; the kept copy is then the first file not chosen. At least one file
+of every group stays: `candidates(moving:)` returns nil otherwise. Copies are `review` file candidates (Trash), never
+preselected. Fil does not replace a copy with an APFS clone (D61).
+
+#### 12.10.5 Re-check before the move
+
+D57. `Candidate` gains `duplicate: DuplicateProof?` (default nil): the candidate's own `FileStamp`, and the kept copy's
+path and `FileStamp`; `withGroup` copies it. In `executeReporting`, for a `.trash` candidate with a proof, after the
+identity check of §7.2 and right before that item's own move:
+
+1. The kept copy: walked from home without following symlinks (as `stillSameItem`); a regular file; stamp equal,
+   generation not 0; not the candidate's inode. Else `failed(.keptCopyChanged)`.
+2. The candidate: stamp equal, generation not 0. Else `failed(.pathChanged)`.
+3. The candidate still frees at least 50 MiB. Else `failed(.sharesData)`.
+
+The APFS write counter (`ATTR_CMN_GEN_COUNT`) replaces a second hash. Measured on the kept copy:
+
+| Change after the compare | Generation | Move |
+|---|---|---|
+| Extended attribute written; opened; mapped read-only; cloned | same | allowed |
+| One byte changed and the modification time put back to the nanosecond | +1 | refused |
+| Rewritten with the same bytes | +1 | refused |
+| Mapped shared and writable | 0 | refused |
+| Deleted; replaced by an equal file; replaced by a symlink to the candidate | - | refused |
+| Candidate cloned or hard-linked meanwhile | same | refused (steps 2, 3) |
+
+A volume that does not count writes reports 0 and never gets a duplicate offered. The remaining window is that of §7.2;
+the moved file is in the Trash and can be put back.
+
+New `Cleanup.Failure` cases: `keptCopyChanged` ("the copy that would stay changed or is gone; skipped") and
+`sharesData` ("it now shares its data with another file; moving it frees nothing; skipped"). New
+`CandidateNote.duplicate(of: String)` ("same content as <path relative to home>"). Both enums have exhaustive switches in
+FilApp (`OutcomeLine`, `CandidateText`): F-080 adds the cases and their strings (`en`, `tr`) so the app compiles.
+
+#### 12.10.6 Tests
+
+`Tests/CleanCoreTests/DuplicatesTests.swift`: fixtures only, fake `Trasher`; `compare` takes a test seam called between
+reads.
+
+| Case | Result |
+|---|---|
+| two and three plain copies | one group; the other copies offered |
+| same size, one byte different in the middle; different first bytes | no group |
+| all files clones of each other; a hard-link pair alone | not read, no group |
+| clone pair or hard-link pair plus an independent copy | the pair stays, the independent copy is offered |
+| clone partly rewritten, contents equal | not offered (`sharesData`) |
+| sparse and dense, compressed and plain | found; the freed bytes are the allocated ones |
+| unreadable; written, truncated or mapped for writing during the read; placeholder flag set by the seam | skipped with the reason; the placeholder is never read |
+| replaced by a FIFO during the read | the move is refused; a new run ignores it |
+| each row of the table in §12.10.5 | as stated; when refused, the fake `Trasher` is not called |
+| keep order of §12.10.4 with 1 and with 4 readers | the same result |
+| `candidates(moving:)` with every file | nil |
+| cancel during a read | `CancellationError` within one read, nothing moved |
+| access times of all compared files; `getiopolicy_np` at process scope | unchanged |
+| `Rules.all`; the files a rule run opens | no `duplicates`; none of the large files |
 
 ### 12.11 Rule order and ids after M10
 
@@ -1156,7 +1304,8 @@ The owner confirms or reverts each in F-082. A reverted decision changes this se
 - **D29** A folder tracked by git is never a project artifact; without a working `git`, artifacts inside repositories
   are not listed.
 - **D30** The first Trash move outside home is the per-user cache folder `C`, and only `C`.
-- **D31** Duplicates are designed (§12.10) but built later; they read file contents and run only on request.
+- **D31** Duplicates are designed (§12.10) but built later; they read file contents and run only on request. Built in
+  M12 (F-080), unchanged in this respect.
 - **D32** The Maestro output folder (12 GB) gets no rule of its own (D23); its big runs are not reachable by
   `large-old-files` (hidden folder) either. Open question 5.
 
@@ -1168,19 +1317,20 @@ The owner confirms or reverts each in F-082. A reverted decision changes this se
   listed.
 - **D36** (F-083) npx's cache (`<npm cache>/_npx`) is one `pkg-caches` item, `review`.
 
-Open questions:
+Open questions, with the answers of 2026-12-22 (measured on the owner's Mac; open ones are in F-108):
 
-1. AVD and SDK folders outside the defaults (`ANDROID_AVD_HOME`, `ANDROID_HOME`): only the defaults for now; the app
-   starts from launchd and does not see shell variables.
-2. Should `pkg-caches` skip `~/.gradle/caches` while a Gradle daemon runs? With D25 the in-use check could be applied
-   to `pkg-caches` too.
-3. A sub-heading per owner app inside `app-data-caches` in the app's list (an app change), or the owner on each row
-   as now?
-4. `~/.gradle/wrapper/dists` and `~/.gradle/jdks`: add to `pkg-caches` as `review`?
-5. Hidden tool output folders such as `~/.maestro/tests`: a generic "big folder of timestamped runs" rule, or leave
-   them to the Disk Map?
-6. (F-083) Should the stale bucket hide units under 10 MB behind "and <n> small projects" in the CLI? For now no:
-   every unit is listed, small ones last within their bucket.
+1. AVD and SDK folders outside the defaults (`ANDROID_AVD_HOME`, `ANDROID_HOME`): **AVD folders yes** (F-102, §13.6),
+   because an image used only by an AVD elsewhere is offered as unused today. A moved SDK is not listed, which is safe.
+2. Should `pkg-caches` skip `~/.gradle/caches` while a Gradle daemon runs? **Yes**, by the in-use check for the whole
+   rule (F-102, §13.5).
+3. A sub-heading per owner app inside `app-data-caches`? **No**: rule packs now group the big apps; the owner stays on
+   each row.
+4. `~/.gradle/wrapper/dists` and `~/.gradle/jdks`: `dists` is in the `gradle-extras` pack since M11; of `jdks` only the
+   leftover archives join it (F-103, §13.7).
+5. Hidden tool output folders such as `~/.maestro/tests`: **no rule** (D32 stays). Maestro deletes runs older than 14
+   days itself, and no other tool with such a folder is known. The Disk Map shows it.
+6. (F-083) Should the stale bucket hide units under 10 MB behind "and <n> small projects" in the CLI? **No**: every
+   unit is listed, small ones last within their bucket; hidden rows would hide ids that `fil clean` accepts.
 
 ### 12.15 As built (F-072–F-079, F-083)
 
@@ -1228,6 +1378,97 @@ From the commits `e8afdee`, `11d9ea2` (F-072), `ada8207` (F-073), `a7a4139` (F-0
   cache makes `_npx` `careful`. `fil clean` prints group lines only when at least 2 members are chosen. Shell
   completion offers rule ids only, not group ids.
 
+## 13. M12 · Safer cleaning
+
+**[Change]** (F-102, F-103) Each point was reproduced on 0.7.1.
+
+### 13.1 Git-tracked folders after a case-only rename (F-102)
+
+After `mv src Src` the index of a repository on a case-insensitive volume keeps `src`, so
+`git ls-files -- Src/build` prints nothing and a tracked build folder is offered. The query passes each path as
+`:(icase,literal)<path>` (without `GIT_LITERAL_PATHSPECS`, which would take the prefix literally), and the answer is
+compared with `PackPattern.foldKey` on both sides.
+
+### 13.2 Refused matches stay refused (F-102)
+
+A `project-artifacts` match dropped because git tracks it, or because git could not be asked, is **claimed** (§4.2), as
+`RulePacks.run` does with `reserve: true`: no later rule offers it. Today `tagged-caches` offers a tracked Cargo
+`target`. `tagged-caches` also asks git about each of its own matches inside a repository, with the same query and the
+same failure behaviour.
+
+### 13.3 The user's choices in the checkbox list (F-102, D64)
+
+Replaces the first three points of §8.2. `CleanupSelection` stores the user's explicit choices apart from the
+selection: `choices: [id: Bool]`, kept when an id disappears (a stopped refresh empties the list). `update(candidates:)`
+computes the selection of the present, actionable items: the user's choice when there is one, else checked when `safe`.
+
+- An item the user unchecked stays unchecked after Refresh, Stop, Refresh; an untouched `safe` item is checked again.
+- An item without a user choice that becomes `review` (its app started) is unchecked.
+- An explicit "on" is dropped when the item becomes `careful`: it needs a new confirmation.
+- `toggleGroup` on a group with only careful items clears those that are checked. With none checked, the group state is
+  `unavailable` and the checkbox is disabled (careful items are never checked in bulk).
+
+### 13.4 `docker` only on this Mac (F-102, D65)
+
+The rule follows the current Docker context and `DOCKER_HOST`, so it can measure and prune a remote server. Before the
+query of §6.11 it runs `docker context inspect --format '{{.Endpoints.docker.Host}}'` (it also reports `DOCKER_HOST`).
+Anything but a `unix://` socket gives no candidate and one skipped line `docker: the current context is not on this Mac
+(<scheme>)`. The query and both removal commands name the resolved endpoint: `[<docker>, "-H", <endpoint>, "builder",
+"prune", "-f"]`, so a later context switch cannot redirect them.
+
+### 13.5 Package caches in use (F-102, D66)
+
+D25 says a cache in use is not reported, but `pkg-caches` has no such check. `RuleContext.isInUse` applies to every
+`pkg-caches` location. A location in use gives no candidate, stays claimed, and adds one skipped line, so a cache of
+many GB does not vanish silently: `~/<path> is in use; not listed`, for Gradle with ` (stop the daemon with gradle
+--stop)`. When one of the two Go paths is in use, neither Go command is offered. `app-caches` and `logs` have no in-use
+check either; whether they get one is an owner question (F-108).
+
+### 13.6 AVDs outside the default folder (F-102)
+
+`android-system-images` (§12.8) also reads the AVD `.ini` and `config.ini` files below `$ANDROID_AVD_HOME`,
+`$ANDROID_USER_HOME/avd`, `$ANDROID_EMULATOR_HOME/avd` and `$ANDROID_SDK_HOME/.android/avd` when Fil inherits these
+variables; only for the real home, injected in tests. This only removes candidates; an unreadable file there means no
+candidates, as today, and no AVD folder becomes a candidate (D22). Limit: Fil.app starts from launchd and does not see
+variables set in a shell.
+
+### 13.7 Archives of Gradle's downloaded JDKs (F-103)
+
+Gradle leaves the downloaded `.tar.gz` or `.zip` next to the JDK it unpacked in `~/.gradle/jdks` and uses it again
+only when that folder is gone. The `gradle-extras` pack gets a file entry for `.gradle/jdks/*.tar.gz` and
+`.gradle/jdks/*.zip` (kind `installers`, `review`). The installed JDK folders stay out: they come back only when the
+build names a download repository. The pack summary says so in both languages.
+
+### 13.8 Decisions of M12
+
+The owner confirms or reverts each in F-108. Engine decisions D62 and D63: chapter 03 §5.8; D67: chapter 11 §12.
+
+- **D55** (F-080) Kept copy of a duplicate: one that cannot be moved, else outside `~/Downloads`, else added first, else
+  the shortest path. The user can choose another.
+- **D56** (F-080) Freed bytes of a duplicate come from the private size, not from "shares all blocks"; a copy that would
+  free less than 50 MiB is never offered.
+- **D57** (F-080) Right before the move both files must have the identity and APFS write counter recorded around the
+  hash; no second hash.
+- **D58** (F-104) Its own command: `fil dupes` lists, `fil dupes <id>... --yes` cleans in the process that compared. Not
+  a rule of `fil list` or `fil clean`.
+- **D59** (F-080) It looks at visible folders of home outside `Library`, not at excluded ones and not below a folder
+  another rule lists. Files in a git repository stay, but may be the kept copy.
+- **D60** (F-105) In the app: a section at the end of the Cleanup tab, started by a button, with its own progress and its
+  own confirmation.
+- **D61** (F-080) A copy is never replaced by an APFS clone: Fil would create files in user folders, the inode would
+  change under hard links and aliases, and nothing is freed before the Trash is emptied either.
+- **D64** (F-102) The user's checkbox choices are remembered apart from the automatic ones (§13.3).
+- **D65** (F-102) `docker` works only with an engine on this Mac (§13.4).
+- **D66** (F-102) The in-use check covers `pkg-caches` (§13.5), not yet `app-caches` and `logs`.
+
+### 13.9 Tests
+
+Fixtures only (§12.13). Real git: a committed `src/build`, then a case-only rename of `src` → no candidate; a tracked
+`target` with `CACHEDIR.TAG` → no candidate of any rule. Selection: each bullet of §13.3, through
+`update(candidates: [])` too. Docker with a fake runner: `unix://` → `-H` in every argv; `tcp://` and `ssh://` → no
+candidate, one skipped line, no `system df` call. `pkg-caches` with a fake `isInUse`: the four cases of §13.5. AVD: an
+image used only through an injected `ANDROID_AVD_HOME` → no candidate; an unreadable `config.ini` there → none at all.
+
 ## As built
 
 ## Glossary additions
@@ -1239,7 +1480,7 @@ From the commits `e8afdee`, `11d9ea2` (F-072), `ada8207` (F-073), `a7a4139` (F-0
 - Rule ids: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`, `simulator-runtimes`,
   `xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`, `logs`, `docker`,
   `trash`; M10: `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`, `large-old-files`;
-  later: `duplicates`.
+  M12, not in `Rules.all`: `duplicates`.
 - M10: folder facts (`DirMarker` bits, `newestModified`), large-file table (`LargeFile`, `largeFileMin`), file
   candidate (`isFile`), in-use check (`isInUse`), excluded subtrees, owner label, Chromium data folder, per-user cache
   folder `C` (`userCacheRoot`), CACHEDIR.TAG signature, staleness (`daysSinceChange`).
