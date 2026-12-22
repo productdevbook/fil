@@ -31,8 +31,8 @@ Secrets are named, never shown.
 | `AppCoreTests` | test | `Tests/AppCoreTests` | `AppCore`, `ScanCore`, `CleanCore`, `MapCore`, `TestSupport` | |
 | `MapCoreTests` | test | `Tests/MapCoreTests` | `MapCore`, `CleanCore` | |
 
-External dependency **[Exists]**: `https://github.com/swiftlang/swift-subprocess.git`, `exact: "1.0.2"`.
-`Package.resolved` (version 3) pins it at revision `dbe21bd7dfd4ffef8c32588918542a8abfa1b54c` and its transitive
+External dependency **[Exists]**: `https://github.com/swiftlang/swift-subprocess.git`, `exact: "1.0.3"`.
+`Package.resolved` (version 3) pins it at revision `dda3085728cb1601941269d1a0c152718ea98715` and its transitive
 dependency `https://github.com/apple/swift-system` at `1.8.1` (`869129b7bf4ecc57b97d0193ad29690ca2134750`).
 `Package.resolved` is committed.
 
@@ -246,7 +246,7 @@ If `tap` fails, the GitHub release exists and the old cask stays live: fix the c
 | `ASC_KEY_ID` | `build`, notarize step | its key id |
 | `ASC_ISSUER_ID` | `build`, notarize step | its issuer id |
 | `TAP_DEPLOY_KEY` | `tap` | SSH private key of a deploy key with write access to `productdevbook/homebrew-tap` |
-| `GITHUB_TOKEN` (built in) | `publish`, `tap` (release lookups), CLA workflow | not a stored secret |
+| `GITHUB_TOKEN` (built in) | `publish`, `tap` (release lookups) | not a stored secret |
 
 Local equivalents for `scripts/release.sh`: `FIL_NOTARY_KEY` (path to .p8), `FIL_NOTARY_KEY_ID`,
 `FIL_NOTARY_ISSUER`, or `FIL_NOTARY_PROFILE`; optional `FIL_SIGN_IDENTITY`.
@@ -282,7 +282,7 @@ Local equivalents for `scripts/release.sh`: `FIL_NOTARY_KEY` (path to .p8), `FIL
 | `scripts/build-app.sh`, `release.sh`, `changelog-section.sh` | app bundle (chapter 09 §13), sections 6 and 7 |
 | `packaging/app/`, `packaging/homebrew/fil.rb.in` | Info.plist template, entitlements, Turkish strings of the bundle; cask template |
 | `man/fil.1` | man page |
-| `.github/workflows/ci.yml`, `release.yml`, `cla.yml` | sections 3, 7 and 13.7 |
+| `.github/workflows/ci.yml`, `release.yml` | sections 3 and 7 |
 | `.github/ISSUE_TEMPLATE/` | `bug.yml`, `feature_request.yml`, `rule-pack-request.yml`, `config.yml` |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `PULL_REQUEST_TEMPLATE/rule-pack.md` | pull request texts |
 | `.github/CODEOWNERS`, `dependabot.yml`, `FUNDING.yml` | review owner, weekly updates, sponsor button |
@@ -341,7 +341,7 @@ Section 7.1. The maintainer's checklist in `CONTRIBUTING.md` ("Releasing (mainta
 - Every `uses:` names a full 40-character commit SHA followed by the tag as a comment. Resolve a tag with
   `gh api repos/<owner>/<repo>/git/ref/tags/<tag> --jq '.object.type + " " + .object.sha'`; if the type is
   `tag` (annotated), dereference with `gh api repos/<owner>/<repo>/git/tags/<sha> --jq .object.sha`. Never write a SHA from
-  memory. In use: `actions/checkout` v4.4.0, `actions/upload-artifact` v4.6.2, `actions/download-artifact` v4.3.0,
+  memory. In use: `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2,
   `contributor-assistant/github-action` v2.6.1.
 - `.github/dependabot.yml`: weekly updates for `github-actions` (one group) and `swift`. Dependabot updates the SHA and the
   `# vX.Y.Z` comment together. A swift update changes `Package.swift` (`exact:`) and `Package.resolved`; CI must pass before
@@ -385,16 +385,12 @@ file: a wrong path in a safety comment.
 
 ### 13.7 #29 CLA check
 
-- **[Exists]** `.github/workflows/cla.yml` (`contributor-assistant/github-action` v2.6.1 by SHA, `pull_request_target` and
-  `issue_comment`; it never checks out pull request code; signatures on the branch `cla-signatures`). `CONTRIBUTING.md` and
-  `CLA.md` section 6 describe it.
-- **It does not work.** Since 2026-12-13 every `pull_request_target` run ends in `startup_failure`: GitHub blocks that
-  event in public repositories unless an Actions policy allows it. The runs of October 2026 failed because the branch
-  `cla-signatures` did not exist yet. The action it uses is archived.
-- The hosted CLA Assistant is active as well and sets the status `license/cla`. For now that is the check that counts, and
-  neither status is a required check.
-- **[Change]** (owner decision, F-108) When the owner confirms the hosted one, `cla.yml` is removed, and `CONTRIBUTING.md`,
-  `CLA.md` section 6 and this section change with it. Until then `cla.yml` stays untouched.
+- **[Exists]** The hosted CLA Assistant (cla-assistant.io, a repository webhook) comments on a pull request and sets the status
+  `license/cla`. `CONTRIBUTING.md` and `CLA.md` section 6 describe it. The status is not a required check: it stays pending on
+  Dependabot's pull requests until bots are on its allowlist.
+- Decided 2026-12-22 (F-108): the workflow `.github/workflows/cla.yml` was removed. GitHub blocks its event
+  (`pull_request_target`) in public repositories by default, so every run ended in `startup_failure`, and the action it
+  used is archived. No signature was ever recorded on the branch `cla-signatures`.
 
 ### 13.8 #30 Agent settings and CLAUDE.md **[Exists]**
 
@@ -422,8 +418,8 @@ What they do not cover: section 7.4. The CLA decision is in section 13.7.
 Tracked in F-108. Nothing in the repository can check them.
 
 1. Complete the ruleset on `main` (section 13.6), and create one for tags `v*`, so that only the owner can create them.
-2. Decide the CLA check (section 13.7).
-3. Turn on private vulnerability reporting: `SECURITY.md` and the issue forms send reporters there.
+2. Allowlist bots in CLA Assistant and check that it shows the current `CLA.md`; then `license/cla` can be required.
+3. Private vulnerability reporting: on since 2026-12-22; `SECURITY.md` and the issue forms send reporters there.
 4. Settings, Actions, "Workflow permissions" can be "Read repository contents": every workflow declares its own.
 5. Dependabot alerts; topics.
 6. Keep the six secrets of section 8 valid (certificate and API key expiry; write access of the deploy key). Moving them to

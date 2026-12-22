@@ -144,7 +144,7 @@ Cleanup: F-102, then F-080 (both change `Engine.swift` and `Model.swift`; `model
 in parallel; F-103 (packs, lint, author guide) at any time. Repository: F-106 at any time, its CHANGELOG lines last. The
 path helper of F-100 also touches CleanCore: whichever of F-100 and F-102 merges second rebases. F-107
 (chapters) after all of them. F-108 collects the owner's confirmations and actions and can be answered at any time before
-the tag; its CLA answer decides what happens to `cla.yml`.
+the tag; its CLA answer (2026-12-22) removed `cla.yml`.
 
 ## Orders that cannot change
 
