@@ -205,7 +205,7 @@ import Testing
             #expect(["built-in", "pack"].contains(rule["kind"] as? String ?? ""))
             #expect(rule["error"] is NSNull)
             for e in rule["entries"] as? [[String: Any]] ?? [] {
-                #expect(Set(e.keys) == ["id", "title", "kind", "safety", "paths"])
+                #expect(Set(e.keys) == ["id", "title", "kind", "safety", "paths", "description"])
             }
         }
         let discord = try #require(rules.first { $0["id"] as? String == "discord" })
@@ -217,6 +217,11 @@ import Testing
         #expect(text.stdout.hasPrefix("Rules in run order\n"))
         #expect(text.stdout.contains("discord"))
         #expect(text.stdout.contains("      web-cache"))
+        // An entry's description, for people and for scripts (chapter 11 §2.4).
+        #expect(text.stdout.contains("mvn install"))
+        let maven = try #require(rules.first { $0["id"] as? String == "maven" }?["entries"] as? [[String: Any]])
+        #expect(maven.contains { ($0["description"] as? String)?.contains("mvn install") == true })
+        #expect((discord["entries"] as? [[String: Any]])?.first?["description"] is NSNull)
         #expect(text.stdout.contains("        Library/Caches/com.hnc.Discord.ShipIt\n"))
     }
 

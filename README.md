@@ -88,6 +88,10 @@ fil clean <id|rule>...      # dry run: shows what would move to the Trash or whi
 fil clean <id|rule>... --yes
 fil clean <id|rule>... --json
 
+fil dupes                   # find files of 50 MiB or more with the same content; reads them, moves nothing
+fil dupes <id>...           # dry run: shows which copies would move to the Trash
+fil dupes <id>... --yes
+
 fil rules list              # every rule in run order, built-in and rule packs; also --long, --json
 fil rules lint rules/packs/*.json
 fil rules test rules/packs/discord.json   # what one pack finds here; never moves anything
@@ -113,7 +117,7 @@ Options of `fil scan [DIR]`:
 | `-v`, `--verbose` | timing details and skipped-entry counts |
 | `--no-color` | plain output |
 
-Ctrl-C stops `fil scan`, `fil list` and the scan phase of `fil clean`: nothing is saved, stdout stays empty, and the exit status is 130. A second Ctrl-C ends the process at once.
+Ctrl-C stops `fil scan`, `fil list` and the scan phase of `fil clean` and `fil dupes`: nothing is saved, stdout stays empty, and the exit status is 130. While `fil dupes` compares files, Ctrl-C ends it with the same status and an empty stdout, and nothing is moved. A second Ctrl-C ends the process at once.
 
 `--` ends option parsing: every later argument is a directory.
 
@@ -123,9 +127,11 @@ Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json
 
 Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; a rule pack's id is its rule id and `<pack>/<entry>` selects one entry of it; a project group id selects every folder of that group; name a careful item by its candidate id.
 
-Options of `fil rules`: `fil rules list` takes `--long` (each pack entry with its kind, safety and paths), `--json` and `--no-color`; `fil rules lint <file>...` prints one line per finding (`<file>: <JSON path>: error: <message>` or `warning:`) and exits 1 when there is an error; `fil rules test <file>` takes `--home DIR`, `--json` and `--no-color`, lints the file, then lists what it finds and why other matches are not listed, and never moves anything. Rule packs are JSON files in `rules/packs/`, compiled into `fil`; to write one, see [rules/README.md](rules/README.md).
+Options of `fil dupes [<id>...]`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to move the named copies to the Trash (the default is a dry run). It finds files of at least 50 MiB with the same content and reads them completely to compare them; without an id it only lists. An id is a file id, a group id (every copy that is offered) or `duplicates` (every copy offered in every group). One copy of each group always stays; name the kept one to keep another instead. A file that shares its data with another one (an APFS clone), has more hard links, lies in a git repository or is in use stays.
 
-`fil completion <shell>` takes `zsh`, `bash` or `fish` and prints the completion script on stdout. It completes commands, options, directories, the rule ids of `fil clean` and `<pack>/<entry>` selectors, and the `fil rules` subcommands. For zsh, write it to a file named `_fil` in a directory on your `fpath`; for bash, add `source <(fil completion bash)` to `~/.bashrc`; for fish, write it to `~/.config/fish/completions/fil.fish`. The manual page is `man/fil.1`.
+Options of `fil rules`: `fil rules list` takes `--long` (each pack entry with its kind, safety, description and paths), `--json` and `--no-color`; `fil rules lint <file>...` prints one line per finding (`<file>: <JSON path>: error: <message>` or `warning:`) and exits 1 when there is an error; `fil rules test <file>` takes `--home DIR`, `--json` and `--no-color`, lints the file, then lists what it finds and why other matches are not listed, and never moves anything. Rule packs are JSON files in `rules/packs/`, compiled into `fil`; to write one, see [rules/README.md](rules/README.md).
+
+`fil completion <shell>` takes `zsh`, `bash` or `fish` and prints the completion script on stdout. It completes commands, options, directories, the rule ids of `fil clean` and `<pack>/<entry>` selectors, the word `duplicates` for `fil dupes`, and the `fil rules` subcommands. For zsh, write it to a file named `_fil` in a directory on your `fpath`; for bash, add `source <(fil completion bash)` to `~/.bashrc`; for fish, write it to `~/.config/fish/completions/fil.fish`. The manual page is `man/fil.1`.
 
 `-h` and `--help` work on every command. A command accepts only its own options; anything else is a usage error.
 
@@ -135,17 +141,17 @@ The first line of `fil scan` shows the clone-aware size (each APFS clone family 
 
 `fil scan --porcelain` prints one `key=value` line on stdout: `mode`, `alloc` (du-compatible), `logical`, `files`, `dirs`, `uncertain` (only with `--tolerant-hardlinks`), `cloneaware`, `shared` (not with `--private`) and `unreadable` (folders that could not be read). Fields are only ever appended, never removed, renamed or reordered, so read them by key.
 
-`fil list --json` prints `{"home", "candidates"}`; each candidate has `id`, `rule`, `path`, `bytes`, `safety`, `note`, `removal`, `group` (the id of its project group, else `null`) and `pack` (`null` for built-in rules, else `id`, `entry`, `name`, `kind` and `title` of the rule pack entry). The top-level `groups` lists the project groups, each with `id`, `rule`, `label`, `kind`, `root`, `bytes`, `count` and `daysSinceChange`. `fil clean --json` prints one document at the end, for a dry run and for `--yes`: `dryRun`, `home`, `items`, `leftOut` and `totals`. Each item has `id`, `rule`, `path`, `bytes`, `safety`, `removal`, `argv` (the command for a command removal, else null), `outcome`, `trashPath`, `error`, `group` and `pack`. `totals` has `trashBytes`, `commandBytes`, `handled` and `failed`. Keys are only ever added.
+`fil list --json` prints `{"home", "candidates", "groups"}`; each candidate has `id`, `rule`, `path`, `bytes`, `safety`, `note`, `removal`, `group` (the id of its project group, else `null`) and `pack` (`null` for built-in rules, else `id`, `entry`, `name`, `kind` and `title` of the rule pack entry). The top-level `groups` lists the project groups, each with `id`, `rule`, `label`, `kind`, `root`, `bytes`, `count` and `daysSinceChange`. `fil clean --json` prints one document at the end, for a dry run and for `--yes`: `dryRun`, `home`, `items`, `leftOut` and `totals`. Each item has `id`, `rule`, `path`, `bytes`, `safety`, `removal`, `argv` (the command for a command removal, else null), `outcome`, `trashPath`, `error`, `group` and `pack`. `totals` has `trashBytes`, `commandBytes`, `handled` and `failed`. `fil dupes --json` with an id prints that same document. Without one it prints `home`, `compared` (`files` and `bytes` that were candidates for comparing), `groups` and `skipped` (`path` and `reason`: `changed`, `unreadable` or `cloudOnly`); each group has `id`, `sha256`, `size`, `bytes` (what the offered copies free), `kept` and `files`, and each file `id`, `path`, `bytes`, `added`, `stays` (`null`, `sharesData`, `hardLink`, `inRepository` or `inUse`) and `alsoAt` (its other hard links and clones). Keys are only ever added.
 
 ### Exit status
 
 | Code | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | error: `DIR` or `--home` missing or not a directory, `clean` matches nothing, `fil doctor` finds Full Disk Access missing or unknown, or `fil rules lint` or `fil rules test` finds an error in a pack file |
+| 1 | error: `DIR` or `--home` missing or not a directory, `clean` or `dupes` matches nothing, `dupes` is asked to move every copy of a file or one that has to stay, `fil doctor` finds Full Disk Access missing or unknown, or `fil rules lint` or `fil rules test` finds an error in a pack file |
 | 2 | usage error: unknown command or option, missing or invalid value, more than one `DIR`, `--naive` with `--porcelain`, a `fil completion` shell that is not `zsh`, `bash` or `fish` |
-| 3 | `clean --yes`: one or more items failed (others may have succeeded) |
-| 130 | interrupted with Ctrl-C: `scan`, `list` and the scan phase of `clean` save no snapshot and print nothing on stdout; during `clean --yes` the remaining items were not touched |
+| 3 | `clean --yes`, `dupes --yes`: one or more items failed (others may have succeeded) |
+| 130 | interrupted with Ctrl-C: `scan`, `list` and the scan phase of `clean` and `dupes` save no snapshot and print nothing on stdout; while `dupes` compares, nothing was moved; during a removal (`--yes`) the remaining items were not touched |
 
 ### Full Disk Access
 
@@ -170,7 +176,7 @@ creative and media apps (11), and games, cloud and system items (9).
   selects every entry of a pack and `fil clean discord/web-cache` one entry.
 
 ```sh
-fil rules list --long                      # every rule and every pack entry with its kind, safety and paths
+fil rules list --long                      # every rule and every pack entry with its kind, safety, description and paths
 fil rules lint rules/packs/my-app.json     # check a pack before you open a pull request
 fil rules test rules/packs/my-app.json     # what it finds on this Mac and why other matches are left out
 fil rules schema > rule-pack.schema.json   # the JSON Schema for your editor
@@ -183,7 +189,8 @@ app, open a [rule pack request](https://github.com/productdevbook/fil/issues/new
 
 ## Safety model
 
-- Fil never deletes files itself: it moves them to the Trash. The exception is a few rules (simulators, Go caches, Docker) that run the tool's own removal command; that removal is permanent, cannot be restored from the Trash, and is marked as such (`would run: <command>`) in the dry run.
+- Fil never deletes files itself: it moves them to the Trash. The exception is a few rules (simulators, Go caches, Docker) that run the tool's own removal command; that removal is permanent, cannot be restored from the Trash, and is marked as such in `fil list` (`runs: <command> (permanent)`) and in the dry run (`would run: <command>`).
+- `fil dupes` always keeps one copy of a file. Right before each move it checks that neither the copy nor the kept file has changed since they were compared.
 - Every cleaning rule has a safety level: `safe`, `review`, or `careful`.
 - `fil clean` is a dry run unless you pass `--yes`: it prints what would be moved to the Trash or removed by a tool's command, and changes nothing: no files, no snapshot, no tool-path cache.
 - Rules added in M10, one line each: caches inside app data (found by layout, not by app name); folders marked as caches with a `CACHEDIR.TAG` file; old installers (`.dmg`, `.pkg`, `.zip`, `.xip` in Downloads, added over 30 days ago); large and old files (500 MiB or more, untouched for about 180 days); unused Android system images (no AVD names them). Files found by these rules are review only and never preselected.

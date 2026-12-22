@@ -17,7 +17,7 @@ let mainHelp = """
       0  success
       1  error (doctor: Full Disk Access missing or unknown; rules lint: errors found)
       2  usage error
-      3  clean --yes: one or more items failed
+      3  clean --yes, dupes --yes: one or more items failed
       130  interrupted (Ctrl-C)
 
     Run 'fil help <command>' for details.
@@ -99,6 +99,7 @@ func helpText(for command: String) -> String? {
     case "scan": return scanHelp
     case "list": return listHelp
     case "clean": return cleanHelp
+    case "dupes": return dupesHelp
     case "rules": return rulesHelp
     default: return nil
     }
@@ -215,6 +216,7 @@ func unknownOption(_ option: String, _ command: String) -> Never {
     usageError("unknown option \(option) for 'fil \(command)'")
 }
 
+_ = Sigint.arrived()
 var arguments = Array(CommandLine.arguments.dropFirst())
 guard !arguments.isEmpty else { usageError("missing command") }
 let command = arguments.removeFirst()
@@ -244,6 +246,9 @@ do {
     case "list", "clean":
         if wantsHelp(arguments) { print(helpText(for: command)!); exit(0) }
         try await runCleanup(command, arguments)
+    case "dupes":
+        if wantsHelp(arguments) { print(dupesHelp); exit(0) }
+        try await runDupes(arguments)
     case "rules":
         if wantsHelp(arguments) { print(rulesHelp); exit(0) }
         try await runRules(arguments)

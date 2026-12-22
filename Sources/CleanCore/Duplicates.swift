@@ -363,7 +363,21 @@ extension Duplicates {
     public static func compare(
         _ plan: Plan, light: Bool = false, progress: DuplicateProgress? = nil, cancel: CancelToken? = nil
     ) throws -> Result {
-        try compare(plan, light ? Reading(readers: 1, background: true) : Reading(), progress: progress, cancel: cancel)
+        var reading = light ? Reading(readers: 1, background: true) : Reading()
+        #if DEBUG
+            // For tests of the `fil` binary: the `FIL_TEST_FAULTS` line `sigint-comparing` sends SIGINT before each read
+            // of a whole file and waits (at most 10 s) until the handler has cancelled the run.
+            let faults = ProcessInfo.processInfo.environment["FIL_TEST_FAULTS"] ?? ""
+            if faults.split(separator: "\n").contains("sigint-comparing") {
+                let sent = Atomic<Bool>(false)
+                reading.beforeRead = { _, _ in
+                    if !sent.exchange(true, ordering: .relaxed) { kill(getpid(), SIGINT) }
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    while cancel?.isCancelled == false, ContinuousClock.now < deadline { usleep(1_000) }
+                }
+            }
+        #endif
+        return try compare(plan, reading, progress: progress, cancel: cancel)
     }
 
     static func compare(

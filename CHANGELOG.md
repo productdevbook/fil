@@ -16,7 +16,7 @@ one link (snapshot mode bit 4).
   completely. One copy of each always stays, clones and hard links are never offered as duplicates, and both files are
   checked again right before a copy goes to the Trash (#80).
 - `fil dupes [<id>...]` lists duplicate files and moves the named copies to the Trash, as a dry run unless you pass
-  `--yes`; Ctrl-C stops the comparison (#104).
+  `--yes`; Ctrl-C stops the comparison, and two runs at the same time never move the last copy (#104).
 - Fil.app has a Duplicate files section in the Cleanup tab with its own button and confirmation (#105).
 - The `gradle-extras` pack finds the archives of Gradle's downloaded JDKs and the `unity` pack Unity's package cache,
   both as `review` (#103).
@@ -24,7 +24,8 @@ one link (snapshot mode bit 4).
 
 ### Changed
 
-- `fil list` marks a removal that runs a tool's command as permanent (`runs: <command> (permanent)`) (#104).
+- `fil list` marks a removal that runs a tool's command as permanent (`runs: <command> (permanent)`), and the
+  shown commands quote arguments that a shell would read differently (#104).
 - Fil.app shows each removal's outcome as it happens, has the rule and safety in the Disk Map's hover bar, shows
   "updating after cleanup…", and translates more of its own messages (#105).
 - `fil rules list --long` shows each pack entry's description, and `--json` has it (#104).

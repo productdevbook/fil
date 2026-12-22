@@ -38,6 +38,14 @@
 .Op Fl -timings
 .Op Fl -no-color
 .Nm
+.Cm dupes
+.Op Ar id ...
+.Op Fl -home Ar DIR
+.Op Fl -yes
+.Op Fl -json
+.Op Fl -timings
+.Op Fl -no-color
+.Nm
 .Cm rules list
 .Op Fl -long
 .Op Fl -json
@@ -71,6 +79,8 @@ sizes a directory in on-disk bytes, counting each APFS clone family once.
 and
 .Cm clean
 find and remove caches, build output and other files that can be recreated.
+.Cm dupes
+finds large files with the same content.
 .Pp
 Options and operands can come in any order.
 .Fl h
@@ -130,6 +140,11 @@ Plain output.
 .El
 .It Nm Cm list
 List cleanup candidates in the home folder.
+An item that a tool's own command removes is shown with
+.Dq runs: ,
+the command and
+.Dq (permanent) ;
+the others move to the Trash.
 .Bl -tag -width Ds
 .It Fl -home Ar DIR
 Use
@@ -153,6 +168,9 @@ A rule id selects its safe and review items;
 a rule pack's id is its rule id, and
 .Ar pack Ns / Ns Ar entry
 selects one entry of it;
+a project group id, as
+.Cm list
+prints it, selects every folder of that group;
 name a careful item by its candidate id.
 Most items move to the Trash.
 Some rules run the tool's own removal command, which is permanent;
@@ -172,6 +190,44 @@ Phase and rule timings on standard error.
 .It Fl -no-color
 Plain output.
 .El
+.It Nm Cm dupes Op Ar id ...
+Find files of at least 50 MiB with the same content in the home folder.
+They are read completely to compare them.
+Without an
+.Ar id
+this only lists them.
+An
+.Ar id
+is a file id, a group id (every copy that is offered) or
+.Li duplicates
+(every copy offered in every group).
+With an
+.Ar id
+this is a dry run unless
+.Fl -yes
+is given; copies move to the Trash.
+.Pp
+One copy of each group always stays; name the kept one to keep another instead.
+Files that share their data with another file, have more than one hard link,
+lie in a git repository or are in use are never moved.
+Right before each move
+.Nm
+checks that neither the copy nor the kept file has changed since they were
+compared.
+.Bl -tag -width Ds
+.It Fl -home Ar DIR
+Use
+.Ar DIR
+instead of the home folder.
+.It Fl -yes
+Move the named copies to the Trash.
+.It Fl -json
+Machine-readable output.
+.It Fl -timings
+Phase timings on standard error.
+.It Fl -no-color
+Plain output.
+.El
 .It Nm Cm rules list
 Every rule in run order: the built-in rules and the rule packs compiled into
 .Nm ,
@@ -179,7 +235,7 @@ with each pack's entry count and maintainers.
 A bundled pack that does not validate is shown as invalid and never runs.
 .Bl -tag -width Ds
 .It Fl -long
-Also each pack entry with its kind, safety and path patterns.
+Also each pack entry with its kind, safety, description and path patterns.
 .It Fl -json
 Machine-readable output.
 .It Fl -no-color
@@ -296,7 +352,11 @@ Success.
 .It Li 1
 Error: a directory is missing or not a directory,
 .Cm clean
+or
+.Cm dupes
 matches nothing,
+.Cm dupes
+is asked to move every copy of a file or one that has to stay,
 .Cm doctor
 finds Full Disk Access missing or unknown, or
 .Cm rules lint
@@ -309,7 +369,9 @@ more than one directory,
 an unknown shell for
 .Cm completion .
 .It Li 3
-.Cm clean Fl -yes :
+.Cm clean Fl -yes
+or
+.Cm dupes Fl -yes :
 one or more items failed.
 Others may have succeeded.
 .It Li 130
@@ -318,9 +380,14 @@ Interrupted with Ctrl-C.
 .Cm list
 and the scan phase of
 .Cm clean
+and
+.Cm dupes
 save no snapshot and print nothing on standard output.
-During
-.Cm clean Fl -yes
+While
+.Cm dupes
+compares files, nothing was moved and nothing is printed on standard output.
+During a removal
+.Pq Fl -yes
 the remaining items were not touched.
 .El
 .Sh SEE ALSO

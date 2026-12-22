@@ -606,6 +606,88 @@ struct DuplicateRecheckTests {
         #expect(!f.exists("a") && f.exists("bb"))
     }
 
+    /// Calls `before` when an item is about to move: its checks are done.
+    private struct PausingTrasher: Trasher {
+        let inner: FakeTrasher
+        let before: @Sendable () -> Void
+        func trash(_ url: URL) throws -> URL? {
+            before()
+            return try inner.trash(url)
+        }
+    }
+
+    @Test("two runs at the same time that keep each other's file move only one, and a cancel ends the wait")
+    func eachOtherAtTheSameTime() async throws {
+        let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
+        defer { f.remove(); trashDir.remove() }
+        let home = f.root
+        let content = random(3 * mib)
+        for n in ["a", "bb"] { try f.put(n, content) }
+        let g = try #require(try f.find().groups.first)
+        let first = try #require(g.candidates(moving: ["duplicates:a"]))
+        let second = try #require(g.candidates(moving: ["duplicates:bb"]))
+        let trash = FakeTrasher(trashDir: trashDir.root)
+        typealias Report = (results: [(Candidate, Cleanup.Outcome)], stoppedEarly: Bool)
+        let others = Mutex<[Task<Report, Never>]>([])
+        // The other runs start after the first one has checked that `bb` stays, and get time to move it.
+        let pausing = PausingTrasher(inner: trash) {
+            let done = DispatchSemaphore(value: 0)
+            let waiting = Task.detached {
+                let r = await Cleanup.executeReporting(second, home: home, trasher: trash)
+                done.signal()
+                return r
+            }
+            let cancelled = Task.detached { await Cleanup.executeReporting(second, home: home, trasher: trash) }
+            others.withLock { $0 = [waiting, cancelled] }
+            _ = done.wait(timeout: .now() + 1)
+            cancelled.cancel()
+        }
+        let results = await Cleanup.execute(first, home: home, trasher: pausing)
+        guard case .trashed? = results.first?.1 else { Issue.record("\(results)"); return }
+        let tasks = others.withLock { $0 }
+        try #require(tasks.count == 2)
+        let waited = await tasks[0].value, stopped = await tasks[1].value
+        guard case .failed(.keptCopyChanged)? = waited.results.first?.1 else { Issue.record("\(waited)"); return }
+        #expect(!waited.stoppedEarly && stopped.stoppedEarly && stopped.results.isEmpty)
+        #expect(!f.exists("a") && f.exists("bb") && trash.movedItems.count == 1)
+    }
+
+    @Test("a run that holds duplicates and anything else touches nothing, whatever the order")
+    func mixedRun() async throws {
+        let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
+        defer { f.remove(); trashDir.remove() }
+        let x = random(3 * mib)
+        try f.put("Files/a", x)
+        try f.put("kept/a", x)
+        let g = try #require(try f.find().groups.first)
+        let copy = try #require(g.candidates(moving: ["duplicates:Files/a"]))
+        try #require(copy.count == 1)
+        // The folder of the kept copy: moved after the copy, it would take the last one along.
+        var st = stat()
+        #expect(stat(f.path("kept"), &st) == 0)
+        let folder = Candidate(
+            id: "logs:kept", ruleId: "logs", path: f.path("kept"), bytes: 1, safety: .safe,
+            fileID: FileID(dev: st.st_dev, ino: st.st_ino))
+        let trash = FakeTrasher(trashDir: trashDir.root)
+        for items in [copy + [folder], [folder] + copy] {
+            let seen = Mutex<[String]>([])
+            let r = await Cleanup.executeReporting(items, home: f.root, trasher: trash) { c, _ in
+                seen.withLock { $0.append(c.id) }
+            }
+            #expect(!r.stoppedEarly && r.results.map(\.0.id) == items.map(\.id))
+            #expect(seen.withLock { $0 } == items.map(\.id))
+            for (_, outcome) in r.results {
+                guard case .failed(Cleanup.mixedRun) = outcome else { Issue.record("\(outcome)"); continue }
+            }
+        }
+        #expect(trash.movedItems.isEmpty && f.exists("Files/a") && f.exists("kept/a"))
+        // Each on its own is allowed.
+        for items in [copy, [folder]] {
+            let r = await Cleanup.execute(items, home: f.root, trasher: trash)
+            guard case .trashed? = r.first?.1 else { Issue.record("\(r)"); continue }
+        }
+    }
+
     @Test("a duplicate without a proof, or one that names itself as the kept copy, is never moved")
     func noProof() async throws {
         let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")

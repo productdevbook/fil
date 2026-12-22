@@ -36,7 +36,7 @@ import Testing
     @Test func everyOptionInHelpIsInReadme() throws {
         let snap = try ErrorHandlingTests.tempDir()
         defer { try? FileManager.default.removeItem(atPath: snap) }
-        for command in ["scan", "doctor", "list", "clean", "rules"] {
+        for command in ["scan", "doctor", "list", "clean", "dupes", "rules"] {
             let help = try cli.run([command, "--help"], snapshotDir: snap)
             #expect(help.status == 0)
             let found = Self.options(in: help.stdout)
@@ -55,7 +55,7 @@ import Testing
         let snap = try ErrorHandlingTests.tempDir()
         defer { try? FileManager.default.removeItem(atPath: snap) }
         let main = try cli.run(["--help"], snapshotDir: snap)
-        for command in ["scan", "doctor", "list", "clean", "rules", "completion", "help"] {
+        for command in ["scan", "doctor", "list", "clean", "dupes", "rules", "completion", "help"] {
             #expect(Self.readme.contains("fil \(command)"), "README.md never shows 'fil \(command)'")
         }
         #expect(Self.readme.contains("### Exit status"))
