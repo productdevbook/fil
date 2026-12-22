@@ -543,6 +543,8 @@ argv already ran for an earlier item), `nothingToDo` (`removal == .none`), `fail
 | `interrupted` | `interrupted; the command was stopped` |
 | `keptCopyChanged` | `the copy that would stay changed or is gone; skipped` (§12.10.5) |
 | `sharesData` | `it now shares its data with another file; moving it frees nothing; skipped` (§12.10.5) |
+| `mixedRun` | `duplicates are not removed together with other items; nothing was touched` (§12.10.5) |
+| `duplicatesBusy` | `another run is moving duplicates in this home; skipped` (§12.10.5) |
 | `system(String)` | the system's own, localized text |
 
 Commands are deduplicated by exact argv: a later item with the same argv gets `commandShared`, or the same `failed`
@@ -1168,8 +1170,11 @@ The APFS write counter (`ATTR_CMN_GEN_COUNT`) replaces a second hash. Measured o
 A volume that does not count writes reports 0 and never gets a duplicate offered. The remaining window is that of §7.2;
 the moved file is in the Trash and can be put back.
 
-Texts of `keptCopyChanged` and `sharesData`: §7.1; note `duplicate(of:)`: §3.5. **[Change]** (F-105) Fil.app shows these
-three in English until their strings are in the catalog.
+**[Exists]** (F-104) A run that mixes duplicates with other items touches nothing: every item fails with `mixedRun`. A
+`flock` on the home folder is held from the re-check until the copy has moved, so two runs never move the last two copies;
+a run that does not get it within 30 s (`lockTimeout`) fails the item with `duplicatesBusy`.
+
+Texts of the failures: §7.1; note `duplicate(of:)`: §3.5. Fil.app has them in English and Turkish.
 
 #### 12.10.6 Tests
 

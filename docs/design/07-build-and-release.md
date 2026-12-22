@@ -127,6 +127,8 @@ removes exactly the Trash path `fil` printed, after checking it lies under `~/.T
   5. `fil clean xcode-archives:Library/Developer/Xcode/Archives/x.xcarchive --yes` (by candidate id) moves the
      careful archive to the Trash.
   6. A nonexistent id makes `clean` exit non-zero.
+  7. `fil dupes`: two equal files of 53,000,000 B and one of the same size with another end give one group with the
+     right kept file; its `bytes` == `du -sk` x 1024; the listing, a dry run and a refused run change nothing.
 
 ### 4.3 `scripts/bench.sh`: scan and update times **[Exists]**
 
@@ -357,9 +359,7 @@ edited by hand. Placeholders `@VERSION@` and `@SHA256@` (of the app zip). It ins
 ### 13.4 #25 Script quoting **[Exists]**
 
 Section 11.1, and the comment above `set -uo pipefail` in the verify scripts (section 4). The comment at
-`scripts/verify.sh:350` still names `~/Library/Caches/Fil`; the real default is
-`~/Library/Caches/com.vucod.Fil/snapshots` (chapter 03 §6.1). **[Change]** (#25) Correct it with the next change to that
-file: a wrong path in a safety comment.
+`scripts/verify.sh:350` names the real default, `~/Library/Caches/com.vucod.Fil/snapshots` (chapter 03 §6.1).
 
 ### 13.5 #27 Completions and man page **[Exists]**
 

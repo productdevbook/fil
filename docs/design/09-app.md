@@ -469,6 +469,10 @@ there is nothing else to clean. It starts only by its button.
 - **A run and a confirmation never overlap.** `confirmRemoval` refuses with the `waitForScan` notice while a run is going
   or the view is last-known; `open`, `refresh` and `rescan` do nothing while a removal request is open (today Cmd-R works
   under the sheet).
+- **[Exists] (F-105) The notice names what is in the way** (`AppModel.busyNotice`): `waitForEmptying` while Finder empties
+  the Trash (chapter 10 §11), `waitForCompare` "Wait until the files have been compared." and `waitForCompareStop` "Wait
+  until the comparison has stopped." while duplicates are compared, else the scan texts. It is also the hover help of the
+  disabled Clean… and Move to Trash… buttons.
 - **Fil's own sentences are translated.** "<tool> failed: …" and "interrupted; the command was stopped" become typed
   `Cleanup.Failure` cases, and the reasons for a new scan a typed enum in `SessionPhase`, with `en` and `tr` strings. The
   descriptions of `UpdateFailure` and `LoadFailure` stay English (D7).
@@ -565,7 +569,7 @@ Template `packaging/app/Info.plist.in`, rendered by `scripts/build-app.sh`; `plu
 | `LSMinimumSystemVersion` | `27.0` |
 | `LSApplicationCategoryType` | `public.app-category.utilities` |
 | `NSHumanReadableCopyright` | `Copyright © productdevbook. GPL-3.0.` |
-| `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription` | "Fil reads folder sizes to show where your disk space goes. It never reads file contents." |
+| `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription` | "Fil reads folder sizes to show where your disk space goes. It reads the contents of large files only when you choose Find Duplicates, and they never leave this Mac." |
 | `NSRemovableVolumesUsageDescription`, `NSNetworkVolumesUsageDescription` | same text |
 
 No entitlements file: the app is not sandboxed and uses nothing the hardened runtime restricts (no JIT, no

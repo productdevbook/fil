@@ -231,7 +231,7 @@ alternative and why it was not chosen are there).
      cannot be undone." When the size is unknown: "Fil cannot see inside the Trash without Full Disk Access; Finder
      removes everything in it for good. This cannot be undone."
    - Second paragraph: "Emptying takes as long as the file system needs, about half a minute per million files.
-     Finder does it in the background; you can keep using Fil."
+     Finder does it in the background; you can keep using Fil, but it moves and cleans nothing until Finder is done."
    - Buttons: Cancel (default, Escape) and Empty Trash (destructive role).
 3. **Permission.** Off the main actor: `AEDeterminePermissionToAutomateTarget(finder, AEEventClass("fndr"),
    AEEventID("empt"), askUserIfNeeded: true)` with the target `NSAppleEventDescriptor(bundleIdentifier:
@@ -387,6 +387,11 @@ Answers of 2026-12-22; the open one is in F-108.
   for a size not measured yet.
 - **Stop in flight.** Move to Trash… while a stop is in flight says "Wait until the scan has stopped."
   (`TrashNotice.waitForStop`, `tr` "Tarama durana kadar bekleyin."), not "Wait until the scan has finished…".
+- **[Exists] Nothing moves while Finder empties the Trash.** An item moved there meanwhile could be deleted for good. From
+  the confirmation of Empty Trash until Finder's reply, Move to Trash, Clean and the duplicates' Move to Trash are
+  refused, also in a confirmation that is already open: "Wait until Finder has emptied the Trash; an item moved there now
+  could be deleted for good." (`TrashNotice.waitForEmptying`). Emptying is not sent while a removal runs. An emptying
+  started in Finder itself is not seen.
 
 ## As built
 
