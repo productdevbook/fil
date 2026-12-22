@@ -8,6 +8,8 @@ struct CloneMember {
     let alloc: Int64
     /// The file the family was cloned from: its file id is the clone id.
     let isOriginal: Bool
+    /// The member's own file id, by which an update finds it again (`CloneRegistry.takeCreated`).
+    var fileID: UInt64 = 0
 }
 
 /// Counts each APFS clone family once in the clone-aware size, like `HardlinkRegistry` counts each inode once.
@@ -32,8 +34,19 @@ final class CloneRegistry: @unchecked Sendable {
     private var byDir: RegistryIndex?
     /// Ownerless families that still have members elsewhere; `resolveOrphans` settles them.
     private var orphans = Set<UInt64>()
-    /// Families created during an incremental update by a member that is not the original; see `takeCreated`.
-    private var created: [UInt64]?
+    /// A family that an incremental update met without a record, or whose record it dropped.
+    struct Created {
+        /// The member that made the entry (not the original).
+        var member: UInt64
+        /// Members claimed so far: the ones the update has seen.
+        var claimed: UInt32
+        /// The tree had a record of it, which the update dropped (`forget`) before this one was made.
+        var wasRecorded: Bool
+    }
+    /// Non-nil only during an incremental update; see `takeCreated`.
+    private var created: [UInt64: Created]?
+    /// Families whose record the update dropped (`Created.wasRecorded`).
+    private var forgotten: Set<UInt64> = []
     /// Incremental only: families whose owner or original changed in this update. Only these can have an owner other
     /// than their original, so `preferOriginals` looks at them instead of the table.
     private var touched: Set<UInt64>?
@@ -72,13 +85,17 @@ final class CloneRegistry: @unchecked Sendable {
         for m in members {
             guard let i = table.index(forKey: m.cloneID) else {
                 table[m.cloneID] = Entry(owner: dir, original: m.isOriginal ? dir : -1, alloc: m.alloc)
-                if !m.isOriginal { created?.append(m.cloneID) }
+                if !m.isOriginal && created != nil {
+                    created?[m.cloneID] = Created(
+                        member: m.fileID, claimed: 1, wasRecorded: forgotten.contains(m.cloneID))
+                }
                 byDir?.add(m.cloneID, to: dir)
                 touched?.insert(m.cloneID)
                 counted += m.alloc
                 owned += 1
                 continue
             }
+            if created?.isEmpty == false { created?[m.cloneID]?.claimed += 1 }
             if byDir != nil {
                 // A key when the directory first appears in the entry; a repeated key is harmless.
                 let e = table.values[i]
@@ -111,7 +128,8 @@ final class CloneRegistry: @unchecked Sendable {
     /// whose owner or original changes (`preferOriginals`).
     func beginUpdate() {
         lock.lock()
-        created = []
+        created = [:]
+        forgotten = []
         touched = []
         lock.unlock()
     }
@@ -120,17 +138,18 @@ final class CloneRegistry: @unchecked Sendable {
     func endUpdate() {
         lock.lock()
         created = nil
+        forgotten = []
         touched = nil
         lock.unlock()
     }
 
-    /// The families recorded since `beginUpdate`, and stops recording.
-    func takeCreated() -> [UInt64] {
+    /// The families created by a non-original member since `beginUpdate` or the last call, in family order.
+    func takeCreated() -> [(cloneID: UInt64, family: Created)] {
         lock.lock()
         defer { lock.unlock() }
-        let out = created ?? []
-        created = nil
-        return out
+        let out = created ?? [:]
+        if created != nil { created = [:] }
+        return out.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     func entry(_ cloneID: UInt64) -> Entry? {
@@ -182,6 +201,7 @@ final class CloneRegistry: @unchecked Sendable {
                 }
                 guard hit else { return }  // stale or repeated key
                 touched?.insert(cid)
+                if created != nil { forgotten.insert(cid) }
                 guard table.values[i].owner < 0 else { return }
                 if table.values[i].others.isEmpty {
                     table.remove(at: i)

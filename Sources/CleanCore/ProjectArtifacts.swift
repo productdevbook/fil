@@ -21,7 +21,7 @@ extension Rules {
 
     /// Whether a path relative to home starts in a hidden folder or one of `toolHomes`.
     static func isToolHome(relative: String) -> Bool {
-        let first = relative.prefix { $0 != "/" }
+        guard let first = PathBytes.components(relative).first else { return false }
         return first.hasPrefix(".") || toolHomes.contains(String(first))
     }
 
@@ -80,7 +80,7 @@ extension Rules {
             let path = tree.path(of: i)
             // Never a tool home (§12.6.3), `Library`, or an excluded subtree (the Trash, VMs, packages).
             let rel = ctx.relative(path)
-            if rel == "Library" || rel.hasPrefix("Library/") || isToolHome(relative: rel)
+            if rel == "Library" || PathBytes.isInside(rel, "Library") || isToolHome(relative: rel)
                 || Rules.isExcluded(relative: rel)
             {
                 continue
@@ -154,8 +154,8 @@ extension Rules {
         let nodes = ctx.tree.nodes
         if let repo {
             guard root != repo else { return nodes[repo].name }
-            let inRepo = String(ctx.tree.path(of: root).dropFirst(ctx.tree.path(of: repo).count + 1))
-            return nodes[repo].name + "/" + inRepo
+            let path = ctx.tree.path(of: root)
+            return nodes[repo].name + "/" + (PathBytes.relative(path, to: ctx.tree.path(of: repo)) ?? path[...])
         }
         let parent = Int(nodes[root].parent)
         return parent == 0 ? nodes[root].name : nodes[parent].name + "/" + nodes[root].name
@@ -256,7 +256,10 @@ extension Rules {
                 units.append(
                     Unit(
                         repo: repo, repoPath: repoPath, nodes: chunk,
-                        paths: chunk.map { String(ctx.tree.path(of: $0).dropFirst(repoPath.count + 1)) }))
+                        paths: chunk.map {
+                            let path = ctx.tree.path(of: $0)
+                            return PathBytes.relative(path, to: repoPath).map(String.init) ?? path
+                        }))
             }
         }
 

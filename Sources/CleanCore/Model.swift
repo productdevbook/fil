@@ -227,10 +227,10 @@ public final class RuleContext: @unchecked Sendable {
 
     /// The tree node of an absolute path a tool reported: as given, or after resolving symlinks on both sides.
     func node(absolute path: String) -> Int? {
-        if path.hasPrefix(home + "/") { return tree.node(at: path) }
+        if PathBytes.isInside(path, home) { return tree.node(at: path) }
         let real = resolvedPath(path), realHome = resolvedPath(home)
-        guard real.hasPrefix(realHome + "/") else { return nil }
-        return tree.node(at: home + real.dropFirst(realHome.count))
+        guard let below = PathBytes.relative(real, to: realHome) else { return nil }
+        return tree.node(at: home + "/" + below)
     }
     public func children(of id: Int) -> [Int] { childIndex[id].map(Int.init) }
     public func name(of id: Int) -> String { tree.nodes[id].name }
@@ -238,7 +238,7 @@ public final class RuleContext: @unchecked Sendable {
     func noteSkippedCommands(_ s: [String]) { skippedCommands += s }
 
     func relative(_ path: String) -> String {
-        path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
+        PathBytes.relative(path, to: home).map(String.init) ?? path
     }
 
     func isClaimed(_ path: String) -> Bool { claimant(of: path) != nil }
@@ -246,9 +246,9 @@ public final class RuleContext: @unchecked Sendable {
     /// The rule that claimed `path` or one of its ancestors.
     func claimant(of path: String) -> String? {
         var p = path
-        while p.count > home.count {
+        while p.utf8.count > home.utf8.count {
             if let rule = claimed[p] { return rule }
-            guard let slash = p.lastIndex(of: "/") else { break }
+            guard let slash = p.utf8.lastIndex(of: UInt8(ascii: "/")) else { break }
             p = String(p[..<slash])
         }
         return nil
@@ -283,7 +283,7 @@ public final class RuleContext: @unchecked Sendable {
     ) -> Candidate? {
         let path = tree.path(of: id)
         let bytes = tree.nodes[id].totalAlloc
-        guard bytes >= minBytes, path.hasPrefix(home + "/"), !isClaimed(path) else { return nil }
+        guard bytes >= minBytes, PathBytes.isInside(path, home), !isClaimed(path) else { return nil }
         if generic, Rules.isExcluded(relative: relative(path)) || holdsExcluded(node: id) { return nil }
         // Info-only candidates (the Trash) may contain claimed ones; anything removable must not.
         if case .none = removal {} else if claimedAncestors[path] != nil { return nil }
@@ -314,7 +314,7 @@ public final class RuleContext: @unchecked Sendable {
     func claim(_ path: String, rule: String) {
         if claimed[path] == nil { claimed[path] = rule }
         var p = (path as NSString).deletingLastPathComponent
-        while p.count > home.count, claimedAncestors[p] == nil {
+        while p.utf8.count > home.utf8.count, claimedAncestors[p] == nil {
             claimedAncestors[p] = rule
             p = (p as NSString).deletingLastPathComponent
         }
@@ -326,7 +326,7 @@ public final class RuleContext: @unchecked Sendable {
     func makeFile(
         rule: String, path: String, bytes: Int64, fileID: FileID, safety: Safety, note: CandidateNote? = nil
     ) -> Candidate? {
-        guard bytes >= 1 << 20, path.hasPrefix(home + "/"), !isClaimed(path),
+        guard bytes >= 1 << 20, PathBytes.isInside(path, home), !isClaimed(path),
             !Rules.isExcluded(relative: relative(path))
         else { return nil }
         guard isSameRegularFile(path, fileID), !inUse(path), !isInPackage(path) else { return nil }

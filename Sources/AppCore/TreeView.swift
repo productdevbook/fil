@@ -158,9 +158,9 @@ public struct TreeView: Sendable, MapSource {
     public func node(at path: String) -> Int32? {
         let base = rootPath == "/" ? "" : rootPath
         if path == rootPath { return 0 }
-        guard path.hasPrefix(base + "/") else { return nil }
+        guard let below = PathBytes.relative(path, to: base) else { return nil }
         var cur: Int32 = 0
-        for comp in path.dropFirst(base.count + 1).split(separator: "/") {
+        for comp in PathBytes.components(below) {
             guard let next = children(of: cur).first(where: { nodes[Int($0)].name == comp }) else { return nil }
             cur = next
         }

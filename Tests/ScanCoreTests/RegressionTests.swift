@@ -111,6 +111,42 @@ struct UpdateFailureTests {
         }
     }
 
+    @Test("rootReplaced: another folder was renamed to the root's path")
+    func rootReplaced() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("r/a", bytes: 5000)
+                try f.mk("new/a", bytes: 90_000)
+                let tree = try loadedTree(f.path("r"), in: dir)
+                try f.move("r", to: "old")
+                try f.move("new", to: "r")
+                guard case .rootReplaced? = failure(Incremental.update(tree)) else {
+                    Issue.record("expected rootReplaced")
+                    return
+                }
+                #expect(UpdateFailure.rootReplaced.description == "root replaced by another folder")
+            }
+        }
+    }
+
+    @Test("a root renamed away while the update reads its folders fails the update")
+    func rootLostDuringUpdate() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("r/a/x", bytes: 5000)
+                let tree = try loadedTree(f.path("r"), in: dir)
+                try f.mk("r/a/y", bytes: 5000)
+                var o = ScanOptions()
+                o.faults.renameBeforeOpen[f.path("r/a")] = [f.path("r"), f.path("old")]
+                switch failure(Incremental.update(tree, options: o)) {
+                case .rootUnreadable(let e)?: #expect(e == ENOENT)
+                case .historyGap?: break  // fseventsd lost part of its log (#51)
+                case let other: Issue.record("expected rootUnreadable, got \(String(describing: other))")
+                }
+            }
+        }
+    }
+
     @Test("volumeChanged: the tree remembers another volume, or none")
     func volumeChanged() throws {
         try withSnapshotDir { dir in

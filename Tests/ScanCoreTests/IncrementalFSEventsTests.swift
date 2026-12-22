@@ -1,5 +1,6 @@
+import Darwin
 import Foundation
-import ScanCore
+@testable import ScanCore
 import Testing
 import TestSupport
 
@@ -171,6 +172,27 @@ let scenarios: [Scenario] = [
         setup: { f in
             try f.mk("x/a", bytes: 300_000); try f.clone("x/a", to: "y/b"); try f.mkdir("w")
         }, change: { f in try f.move("x/a", to: "w/a") }),
+    // `/` and the first scalar of these names are one `Character`: directly under the root and one level down.
+    Scenario(
+        "names that start with a joining scalar",
+        setup: { f in
+            try f.mkdir("sub")
+            for name in joiningNames {
+                try #require(Darwin.mkdir(f.root + "/" + name, 0o755) == 0)
+                try #require(Darwin.mkdir(f.root + "/sub/" + name, 0o755) == 0)
+            }
+        },
+        change: { f in
+            for name in joiningNames {
+                for folder in ["/", "/sub/"] {
+                    let fd = open(f.root + folder + name + "/file", O_WRONLY | O_CREAT, 0o644)
+                    try #require(fd >= 0)
+                    let bytes = [UInt8](repeating: 1, count: 100_000)
+                    try #require(write(fd, bytes, bytes.count) == bytes.count)
+                    close(fd)
+                }
+            }
+        }),
 ]
 
 extension Fixture {
@@ -413,8 +435,8 @@ struct IncrementalFSEventsTests {
                     // FSEvents keeps no Mount event in its history: the update finds the mount in the mount table.
                     guard image.attach(at: f.path("mnt")) else { try Test.cancel("hdiutil attach failed") }
                     let mounted = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
-                    guard case .success = Incremental.update(mounted) else {
-                        Issue.record("update after mount failed")
+                    if case .failure(let why) = Incremental.update(mounted) {
+                        Issue.record("update after mount failed: \(why)")
                         return
                     }
                     let full = try Scanner.scan(f.root)
@@ -434,8 +456,8 @@ struct IncrementalFSEventsTests {
                     image.detach()
                     let unmounted = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
                     #expect(unmounted.mountPoints == [MountPoint(parent: 0, name: "mnt")])
-                    guard case .success = Incremental.update(unmounted) else {
-                        Issue.record("update after unmount failed")
+                    if case .failure(let why) = Incremental.update(unmounted) {
+                        Issue.record("update after unmount failed: \(why)")
                         return
                     }
                     let fullAfter = try Scanner.scan(f.root)
@@ -553,13 +575,9 @@ struct IncrementalFSEventsTests {
                 try f.move("t", to: "t.old")
                 try f.mk("t/b", bytes: 10_000)
                 let tree = try #require(Snapshot.load(rootPath: root, privateSize: false, in: dir).tree)
-                switch Incremental.update(tree) {
-                case .failure(let why):
-                    // RootChanged: a full scan follows.
-                    if case .historyUntrusted = why {} else { Issue.record("unexpected failure: \(why)") }
-                case .success(let report):
-                    #expect(report.treeChanged, "\(report)")
-                    #expect(Totals(tree) == Totals(try Scanner.scan(root)), "replaced root: \(Totals(tree))")
+                guard case .failure(.rootReplaced) = Incremental.update(tree) else {
+                    Issue.record("expected rootReplaced")
+                    return
                 }
             }
         }
@@ -641,6 +659,99 @@ struct IncrementalFSEventsTests {
                     #expect(Totals(tree) == Totals(full))
                 }
             }
+        }
+    }
+
+    @Test(
+        "a skipped mount point alone does not make an update change the tree: up to date, and the snapshot advances",
+        .enabled(if: DiskImage.isAvailable, "hdiutil is not available"))
+    func idleMount() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with("mount") { f in
+                try withImage { image in
+                    try f.mk("keep", bytes: 20_000)
+                    try f.mk("linked", bytes: 30_000)
+                    try f.link("linked", to: "other/link")
+                    try f.mk("twin", bytes: 40_000)
+                    try f.clone("twin", to: "other/clone")
+                    try f.mkdir("mnt")
+                    guard image.attach(at: f.path("mnt")) else { try Test.cancel("hdiutil attach failed") }
+                    var options = ScanOptions()
+                    options.largeFileMin = 16_384
+                    try Snapshot.save(try Scanner.scan(f.root, options: options), in: dir)
+                    var tree = try #require(Snapshot.load(rootPath: f.root, options: options, in: dir).tree)
+                    var report = UpdateReport()
+                    // The fixture's own creation may be numbered late: the first updates can see events for it.
+                    for _ in 0..<10 {
+                        guard case .success(let r) = Incremental.update(tree, options: options) else {
+                            Issue.record("update failed")
+                            return
+                        }
+                        report = r
+                        if !report.treeChanged { break }
+                        try Snapshot.save(tree, in: dir)
+                        tree = try #require(Snapshot.load(rootPath: f.root, options: options, in: dir).tree)
+                    }
+                    #expect(!report.treeChanged, "\(report)")
+                    #expect(report.dirsRead == 1 && report.dirsUnchanged == 1, "\(report)")
+                    #expect(Totals(tree) == Totals(try Scanner.scan(f.root, options: options)))
+                    #expect(Snapshot.advance(tree, in: dir))
+
+                    // What the re-read finds without any event still is a change.
+                    try f.append("keep", bytes: 50_000)
+                    var found = UpdateReport()
+                    #expect(Incremental.applyTracked([], to: tree, options: options, report: &found) == nil)
+                    #expect(found.treeChanged, "\(found)")
+                    #expect(Totals(tree) == Totals(try Scanner.scan(f.root, options: options)))
+                }
+            }
+        }
+    }
+
+    @Test("a file made while an update waits for its history, then hard-linked, is not counted twice")
+    func createdWhileWaiting() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("a/old", bytes: 5000)
+                try f.mkdir("b")
+                try Snapshot.save(try Scanner.scan(f.root), in: dir)
+                let tree = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
+                var options = ScanOptions()
+                options.faults.history.beforeBarrier = { try? f.mk("a/new", bytes: 60_000) }
+                switch Incremental.update(tree, options: options) {
+                case .failure(.historyGap): return  // fseventsd lost part of its log (#51)
+                case .failure(let why):
+                    Issue.record("update failed: \(why)")
+                    return
+                case .success: break
+                }
+                var st = stat()
+                try #require(lstat(f.path("a/new"), &st) == 0)
+                let born = Int64(st.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_birthtimespec.tv_nsec)
+                #expect(tree.scanStart > born, "the next update must take the file for an old one")
+                #expect(Totals(tree) == Totals(try Scanner.scan(f.root)))
+
+                try f.link("a/new", to: "b/link")
+                switch Incremental.update(tree) {
+                case .success: #expect(Totals(tree).sameRoot(as: Totals(try Scanner.scan(f.root))))
+                case .failure(.unattributedHardLink), .failure(.historyGap): break  // a full scan follows
+                case .failure(let why): Issue.record("update failed: \(why)")
+                }
+            }
+        }
+    }
+
+    @Test("a full scan's cutoff for new files is not before its event id")
+    func scanStartAfterEventId() throws {
+        try Fixture.with { f in
+            try f.mk("a/old", bytes: 5000)
+            var options = ScanOptions()
+            options.faults.afterEventId = { try? f.mk("a/new", bytes: 100) }
+            let tree = try Scanner.scan(f.root, options: options)
+            var st = stat()
+            try #require(lstat(f.path("a/new"), &st) == 0)
+            let born = Int64(st.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_birthtimespec.tv_nsec)
+            #expect(tree.scanStart > born)
         }
     }
 

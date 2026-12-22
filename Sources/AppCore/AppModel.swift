@@ -370,7 +370,7 @@ public final class AppModel {
     }
 
     private static func contains(_ root: String, _ path: String) -> Bool {
-        root == "/" || path == root || path.hasPrefix(root + "/")
+        root == "/" || path == root || PathBytes.isInside(path, root)
     }
 
     /// Runs `body` as one scan chain: the Trash is measured and the free space read when the last chain ends.

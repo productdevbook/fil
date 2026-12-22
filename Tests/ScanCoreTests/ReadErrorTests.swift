@@ -413,6 +413,62 @@ struct IncompleteTests {
     }
 }
 
+/// A privacy (TCC) denial: `open` fails with `EPERM` while the permissions allow the read, and granting Full Disk Access
+/// changes no file, so no event tells an update.
+@Suite("A folder that can be opened again without an event")
+struct ReopenedTests {
+    @Test("it is read by the next update; while it stays denied nothing is walked and the tree is unchanged")
+    func regainedAccess() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("x/priv/deep/a", bytes: 100_000)
+                try f.mk("x/b", bytes: 5000)
+                let denied = faulty { $0.open[f.path("x/priv")] = EPERM }
+                try Snapshot.save(try Scanner.scan(f.root, options: denied), in: dir)
+                let tree = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
+                let priv = try #require(tree.node(at: f.path("x/priv")))
+                #expect(tree.nodes[priv].unreadable)
+
+                var report = UpdateReport()
+                #expect(Incremental.applyTracked([], to: tree, options: denied, report: &report) == nil)
+                #expect(!report.treeChanged, "\(report)")
+                // Its parent's listing shows it as allowed; that alone does not make it readable.
+                let event = EventHistory.Event(path: f.path("x"), mustScanSubDirs: false)
+                #expect(Incremental.applyTracked([event], to: tree, options: denied, report: &report) == nil)
+                #expect(report.dirsRead == 1 && report.subtreesScanned == 0, "\(report)")
+                #expect(tree.nodes[priv].unreadable)
+
+                report = UpdateReport()
+                #expect(Incremental.applyTracked([], to: tree, options: ScanOptions(), report: &report) == nil)
+                #expect(report.treeChanged)
+                #expect(!tree.nodes.contains { !$0.isDead && $0.unreadable })
+                #expect(Totals(tree) == Totals(try Scanner.scan(f.root)))
+                #expect(tree.root.totalAlloc == f.duBytes())
+            }
+        }
+    }
+
+    @Test("a folder an update found denied is tried again by the next one, also after the tree was compacted")
+    func deniedByUpdate() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("gone/a", bytes: 1000)
+                try f.mk("x/priv/a", bytes: 100_000)
+                let tree = try Scanner.scan(f.root)
+                try f.remove("gone")
+                let denied = faulty { $0.open[f.path("x/priv")] = EPERM }
+                var report = UpdateReport()
+                let events = ["", "x/priv"].map { EventHistory.Event(path: f.path($0), mustScanSubDirs: false) }
+                #expect(Incremental.applyTracked(events, to: tree, options: denied, report: &report) == nil)
+                #expect(tree.nodes[try #require(tree.node(at: f.path("x/priv")))].unreadable)
+                try Snapshot.save(tree, in: dir)  // compacts: ids move
+                #expect(Incremental.applyTracked([], to: tree, options: ScanOptions(), report: &report) == nil)
+                #expect(Totals(tree) == Totals(try Scanner.scan(f.root)))
+            }
+        }
+    }
+}
+
 @Suite("A folder that disappears during a scan (#34)")
 struct GoneDuringScanTests {
     @Test("a full scan drops it: not unreadable, still counted in openErrors")

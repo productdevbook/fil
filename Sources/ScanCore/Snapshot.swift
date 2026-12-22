@@ -16,10 +16,12 @@ public enum Snapshot {
     /// mode bit 2 with the must-understand `folderFacts` section (F-070), mode bit 3 with the must-understand
     /// `largeFiles` section (F-071).
     /// Directory names that are not UTF-8 go in a must-understand section (`rawNames`), present only when there are any.
+    /// 7: the required `linkDirs` section. An older file does not say which folders held hard links, nor when its
+    /// folders were read.
     /// Older versions are not read: a full scan rebuilds what they lack.
-    private static let version: UInt32 = 6
+    private static let version: UInt32 = 7
 
-    /// Body sections of format 6. Each payload must be read exactly to its end. A reader skips an unknown tag without
+    /// Body sections since format 6. Each payload must be read exactly to its end. A reader skips an unknown tag without
     /// the `mustUnderstand` bit (optional data added later, such as the full scan's statistics) and rejects the file
     /// for an unknown tag with it (data a reader must not ignore). `nodes` comes first, as the others refer to its ids.
     /// Every known section appears exactly once.
@@ -48,6 +50,9 @@ public enum Snapshot {
         /// `alloc` i64 · `logical` i64 · `fileID` u64 · `cloneID` u64 · flags u8 (bit 0 `sharesAllBlocks`) · `links` u32 ·
         /// `modified` i64 · `accessed` i64 · `added` i64. Present exactly when the mode byte has bit 3.
         case largeFiles = 0x8000_0009
+        /// Must be understood, required (format 7): `DiskTree.listedUntil` i64, then `DiskTree.linkDirs`: count u32,
+        /// then `dir` i32 · `modified` i64 · flags u8 (bit 0 `watched`) each.
+        case linkDirs = 0x8000_000A
         static let mustUnderstand: UInt32 = 0x8000_0000
     }
 
@@ -111,21 +116,24 @@ public enum Snapshot {
 
     // Header layout: magic u32 | version u32 | mode u8 | rootDev i32 | eventId u64 | scanStart i64 |
     // uncertainBytes i64 | volumeUUID | rootPath | aliases | sections (nodes, hard links, clone families,
-    // mount points, folder identities if known, folder facts, large files if recorded, stats if known, raw names if
-    // any, end).
+    // mount points, folder identities if known, folder facts, link folders, large files if recorded, stats if known, raw
+    // names if any, end).
     // Chapter 03 §6.2 and §6.5.
     private static let eventIdOffset = 13
 
     /// Records a new event id and scan start in an existing snapshot without rewriting the tree.
     /// Valid only when the tree is unchanged since it was loaded or saved. Returns false if the file
-    /// is missing or not ours, or an update changed the tree (a mount or unmount changes it without an event);
-    /// the caller then does a full `save`.
+    /// is missing or not ours, another process replaced it since (its event id is not the one this tree was loaded or
+    /// saved with: that file may hold an older tree, and moving its id would skip the changes in between), or an update
+    /// changed the tree (a mount or unmount changes it without an event); the caller then does a full `save`.
+    /// No lock is needed between the check and the write: `save` replaces the file by a rename, so a file that passed the
+    /// check is either still the current one or no longer reachable. Two `advance`s of one file each found it unchanged.
     public static func advance(_ tree: DiskTree, in directory: URL? = nil) -> Bool {
-        guard !tree.changedSinceSave else { return false }
+        guard !tree.changedSinceSave, let savedEventId = tree.savedEventId else { return false }
         let fd = open(url(for: tree, in: directory).path, O_RDWR)
         guard fd >= 0 else { return false }
         defer { close(fd) }
-        var head = [UInt8](repeating: 0, count: eventIdOffset)
+        var head = [UInt8](repeating: 0, count: eventIdOffset + 8)
         guard pread(fd, &head, head.count, 0) == head.count else { return false }
         var w = Writer()
         defer { w.free() }
@@ -135,13 +143,17 @@ public enum Snapshot {
             modeByte(
                 privateSize: tree.privateSize, crossDevices: tree.crossDevices, largeFiles: tree.largeFileMin != nil))
         guard Array(w.bytes) == Array(head[0..<9]) else { return false }
+        let stored = head.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: eventIdOffset, as: UInt64.self) }
+        guard UInt64(littleEndian: stored) == savedEventId else { return false }
         var f = Writer()
         defer { f.free() }
         f.put(tree.eventId)
         f.put(tree.scanStart)
         // One 16-byte pwrite inside the first page: no temp file, no copy of the tree.
         let field = f.bytes
-        return pwrite(fd, field.baseAddress, field.count, off_t(eventIdOffset)) == field.count
+        guard pwrite(fd, field.baseAddress, field.count, off_t(eventIdOffset)) == field.count else { return false }
+        tree.savedEventId = tree.eventId
+        return true
     }
 
     /// The tree is owned by this call until it returns (`DiskTree` concurrent access).
@@ -233,6 +245,16 @@ public enum Snapshot {
         }
         w.end(section)
 
+        section = w.begin(.linkDirs)
+        w.put(tree.listedUntil)
+        w.put(UInt32(tree.linkDirs.count))
+        for (id, folder) in tree.linkDirs {
+            w.put(id)
+            w.put(folder.modified)
+            w.put(UInt8(folder.watched ? 1 : 0))
+        }
+        w.end(section)
+
         if let min = tree.largeFileMin {
             section = w.begin(.largeFiles)
             w.put(min)
@@ -279,6 +301,7 @@ public enum Snapshot {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         tree.changedSinceSave = false
+        tree.savedEventId = tree.eventId
         t.lap("write")
     }
 
@@ -372,7 +395,7 @@ public enum Snapshot {
             let uncertainBytes = r.get(Int64.self)
             let uuid = r.getString()
             let storedRoot = r.getString()
-            guard r.ok else { return .failure(.corrupt) }
+            guard r.ok, uncertainBytes <= SizeSum.limit else { return .failure(.corrupt) }
             guard storedRoot == rootPath else { return .failure(.otherRoot) }
             let aliasCount = Int(r.get(UInt32.self))
             guard r.ok, aliasCount <= (raw.count - r.offset) / 8 else { return .failure(.corrupt) }
@@ -391,6 +414,8 @@ public enum Snapshot {
             var mountPoints: [MountPoint] = []
             var stats: (ScanStats, start: Int64)?
             var rawNames: [Int32: [UInt8]] = [:]
+            var linkDirs: [Int32: LinkFolder] = [:]
+            var listedUntil: Int64 = 0
             var largeFiles: [LargeFile] = []
             var storedLargeFileMin: Int64?
             var seen = Set<UInt32>()
@@ -426,6 +451,9 @@ public enum Snapshot {
                 case .rawNames: ok = r.getRawNames(into: &rawNames, nodeCount: nodes.count)
                 case .fileIDs: ok = r.getFileIDs(into: &nodes)
                 case .folderFacts: ok = r.getFolderFacts(into: &nodes)
+                case .linkDirs:
+                    listedUntil = r.get(Int64.self)
+                    ok = r.getLinkDirs(into: &linkDirs, nodeCount: nodes.count)
                 case .largeFiles:
                     storedLargeFileMin = r.get(Int64.self)
                     ok = r.getLargeFiles(into: &largeFiles, nodeCount: nodes.count)
@@ -434,7 +462,7 @@ public enum Snapshot {
                 guard ok, r.ok, r.offset == sectionEnd else { return .failure(.corrupt) }
                 t.lap("\(section)")
             }
-            let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints, .folderFacts]
+            let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints, .folderFacts, .linkDirs]
             guard r.ok, required.allSatisfy({ seen.contains($0.rawValue) }) else { return .failure(.corrupt) }
             // The section is there exactly when mode bit 3 says so (checked above against `largeFileMin`).
             guard (storedLargeFileMin != nil) == (largeFileMin != nil) else { return .failure(.corrupt) }
@@ -445,12 +473,15 @@ public enum Snapshot {
                 hardlinks: HardlinkRegistry(table, index: RegistryIndex(pairs: linkPairs)),
                 clones: CloneRegistry(families, index: RegistryIndex(pairs: familyPairs)), aliases: aliases,
                 mountPoints: mountPoints)
+            tree.savedEventId = eventId
             tree.uncertainBytes = max(uncertainBytes, 0)
             tree.stats = stats?.0 ?? ScanStats()
             tree.fullScanStart = stats?.start
             tree.rawNames = rawNames
             tree.largeFileMin = largeFileMin
             tree.largeFiles = largeFiles
+            tree.linkDirs = linkDirs
+            tree.listedUntil = listedUntil
             tree.computeTotals()
             t.lap("computeTotals")
             return .success(tree)
@@ -515,10 +546,28 @@ private struct Writer {
     func free() { Darwin.free(base) }
 }
 
+/// A checked sum of stored sizes. A damaged size must make the file `corrupt`, not trap later where the engine adds sizes
+/// up. The limit leaves room for what an update adds. Only sparse files can have logical sizes
+/// beyond 4 EiB; a folder with such ones gets a full scan every time.
+private struct SizeSum {
+    static let limit = Int64.max / 2
+    private var total: Int64 = 0
+
+    /// False when `v` is negative or the sum passes the limit.
+    mutating func add(_ v: Int64) -> Bool {
+        guard v >= 0, v <= Self.limit - total else { return false }
+        total += v
+        return true
+    }
+}
+
 private struct Reader {
     let raw: UnsafeRawBufferPointer
     var offset = 0
     var ok = true
+    /// Sums over the directories, the hard-link entries and the clone families: an update moves the sizes of the last two
+    /// into directories.
+    private var alloc = SizeSum(), logical = SizeSum(), files = SizeSum(), cloneAware = SizeSum()
 
     init(_ raw: UnsafeRawBufferPointer) { self.raw = raw }
 
@@ -561,6 +610,9 @@ private struct Reader {
             guard let n = getNode(), i == 0 ? n.parent == -1 : (n.parent >= 0 && Int(n.parent) < i) else {
                 return false
             }
+            guard alloc.add(n.ownAlloc), logical.add(n.ownLogical), files.add(n.ownFiles),
+                cloneAware.add(n.ownCloneAware)
+            else { return false }
             nodes.append(n)
         }
         return true
@@ -581,6 +633,7 @@ private struct Reader {
             var e = HardlinkRegistry.Entry(
                 owner: get(Int32.self), alloc: get(Int64.self),
                 logical: get(Int64.self), cloneAware: get(Int64.self))
+            guard alloc.add(e.alloc), logical.add(e.logical), cloneAware.add(e.cloneAware) else { return false }
             let others = Int(get(UInt32.self))
             guard ok, e.owner >= 0, e.owner < count, others <= count, others <= (raw.count - offset) / 4 else {
                 return false
@@ -607,6 +660,7 @@ private struct Reader {
         for _ in 0..<cloneCount {
             let cid = get(UInt64.self)
             var e = CloneRegistry.Entry(owner: get(Int32.self), original: get(Int32.self), alloc: get(Int64.self))
+            guard cloneAware.add(e.alloc) else { return false }
             let others = Int(get(UInt32.self))
             guard ok, e.owner >= 0, e.owner < count, e.original >= -1, e.original < count,
                 others <= (raw.count - offset) / 4
@@ -661,12 +715,30 @@ private struct Reader {
         return true
     }
 
+    /// `listedUntil` is read by the caller; then count u32, and `dir` i32 (each once), `modified` i64 (any value: it is only compared) and flags u8.
+    mutating func getLinkDirs(into dirs: inout [Int32: LinkFolder], nodeCount count: Int) -> Bool {
+        let n = Int(get(UInt32.self))
+        guard ok, n <= count, n <= (raw.count - offset) / 13 else { return false }
+        dirs.reserveCapacity(n)
+        for _ in 0..<n {
+            let id = get(Int32.self)
+            let modified = get(Int64.self)
+            let flags = get(UInt8.self)
+            guard ok, id >= 0, id < count, flags & ~1 == 0,
+                dirs.updateValue(LinkFolder(modified: modified, watched: flags & 1 != 0), forKey: id) == nil
+            else { return false }
+        }
+        return true
+    }
+
     /// `largeFileMin` is read by the caller; then count u32 and the records of `Snapshot.Section.largeFiles`. Every
     /// node of a snapshot is live, so `dir` must only be a node id. At least 69 bytes per record.
     mutating func getLargeFiles(into files: inout [LargeFile], nodeCount count: Int) -> Bool {
         let n = Int(get(UInt32.self))
         guard ok, n <= (raw.count - offset) / 69 else { return false }
         files.reserveCapacity(n)
+        // Cleanup adds these up. Sums of their own: a multiply-linked file is recorded in every folder that lists it.
+        var allocSum = SizeSum(), logicalSum = SizeSum()
         for _ in 0..<n {
             let dir = get(Int32.self)
             let name = getString()
@@ -681,7 +753,7 @@ private struct Reader {
             let added = get(Int64.self)
             // A name is one path component: never empty, `.`, `..` or with a `/` (cleanup joins it to its folder's path).
             guard ok, dir >= 0, dir < count, !name.isEmpty, name != ".", name != "..", !name.utf8.contains(0x2F),
-                flags & ~1 == 0
+                flags & ~1 == 0, allocSum.add(alloc), logicalSum.add(logical)
             else { return false }
             files.append(
                 LargeFile(

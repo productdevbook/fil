@@ -390,9 +390,8 @@ extension Cleanup {
     private static func withParent<T>(
         of path: String, home: String, homeDev: dev_t, _ body: (Int32, String) -> T?
     ) -> T? {
-        guard path.hasPrefix(home + "/") else { return nil }
-        let components = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init)
+        guard let below = PathBytes.relative(path, to: home) else { return nil }
+        let components = PathBytes.components(below).map(String.init)
         guard let last = components.last, !components.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         var fd = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { return nil }
@@ -432,11 +431,10 @@ extension Cleanup {
     static func stillSameUserCache(
         path: String, root: String?, homeDev: dev_t, id: FileID, isFile: Bool, uid: uid_t = getuid()
     ) -> Bool {
-        guard let root, root.hasPrefix("/"), !root.hasSuffix("/"), !isFile, path.hasPrefix(root + "/"),
-            id.dev == homeDev
+        guard let root, root.hasPrefix("/"), !root.hasSuffix("/"), !isFile,
+            let below = PathBytes.relative(path, to: root), id.dev == homeDev
         else { return false }
-        let components = path.dropFirst(root.count + 1).split(separator: "/", omittingEmptySubsequences: false)
-            .map(String.init)
+        let components = PathBytes.components(below, omittingEmpty: false).map(String.init)
         guard components.count == 2, let owner = components.first, let last = components.last,
             !owner.isEmpty, owner != ".", owner != "..", UserCaches.metalCaches.contains(last)
         else { return false }
