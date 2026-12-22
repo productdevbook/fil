@@ -183,7 +183,7 @@ app, open a [rule pack request](https://github.com/productdevbook/fil/issues/new
 
 ## Safety model
 
-- Fil never deletes files itself: it moves them to the Trash. The exception is a few rules (simulators, Go caches, Docker) that run the tool's own removal command; that removal is permanent, cannot be restored from the Trash, and is marked as such (`would run: <command>`) in the dry run.
+- Fil never deletes files itself: it moves them to the Trash. The exception is a few rules (simulators, Go caches, Docker) that run the tool's own removal command; that removal is permanent, cannot be restored from the Trash, and is marked as such in `fil list` (`runs: <command> (permanent)`) and in the dry run (`would run: <command>`).
 - Every cleaning rule has a safety level: `safe`, `review`, or `careful`.
 - `fil clean` is a dry run unless you pass `--yes`: it prints what would be moved to the Trash or removed by a tool's command, and changes nothing: no files, no snapshot, no tool-path cache.
 - Rules added in M10, one line each: caches inside app data (found by layout, not by app name); folders marked as caches with a `CACHEDIR.TAG` file; old installers (`.dmg`, `.pkg`, `.zip`, `.xip` in Downloads, added over 30 days ago); large and old files (500 MiB or more, untouched for about 180 days); unused Android system images (no AVD names them). Files found by these rules are review only and never preselected.

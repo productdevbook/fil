@@ -241,8 +241,9 @@ func runRulesTest(_ arguments: [String]) async throws {
     if result.candidates.isEmpty {
         print("\n" + UI.bold(pack.name) + UI.dim("  no candidates · \(pack.id)\(packAttribution(pack))"))
     } else {
-        printSection(
+        let lines = sectionLines(
             pack.id, title: pack.name, explanation: pack.summary.en, pack: pack, result.candidates, expand: true)
+        for line in lines { print(line) }
     }
     if !result.misses.isEmpty {
         print("\n" + UI.bold("Not listed"))

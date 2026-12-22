@@ -130,6 +130,11 @@ Plain output.
 .El
 .It Nm Cm list
 List cleanup candidates in the home folder.
+An item that a tool's own command removes is shown with
+.Dq runs: ,
+the command and
+.Dq (permanent) ;
+the others move to the Trash.
 .Bl -tag -width Ds
 .It Fl -home Ar DIR
 Use
@@ -153,6 +158,9 @@ A rule id selects its safe and review items;
 a rule pack's id is its rule id, and
 .Ar pack Ns / Ns Ar entry
 selects one entry of it;
+a project group id, as
+.Cm list
+prints it, selects every folder of that group;
 name a careful item by its candidate id.
 Most items move to the Trash.
 Some rules run the tool's own removal command, which is permanent;

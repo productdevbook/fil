@@ -36,7 +36,7 @@ private let helpOption = OptionSpec("-h", "--help", "show help")
 private let versionOption = OptionSpec("-V", "--version", "print the version")
 
 /// `'text'` for a POSIX-style shell (zsh, bash).
-private func shQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+func shQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
 // MARK: zsh
 

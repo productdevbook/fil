@@ -24,7 +24,8 @@ one link (snapshot mode bit 4).
 
 ### Changed
 
-- `fil list` marks a removal that runs a tool's command as permanent (`runs: <command> (permanent)`) (#104).
+- `fil list` marks a removal that runs a tool's command as permanent (`runs: <command> (permanent)`), and the
+  shown commands quote arguments that a shell would read differently (#104).
 - Fil.app shows each removal's outcome as it happens, has the rule and safety in the Disk Map's hover bar, shows
   "updating after cleanup…", and translates more of its own messages (#105).
 - `fil rules list --long` shows each pack entry's description, and `--json` has it (#104).
