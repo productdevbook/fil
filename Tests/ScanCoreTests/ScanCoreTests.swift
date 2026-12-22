@@ -190,7 +190,7 @@ struct FullScanTests {
         }
     }
 
-    @Test("format: version 5 is rejected; unknown sections are skipped unless marked must-understand")
+    @Test("format: versions 5 and 6 are rejected; unknown sections are skipped unless marked must-understand")
     func snapshotFormatVersion() throws {
         try withSnapshotDir { dir in
             try Fixture.with { f in
@@ -198,12 +198,14 @@ struct FullScanTests {
                 try Snapshot.save(try Scanner.scan(f.root), in: dir)
                 let url = Snapshot.url(for: f.root, in: dir)
                 let good = try Data(contentsOf: url)
-                #expect(good[4] == 6 && good[8] == 12)
+                #expect(good[4] == 7 && good[8] == 12)
 
-                var old = good
-                old[4] = 5
-                try old.write(to: url)
-                #expect(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree == nil)
+                for version: UInt8 in [5, 6] {
+                    var old = good
+                    old[4] = version
+                    try old.write(to: url)
+                    #expect(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree == nil)
+                }
 
                 // The end marker is the last 12 bytes: insert a section before it.
                 func withSection(tag: UInt32) -> Data {

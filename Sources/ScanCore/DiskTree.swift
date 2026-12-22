@@ -312,6 +312,11 @@ final class HardlinkRegistry: @unchecked Sendable {
     /// Unattributed inodes of this update, each counted once in `unattributedAlloc`.
     private var unattributedInodes: Set<UInt64> = []
     private(set) var unattributedAlloc: Int64 = 0
+    /// Non-nil only during an incremental update; see `takeLastHolders`.
+    private var dropped: Set<UInt64>?
+    /// Incremental only, for `silentFolders`: every record dropped by `forget`, and every inode that got a new entry.
+    private var lost: [(inode: UInt64, dir: Int32)] = []
+    private var entered: Set<UInt64> = []
     /// Non-nil only during an incremental update; see `trackDrift`.
     private var drift: [Int32: (alloc: Int64, logical: Int64, cloneAware: Int64)]?
 
@@ -397,6 +402,7 @@ final class HardlinkRegistry: @unchecked Sendable {
         guard let i = table.index(forKey: inode) else {
             table[inode] = Entry(owner: dir, alloc: alloc, logical: logical, cloneAware: cloneAware)
             byDir?.add(inode, to: dir)
+            if dropped != nil { entered.insert(inode) }
             return true
         }
         let owner = table.values[i].owner
@@ -448,6 +454,9 @@ final class HardlinkRegistry: @unchecked Sendable {
     func beginUpdate(cutoff: Int64, strict: Bool) {
         acquire()
         birthCutoff = cutoff
+        dropped = []
+        lost = []
+        entered = []
         self.strict = strict
         unattributed = false
         unattributedPaths = []
@@ -459,6 +468,9 @@ final class HardlinkRegistry: @unchecked Sendable {
     func endUpdate() {
         acquire()
         birthCutoff = nil
+        dropped = nil
+        lost = []
+        entered = []
         unattributedInodes = []
         lock.unlock()
     }
@@ -520,6 +532,7 @@ final class HardlinkRegistry: @unchecked Sendable {
         for d in dirs {
             byDir?.take(d) { inode in
                 guard let i = table.index(forKey: inode) else { return }
+                let shared = !table.values[i].others.isEmpty
                 if table.values[i].owner == d {
                     table.values[i].owner = -1
                 } else if let k = table.values[i].others.firstIndex(of: d) {
@@ -527,6 +540,8 @@ final class HardlinkRegistry: @unchecked Sendable {
                 } else {
                     return  // stale or repeated key
                 }
+                if shared { dropped?.insert(inode) }
+                if dropped != nil { lost.append((inode, d)) }
                 guard table.values[i].owner < 0 else { return }
                 if table.values[i].others.isEmpty {
                     table.remove(at: i)
@@ -536,6 +551,49 @@ final class HardlinkRegistry: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Incremental only: the inodes that several directories held before `forget` and one directory holds now, since
+    /// `beginUpdate` or the last call, in inode order. That directory may not have been read by the update, although its
+    /// file may have one link now.
+    func takeLastHolders() -> [(inode: UInt64, dir: Int32)] {
+        acquire()
+        defer { lock.unlock() }
+        guard let inodes = dropped, !inodes.isEmpty else { return [] }
+        dropped = []
+        return inodes.sorted().compactMap { inode in
+            guard let e = table[inode], e.owner >= 0, e.others.isEmpty else { return nil }
+            return (inode, e.owner)
+        }
+    }
+
+    /// The directories that are the only one of the tree with a link to some inode. The last link of such an inode can go
+    /// without any event in the tree; every other inode's removal starts with an event (`DiskTree.linkDirs`).
+    func soleHolders() -> Set<Int32> {
+        acquire()
+        defer { lock.unlock() }
+        var out = Set<Int32>()
+        for e in table.values where e.owner >= 0 && e.others.isEmpty { out.insert(e.owner) }
+        return out
+    }
+
+    /// Incremental only: the `soleHolders` of the inodes that this update touched, and the directories that lost their
+    /// record of an inode no directory holds now: it is gone, or down to the one link that the directory still has.
+    func silentFolders() -> Set<Int32> {
+        acquire()
+        defer { lock.unlock() }
+        var out = Set<Int32>()
+        for (inode, dir) in lost {
+            guard let e = table[inode] else {
+                out.insert(dir)
+                continue
+            }
+            if e.owner >= 0 && e.others.isEmpty { out.insert(e.owner) }
+        }
+        for inode in entered {
+            if let e = table[inode], e.owner >= 0, e.others.isEmpty { out.insert(e.owner) }
+        }
+        return out
     }
 
     /// Gives every ownerless inode to another live directory that still links it, or drops it if none is left.
@@ -604,6 +662,18 @@ public struct MountPoint: Hashable, Sendable {
     }
 }
 
+/// A directory that holds, or once held, a multiply-linked file. macOS often reports nothing when the last link of a
+/// file that once had several is removed, so an update compares the modification time of the watched ones, one `lstat`
+/// each, and reads those that changed.
+struct LinkFolder: Equatable {
+    /// Modification time (ns) from just before its last listing; 0 when it is not known, which reads it once more.
+    var modified: Int64
+    /// It is, or was, the only directory of the tree with a link to some inode. An inode with links in several needs no
+    /// watching: every removal but the last is an event, and the update then looks at the one that is left
+    /// (`HardlinkRegistry.takeLastHolders`).
+    var watched = false
+}
+
 /// The whole scanned hierarchy for one root, kept as a flat array of directories.
 ///
 /// Concurrent access (chapter 01 §5.6): a tree passed to `Incremental.update` or `Snapshot.save` is owned by that call
@@ -654,6 +724,9 @@ public final class DiskTree: @unchecked Sendable {
     public internal(set) var largeFiles: [LargeFile] = []
     /// The threshold this tree was scanned with (`ScanOptions.largeFileMin`); updates keep using it.
     public internal(set) var largeFileMin: Int64?
+    /// Directories in which a listing found a multiply-linked file, now or earlier. An entry stays when every file is
+    /// back to one link: that is the silent state (`LinkFolder.watched`).
+    var linkDirs: [Int32: LinkFolder] = [:]
     /// An update changed the tree since it was loaded, scanned or saved: `Snapshot.advance` must not be used.
     var changedSinceSave = false
     /// The event id in the snapshot file this tree was loaded from or last written to; nil when it was never saved.
@@ -829,6 +902,12 @@ public final class DiskTree: @unchecked Sendable {
         }
         incompleteDirs = incompleteDirs?.compactMap { map[Int($0)] < 0 ? nil : map[Int($0)] }
         unreadableDirs = unreadableDirs?.compactMap { map[Int($0)] < 0 ? nil : map[Int($0)] }
+        if !linkDirs.isEmpty {
+            linkDirs = Dictionary(
+                uniqueKeysWithValues: linkDirs.compactMap { id, folder in
+                    map[Int(id)] < 0 ? nil : (map[Int(id)], folder)
+                })
+        }
         if !largeFiles.isEmpty {
             largeFiles = largeFiles.compactMap { f in
                 guard map[Int(f.dir)] >= 0 else { return nil }

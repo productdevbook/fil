@@ -27,8 +27,9 @@ struct HardlinkBatchTests {
                 try linkFarm(f, files: files, dirs: dirs)
                 for threads in [1, 8] {
                     let tree = try Scanner.scan(f.root, options: ScanOptions(threads: threads))
-                    // `src` and the 30 link folders; `links`, `plain`, `plain/sub` and the root hold none.
-                    #expect(tree.hardlinks.debugLockCount.load(ordering: .relaxed) == dirs + 1)
+                    // `src` and the 30 link folders; `links`, `plain`, `plain/sub` and the root hold none. One more
+                    // after the walk (`soleHolders`).
+                    #expect(tree.hardlinks.debugLockCount.load(ordering: .relaxed) == dirs + 2)
                     #expect(tree.stats.hardlinkDupes == files * dirs)
                     #expect(tree.root.totalAlloc == f.duBytes())
                 }

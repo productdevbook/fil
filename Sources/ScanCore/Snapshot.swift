@@ -16,10 +16,11 @@ public enum Snapshot {
     /// mode bit 2 with the must-understand `folderFacts` section (F-070), mode bit 3 with the must-understand
     /// `largeFiles` section (F-071).
     /// Directory names that are not UTF-8 go in a must-understand section (`rawNames`), present only when there are any.
+    /// 7: the required `linkDirs` section. An older file does not say which folders held hard links.
     /// Older versions are not read: a full scan rebuilds what they lack.
-    private static let version: UInt32 = 6
+    private static let version: UInt32 = 7
 
-    /// Body sections of format 6. Each payload must be read exactly to its end. A reader skips an unknown tag without
+    /// Body sections since format 6. Each payload must be read exactly to its end. A reader skips an unknown tag without
     /// the `mustUnderstand` bit (optional data added later, such as the full scan's statistics) and rejects the file
     /// for an unknown tag with it (data a reader must not ignore). `nodes` comes first, as the others refer to its ids.
     /// Every known section appears exactly once.
@@ -48,6 +49,9 @@ public enum Snapshot {
         /// `alloc` i64 · `logical` i64 · `fileID` u64 · `cloneID` u64 · flags u8 (bit 0 `sharesAllBlocks`) · `links` u32 ·
         /// `modified` i64 · `accessed` i64 · `added` i64. Present exactly when the mode byte has bit 3.
         case largeFiles = 0x8000_0009
+        /// Must be understood, required (format 7): `DiskTree.linkDirs`: count u32, then `dir` i32 · `modified` i64 ·
+        /// flags u8 (bit 0 `watched`) each.
+        case linkDirs = 0x8000_000A
         static let mustUnderstand: UInt32 = 0x8000_0000
     }
 
@@ -111,8 +115,8 @@ public enum Snapshot {
 
     // Header layout: magic u32 | version u32 | mode u8 | rootDev i32 | eventId u64 | scanStart i64 |
     // uncertainBytes i64 | volumeUUID | rootPath | aliases | sections (nodes, hard links, clone families,
-    // mount points, folder identities if known, folder facts, large files if recorded, stats if known, raw names if
-    // any, end).
+    // mount points, folder identities if known, folder facts, link folders, large files if recorded, stats if known, raw
+    // names if any, end).
     // Chapter 03 §6.2 and §6.5.
     private static let eventIdOffset = 13
 
@@ -237,6 +241,15 @@ public enum Snapshot {
         for n in tree.nodes {
             w.put(n.markers)
             w.put(n.newestModified)
+        }
+        w.end(section)
+
+        section = w.begin(.linkDirs)
+        w.put(UInt32(tree.linkDirs.count))
+        for (id, folder) in tree.linkDirs {
+            w.put(id)
+            w.put(folder.modified)
+            w.put(UInt8(folder.watched ? 1 : 0))
         }
         w.end(section)
 
@@ -399,6 +412,7 @@ public enum Snapshot {
             var mountPoints: [MountPoint] = []
             var stats: (ScanStats, start: Int64)?
             var rawNames: [Int32: [UInt8]] = [:]
+            var linkDirs: [Int32: LinkFolder] = [:]
             var largeFiles: [LargeFile] = []
             var storedLargeFileMin: Int64?
             var seen = Set<UInt32>()
@@ -434,6 +448,7 @@ public enum Snapshot {
                 case .rawNames: ok = r.getRawNames(into: &rawNames, nodeCount: nodes.count)
                 case .fileIDs: ok = r.getFileIDs(into: &nodes)
                 case .folderFacts: ok = r.getFolderFacts(into: &nodes)
+                case .linkDirs: ok = r.getLinkDirs(into: &linkDirs, nodeCount: nodes.count)
                 case .largeFiles:
                     storedLargeFileMin = r.get(Int64.self)
                     ok = r.getLargeFiles(into: &largeFiles, nodeCount: nodes.count)
@@ -442,7 +457,7 @@ public enum Snapshot {
                 guard ok, r.ok, r.offset == sectionEnd else { return .failure(.corrupt) }
                 t.lap("\(section)")
             }
-            let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints, .folderFacts]
+            let required: [Section] = [.nodes, .hardlinks, .cloneFamilies, .mountPoints, .folderFacts, .linkDirs]
             guard r.ok, required.allSatisfy({ seen.contains($0.rawValue) }) else { return .failure(.corrupt) }
             // The section is there exactly when mode bit 3 says so (checked above against `largeFileMin`).
             guard (storedLargeFileMin != nil) == (largeFileMin != nil) else { return .failure(.corrupt) }
@@ -460,6 +475,7 @@ public enum Snapshot {
             tree.rawNames = rawNames
             tree.largeFileMin = largeFileMin
             tree.largeFiles = largeFiles
+            tree.linkDirs = linkDirs
             tree.computeTotals()
             t.lap("computeTotals")
             return .success(tree)
@@ -690,6 +706,22 @@ private struct Reader {
                 littleEndian: base.loadUnaligned(fromByteOffset: i * 8 + 4, as: UInt32.self))
         }
         offset += n * 8
+        return true
+    }
+
+    /// count u32, then `dir` i32 (each once), `modified` i64 (any value: it is only compared) and flags u8.
+    mutating func getLinkDirs(into dirs: inout [Int32: LinkFolder], nodeCount count: Int) -> Bool {
+        let n = Int(get(UInt32.self))
+        guard ok, n <= count, n <= (raw.count - offset) / 13 else { return false }
+        dirs.reserveCapacity(n)
+        for _ in 0..<n {
+            let id = get(Int32.self)
+            let modified = get(Int64.self)
+            let flags = get(UInt8.self)
+            guard ok, id >= 0, id < count, flags & ~1 == 0,
+                dirs.updateValue(LinkFolder(modified: modified, watched: flags & 1 != 0), forKey: id) == nil
+            else { return false }
+        }
         return true
     }
 
