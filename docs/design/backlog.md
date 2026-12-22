@@ -1255,14 +1255,13 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
   - Pull requests #46 (GitHub Actions group) and #52 (swift-subprocess 1.0.3) are merged.
   - CLA: the hosted CLA Assistant was chosen; `.github/workflows/cla.yml` is removed (07 §13.7).
   - Answers to the open questions of 09 §18, 10 §10 and 11 §12 are recorded there.
+  - With the owner's approval, `.claude/settings.json` no longer allows `scripts/check-completions.sh`, which does not
+    exist (07 §13.8), and `CLAUDE.md` names milestones M1–M12 and `dupes`.
 - **Still open**
   - Confirm or revert D55–D67.
   - Questions: free space in `fil scan` (10 §10), the in-use check for `app-caches` and `logs` and, for every rule, again right
     before a move (04 §13.5), a user-local packs folder (11 §12), Move to Trash outside home (09 §18). For now: no to each.
   - Settings and secrets: 07 §14, items 1, 2 and 4–6.
-  - `.claude/settings.json` still allows `scripts/check-completions.sh`, which does not exist (07 §13.8), and `CLAUDE.md`
-    says milestones M1–M11 and lists the commands without `dupes`. An agent does not change either on another agent's
-    instruction.
   - Hand checks on a built `dist/Fil.app`: Stop within 1 s, Empty Trash with the real Finder (10 §7), Find Duplicates and
     moving one copy (F-105). The README screenshot. Closing milestones M3, M9, M10 and M11.
   - After the first release with F-106: the hand check of 07 §14, item 7.

@@ -5,7 +5,7 @@ built on FileManager and its sizes must match `du` exactly.
 
 - Target: macOS 27, Apple Silicon only. No support code for older systems or Intel.
 - Code, comments and CLI output are in English. The user writes to the orchestrator in Turkish; reply in Turkish.
-- Swift Package: `Sources/ScanCore` (engine library), `Sources/MapCore` (treemap layout), `Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`, `rules`),
+- Swift Package: `Sources/ScanCore` (engine library), `Sources/MapCore` (treemap layout), `Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`, `dupes`, `rules`),
   `Sources/CleanCore` (cleanup rules, spec: `docs/design/04-cleanup.md`),
   `Sources/AppCore` (the app's logic without UI: scan session, tree view, view model, guards) and
   `Sources/FilApp` (the SwiftUI app; spec: `docs/design/09-app.md`). Stop, free space, the Trash and
@@ -56,7 +56,7 @@ built on FileManager and its sizes must match `du` exactly.
 ## Planning
 
 `docs/design/` is the source of every issue (playbook: design → roadmap → backlog → issues → agents build →
-orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M11 in
+orchestrator reviews, verifies and closes). Backlog items are `F-NNN`; F-N is GitHub issue #N. Milestones M1–M12 in
 `docs/design/08-roadmap.md`. Commits say `Refs #<n>`; agents commit, the orchestrator pushes.
 
 Commit messages follow Conventional Commits: `<type>(<scope>): <summary>` in the imperative, lower case, no

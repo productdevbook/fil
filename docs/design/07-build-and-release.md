@@ -395,8 +395,7 @@ Section 11.1, and the comment above `set -uo pipefail` in the verify scripts (se
 
 `.claude/settings.json` allows only this project's build, test and check commands; personal entries go to
 `.claude/settings.local.json`, which is gitignored. The four agent files have no list of unrelated tools, only
-`disallowedTools: Agent` (chapter 08). **[Change]** (#30) The list still allows `scripts/check-completions.sh`, which does
-not exist: remove the entry.
+`disallowedTools: Agent` (chapter 08).
 
 ### 13.9 M12: checks before signing (F-106) **[Exists]**
 
@@ -425,8 +424,6 @@ Tracked in F-108. Nothing in the repository can check them.
    a protected environment would put an approval before signing.
 7. Hand-check the first release after F-106: the run passes every gate, `shasum -c` of both published files,
    `brew install --cask productdevbook/tap/fil`, `man fil`, tab completion in zsh.
-8. Remove `scripts/check-completions.sh` from `.claude/settings.json` (section 13.8): it is a permission setting, which
-   an agent does not change.
 
 ## As built
 

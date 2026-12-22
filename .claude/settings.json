@@ -5,7 +5,6 @@
       "Bash(swift test:*)",
       "Bash(scripts/verify.sh)",
       "Bash(scripts/verify-clean.sh)",
-      "Bash(scripts/check-completions.sh)",
       "Bash(.build/release/fil:*)",
       "Bash(du -skx:*)"
     ]
