@@ -400,7 +400,7 @@ the folder.
 | A file that already had one link when its folder was first listed is not known to have had more. This includes a file linked and unlinked between two updates; and every full scan forgets the history. | Its silent removal is not seen. |
 | A file down to one link is moved to a folder that is not watched. | The same. |
 | A file under 50 MiB at its last listing grows while it is held open. | Seen once it is closed. |
-| A hard-linked clone, not a large file, loses a link outside the root. | `cloneaware` keeps the old family total until its folder changes. |
+| A clone that is not a large file gets its first extra link outside the root, or a hard-linked one loses such a link. | `cloneaware` keeps the old family total until its folder changes. |
 | A clone made by `clonefile(2)` during a run, from a clone whose original is gone (chapter 02 §3.4). | `cloneaware` can count it twice; `alloc` is right. |
 | A link made during a run, and the file's change time moves again before the next update (chapter 01 §6.2). | The file can stay counted twice. |
 | HFS+ keeps folder times in whole seconds. | A last link removed in the same second as the listing can be missed (reasoned, not tested). |

@@ -275,8 +275,8 @@ Operations:
 
 - `unresolvedClone` can ask for a full scan that was not needed: the unseen clone may be outside the root, or a
   hard-linked file (rule 4), which never joins a family.
-- A hard-linked clone that loses a link **outside** the root keeps its old clone total until its folder changes, unless
-  it is a large file.
+- A clone that gets its first extra link **outside** the root, or a hard-linked clone that loses such a link, keeps its old
+  clone total until its folder changes, unless it is a large file. A full scan counts a hard-linked clone on its own (rule 4).
 - A clone made with `clonefile(2)` while a scan or update is reading, from a clone whose original is gone, can stay counted
   twice in `cloneaware` until a full scan; `alloc` is right. This is the reading of 3 wrong clone-aware sizes in 1,080
   rounds of a fuzz test that changes files during scans (18 seeds of 60 rounds, no wrong `alloc`); they were not traced one
