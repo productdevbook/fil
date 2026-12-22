@@ -70,22 +70,36 @@ final class GateEngine: ScanEngine {
     private struct State {
         var holdScan = false
         var holdUpdate = false
+        var holdSave = false
         var held = false
         var policyInside: Int32?
         var counts: [Call: Int] = [:]
     }
 
     let directory: URL
+    /// Threshold of the scan's large-file table; nil keeps ScanCore's.
+    let largeFileMin: Int64?
     private let state = Mutex(State())
 
-    init(directory: URL) { self.directory = directory }
+    init(directory: URL, largeFileMin: Int64? = nil) {
+        self.directory = directory
+        self.largeFileMin = largeFileMin
+    }
+
+    private func adjusted(_ options: ScanOptions) -> ScanOptions {
+        var options = options
+        if let largeFileMin { options.largeFileMin = largeFileMin }
+        return options
+    }
 
     var system: SystemEngine { SystemEngine(snapshotDirectory: directory) }
 
-    func hold(scan: Bool = false, update: Bool = false) {
+    /// `save` holds the write of the snapshot, whole or advanced, until the next call: it has no token to wait for.
+    func hold(scan: Bool = false, update: Bool = false, save: Bool = false) {
         state.withLock {
             $0.holdScan = scan
             $0.holdUpdate = update
+            $0.holdSave = save
         }
     }
     func count(_ call: Call) -> Int { state.withLock { $0.counts[call, default: 0] } }
@@ -116,26 +130,36 @@ final class GateEngine: ScanEngine {
         return cancel.isCancelled
     }
 
+    private func waitWhileSaveIsHeld() {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while state.withLock({
+            $0.held = $0.holdSave
+            return $0.holdSave
+        }), ContinuousClock.now < deadline { usleep(1_000) }
+    }
+
     func load(rootPath: String, options: ScanOptions) -> Result<DiskTree, Snapshot.LoadFailure> {
         bump(.load)
-        return system.load(rootPath: rootPath, options: options)
+        return system.load(rootPath: rootPath, options: adjusted(options))
     }
     func update(_ tree: DiskTree, options: ScanOptions, cancel: CancelToken) -> Result<UpdateReport, UpdateFailure> {
         bump(.update)
         if waitForToken(cancel, held: \.holdUpdate) { return .failure(.cancelled) }
-        return system.update(tree, options: options, cancel: cancel)
+        return system.update(tree, options: adjusted(options), cancel: cancel)
     }
     func scan(rootPath: String, options: ScanOptions, progress: ScanProgress, cancel: CancelToken) throws -> DiskTree {
         bump(.scan)
         if waitForToken(cancel, held: \.holdScan) { throw CancellationError() }
-        return try system.scan(rootPath: rootPath, options: options, progress: progress, cancel: cancel)
+        return try system.scan(rootPath: rootPath, options: adjusted(options), progress: progress, cancel: cancel)
     }
     func advance(_ tree: DiskTree) -> Bool {
         bump(.advance)
+        waitWhileSaveIsHeld()
         return system.advance(tree)
     }
     func save(_ tree: DiskTree) throws {
         bump(.save)
+        waitWhileSaveIsHeld()
         try system.save(tree)
     }
 }

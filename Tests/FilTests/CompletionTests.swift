@@ -80,7 +80,7 @@ import Testing
 
     @Test func helpFactsAreParsed() throws {
         let facts = try helpFacts()
-        #expect(facts.commands == ["scan", "doctor", "list", "clean", "rules", "completion", "help"])
+        #expect(facts.commands == ["scan", "doctor", "list", "clean", "dupes", "rules", "completion", "help"])
         #expect(facts.options["rules"] == ["--long", "--json", "--no-color", "--home"])
         #expect(facts.options["scan"]?.contains("--tolerant-hardlinks") == true)
         #expect(facts.options["clean"]?.contains("--yes") == true)
@@ -234,6 +234,8 @@ import Testing
         #expect(try complete(["fil", "clean", "xcode-d"]) == ["xcode-derived", "xcode-device-support"])
         #expect(try complete(["fil", "clean", "--y"]) == ["--yes"])
         #expect(try complete(["fil", "clean", "discord/"]) == ["discord/web-cache", "discord/update-downloads"])
+        #expect(try complete(["fil", "dupes", ""]) == ["duplicates"])
+        #expect(try complete(["fil", "dupes", "--y"]) == ["--yes"])
         #expect(try complete(["fil", "ru"]) == ["rules"])
         #expect(try complete(["fil", "rules", ""]) == ["list", "lint", "test", "schema", "-h", "--help"])
         #expect(try complete(["fil", "rules", "l"]) == ["list", "lint"])

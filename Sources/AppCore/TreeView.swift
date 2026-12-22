@@ -32,6 +32,8 @@ public struct TreeView: Sendable, MapSource {
     private let childStart: [Int32]
     private let childIDs: [Int32]
     private let safetyByNode: [Int32: Safety]
+    /// The rule of the candidate that gave the node its safety.
+    private let ruleByNode: [Int32: String]
 
     /// A view of `tree`. Call it on the session that owns the tree, and never for a tree after an `UpdateFailure`.
     public init(tree: DiskTree, currency: Currency, safety: [Int32: Safety] = [:]) {
@@ -42,7 +44,7 @@ public struct TreeView: Sendable, MapSource {
 
     init(
         rootPath: String, rootDev: dev_t, scanStart: Int64, fullScanStart: Int64?, nodes: [DirNode],
-        currency: Currency, safety: [Int32: Safety]
+        currency: Currency, safety: [Int32: Safety], rules: [Int32: String] = [:]
     ) {
         self.id = Self.counter.wrappingAdd(1, ordering: .relaxed).newValue
         self.rootPath = rootPath
@@ -52,6 +54,7 @@ public struct TreeView: Sendable, MapSource {
         self.currency = currency
         self.nodes = nodes
         self.safetyByNode = safety
+        self.ruleByNode = rules
         // One pass counts live children per parent, a prefix sum gives the offsets, a second pass fills the ids.
         var start = [Int32](repeating: 0, count: nodes.count + 1)
         var live = 0
@@ -75,25 +78,24 @@ public struct TreeView: Sendable, MapSource {
     public func with(currency: Currency) -> TreeView {
         TreeView(
             rootPath: rootPath, rootDev: rootDev, scanStart: scanStart, fullScanStart: fullScanStart, nodes: nodes,
-            currency: currency, safety: safetyByNode)
+            currency: currency, safety: safetyByNode, rules: ruleByNode)
     }
 
-    /// The same nodes with these safeties on their nodes (a new identity).
-    public func with(safety: [Int32: Safety]) -> TreeView {
-        TreeView(
-            rootPath: rootPath, rootDev: rootDev, scanStart: scanStart, fullScanStart: fullScanStart, nodes: nodes,
-            currency: currency, safety: safety)
-    }
-
-    /// The same nodes coloured by the candidates whose paths are folders of this view; the most careful safety wins
-    /// where several candidates root the same folder. Candidates nobody can act on are not coloured.
+    /// The same nodes coloured by the candidates whose paths are folders of this view (a new identity); the most
+    /// careful safety wins, with its rule, where several candidates root the same folder. Candidates nobody can act on
+    /// are not coloured.
     public func colouring(_ candidates: [Candidate]) -> TreeView {
-        var map: [Int32: Safety] = [:]
+        var safety: [Int32: Safety] = [:]
+        var rules: [Int32: String] = [:]
         for c in candidates where c.isActionable {
             guard let n = node(at: c.path), n != 0 else { continue }
-            map[n] = max(map[n] ?? c.safety, c.safety)
+            if let known = safety[n], known >= c.safety { continue }
+            safety[n] = c.safety
+            rules[n] = c.ruleId
         }
-        return with(safety: map)
+        return TreeView(
+            rootPath: rootPath, rootDev: rootDev, scanStart: scanStart, fullScanStart: fullScanStart, nodes: nodes,
+            currency: currency, safety: safety, rules: rules)
     }
 
     /// `ATTR_CMN_FILEID` of the folder; 0 when its identity is unknown (09 §8.1).
@@ -123,6 +125,16 @@ public struct TreeView: Sendable, MapSource {
         return p >= 0 ? p : nil
     }
     public func safety(of id: Int32) -> Safety? { safetyByNode[id] }
+    /// The rule that flagged the folder or, as the map's colours are inherited, the nearest folder above it; nil when
+    /// neither is a candidate (09 §7.4).
+    public func ruleId(covering id: Int32) -> String? {
+        var cur: Int32? = id
+        while let n = cur {
+            if safetyByNode[n] != nil { return ruleByNode[n] }
+            cur = parent(of: n)
+        }
+        return nil
+    }
 
     // MARK: Numbers for the list, the hover bar and the status line
 
@@ -158,9 +170,9 @@ public struct TreeView: Sendable, MapSource {
     public func node(at path: String) -> Int32? {
         let base = rootPath == "/" ? "" : rootPath
         if path == rootPath { return 0 }
-        guard path.hasPrefix(base + "/") else { return nil }
+        guard let below = PathBytes.relative(path, to: base) else { return nil }
         var cur: Int32 = 0
-        for comp in path.dropFirst(base.count + 1).split(separator: "/") {
+        for comp in PathBytes.components(below) {
             guard let next = children(of: cur).first(where: { nodes[Int($0)].name == comp }) else { return nil }
             cur = next
         }

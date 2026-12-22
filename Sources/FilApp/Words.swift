@@ -13,8 +13,25 @@ enum Words {
                 localized:
                     "Wait until the scan has finished; Fil never moves items on numbers that may be out of date.",
                 bundle: .module)
+        case .waitForStop: String(localized: "Wait until the scan has stopped.", bundle: .module)
+        case .waitForCompare: String(localized: "Wait until the files have been compared.", bundle: .module)
+        case .waitForCompareStop: String(localized: "Wait until the comparison has stopped.", bundle: .module)
+        case .waitForEmptying:
+            String(
+                localized:
+                    "Wait until Finder has emptied the Trash; an item moved there now could be deleted for good.",
+                bundle: .module)
         case .refused(let why, let path):
             path.map { String(localized: "\($0): \(text(why))", bundle: .module) } ?? text(why)
+        }
+    }
+
+    /// Why a scan runs again; ScanCore's own descriptions stay English (09 D7).
+    static func text(_ reason: ScanReason) -> String {
+        switch reason {
+        case .snapshotNotUsed(let why): String(localized: "snapshot not used: \(why)", bundle: .module)
+        case .uncertainBytes: String(localized: "snapshot has uncertain bytes", bundle: .module)
+        case .updateRefused(let why): why
         }
     }
 
@@ -52,6 +69,11 @@ enum Words {
         Bundle.module.localizedString(forKey: "rule.\(group.ruleId).title", value: group.title, table: nil)
     }
 
+    static func ruleTitle(id: String) -> String {
+        let title = Rules.all.first { $0.id == id }?.title ?? id
+        return Bundle.module.localizedString(forKey: "rule.\(id).title", value: title, table: nil)
+    }
+
     /// A built-in rule's explanation from the catalog; a rule pack's summary in the app's language.
     static func ruleExplanation(_ group: CleanupGroup) -> String {
         if let summary = PackWords.summary(group, language: language) { return summary }
@@ -72,9 +94,12 @@ enum Words {
         String(localized: "Rule pack by \(PackWords.maintainers(pack))", bundle: .module)
     }
 
-    /// Hover help of a pack candidate's row: "Rule by <pack name>"; empty for a built-in rule's candidate.
+    /// Hover help of a pack candidate's row: "Rule by <pack name>", then the entry's description when it has one;
+    /// empty for a built-in rule's candidate.
     static func packHelp(_ c: Candidate) -> String {
-        c.pack.map { String(localized: "Rule by \($0.name)", bundle: .module) } ?? ""
+        guard let pack = c.pack else { return "" }
+        let by = String(localized: "Rule by \(pack.name)", bundle: .module)
+        return PackWords.entryDescription(c, language: language).map { by + "\n\n" + $0 } ?? by
     }
 
     static func text(_ kind: UnreadableKind) -> String {

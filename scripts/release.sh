@@ -63,8 +63,18 @@ cmp -s "$STAGE/fil" "$DIST/Fil.app/Contents/Helpers/fil" \
 # One notarization for the app; its ticket covers every signed code inside, Helpers/fil included, so the
 # tarball's fil (same code signature) is covered too. notarytool takes a zip.
 ditto -c -k --keepParent "$DIST/Fil.app" "$DIST/Fil-notarize.zip"
-xcrun notarytool submit "$DIST/Fil-notarize.zip" "${NOTARY_AUTH[@]}" --wait
+# A rejected submission stops here with Apple's reasons, not later at stapling. notarytool's exit status
+# alone is not trusted; the status in its JSON answer decides.
+RESULT=$(xcrun notarytool submit "$DIST/Fil-notarize.zip" "${NOTARY_AUTH[@]}" --wait --output-format json) || true
 rm -f -- "$DIST/Fil-notarize.zip"
+STATUS=$(print -r -- "$RESULT" | plutil -extract status raw -o - - 2>/dev/null) || STATUS=unknown
+if [[ "$STATUS" != Accepted ]]; then
+  print -r -- "$RESULT" >&2
+  echo "notarization status: $STATUS" >&2
+  ID=$(print -r -- "$RESULT" | plutil -extract id raw -o - - 2>/dev/null) || ID=
+  [[ -z "$ID" ]] || xcrun notarytool log "$ID" "${NOTARY_AUTH[@]}" >&2 || true
+  exit 1
+fi
 
 # Staple the app, then check what Gatekeeper will check.
 xcrun stapler staple "$DIST/Fil.app"

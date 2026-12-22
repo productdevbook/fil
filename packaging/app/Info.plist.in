@@ -34,15 +34,15 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © productdevbook. GPL-3.0.</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<string>Fil reads folder sizes to show where your disk space goes. It reads the contents of large files only when you choose Find Duplicates, and they never leave this Mac.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<string>Fil reads folder sizes to show where your disk space goes. It reads the contents of large files only when you choose Find Duplicates, and they never leave this Mac.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<string>Fil reads folder sizes to show where your disk space goes. It reads the contents of large files only when you choose Find Duplicates, and they never leave this Mac.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<string>Fil reads folder sizes to show where your disk space goes. It reads the contents of large files only when you choose Find Duplicates, and they never leave this Mac.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Fil reads folder sizes to show where your disk space goes. It never reads file contents.</string>
+	<string>Fil reads folder sizes to show where your disk space goes. It reads the contents of large files only when you choose Find Duplicates, and they never leave this Mac.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Fil asks Finder to empty the Trash when you choose Empty Trash. Fil never asks Finder for anything else.</string>
 </dict>

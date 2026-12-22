@@ -160,6 +160,82 @@ private final class FakeEmptier: TrashEmptier {
         #expect(!m.canEmptyTrash)
     }
 
+    /// No run starts under a confirmation (09 §9.7): the update after emptying waits until it is closed.
+    @Test func theUpdateAfterEmptyingWaitsForAnOpenConfirmation() async throws {
+        let f = try fixture("empty-overlap")
+        defer { f.remove() }
+        let dir = try snapshotDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fake = FakeEmptier()
+        let engine = TestEngine(directory: dir)
+        let m = try model(f, fake, engine: engine)
+        m.open(.folder(f.path("home")))
+        await m.finished()
+        let updates = engine.updates.value
+        fake.hold(true)
+        let work = try #require(m.view?.node(at: f.path("home/work")))
+        m.requestTrash([work])
+        #expect(m.removalRequest != nil)
+        m.requestEmptyTrash()
+        m.confirmEmptyTrash()
+        #expect(!m.canFindDuplicates)
+        for _ in 0..<500 where fake.emptyCalls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try f.remove("home/.Trash/old.bin")
+        fake.hold(false)
+        await m.finished()
+        #expect(!m.isEmptyingTrash && !m.isRunning && m.removalRequest != nil)
+        #expect(engine.updates.value == updates)
+        m.cancelRequest()
+        await m.finished()
+        #expect(engine.updates.value == updates + 1)
+        #expect(m.view?.totalFiles(of: 0) == 1)
+    }
+
+    /// What is moved to the Trash while Finder empties it could be deleted for good.
+    @Test func nothingIsMovedOrCleanedWhileFinderEmpties() async throws {
+        let f = try fixture("empty-refuse")
+        defer { f.remove() }
+        try f.mk("home/Library/Caches/com.example.a/a.bin", bytes: 2 << 20)
+        let fake = FakeEmptier()
+        let m = try model(f, fake)
+        m.open(.folder(f.path("home")))
+        await m.finished()
+        let work = try #require(m.view?.node(at: f.path("home/work")))
+        #expect(m.trashNotice(for: [work]) == nil && m.canClean)
+        m.requestCleanup()
+        let request = try #require(m.removalRequest)
+
+        fake.hold(true)
+        m.requestEmptyTrash()
+        m.confirmEmptyTrash()
+        // At once: the event is sent as soon as the permission is known.
+        #expect(!m.finderIsEmptying && m.trashNotice(for: [work]) == .waitForEmptying)
+        for _ in 0..<500 where fake.emptyCalls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        // The confirmation that was open is refused with the reason.
+        m.confirmRemoval()
+        #expect(m.removalRequest == nil && m.removalRun == nil && m.notice == .waitForEmptying)
+        m.notice = nil
+        #expect(!m.canClean && m.busyNotice == .waitForEmptying)
+        m.requestCleanup()
+        #expect(m.removalRequest == nil)
+        m.requestTrash([work])
+        #expect(m.removalRequest == nil && m.notice == .waitForEmptying)
+        fake.hold(false)
+        await m.finished()
+        #expect(f.exists("home/work/a.bin") && f.exists("home/Library/Caches/com.example.a/a.bin"))
+        #expect(m.busyNotice == nil && m.canClean)
+
+        // The other way round: nothing is sent while a removal runs.
+        m.requestEmptyTrash()
+        #expect(m.emptyTrashRequested)
+        m.removalRequest = request
+        m.confirmRemoval()
+        m.confirmEmptyTrash()
+        #expect(!m.isEmptyingTrash && !m.emptyTrashRequested)
+        await m.finished()
+        #expect(fake.emptyCalls == 1 && m.removalRun?.summary?.trashedItems == 1)
+    }
+
     @Test func aReplyErrorIsShownAndTheTrashIsMeasuredAgain() async throws {
         let f = try fixture("empty-error")
         defer { f.remove() }

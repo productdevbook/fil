@@ -37,6 +37,7 @@ public enum PackSchema {
             "appNames": {
               "type": "array",
               "maxItems": 16,
+              "description": "Names of running apps, as macOS shows them; command-line processes are not matched.",
               "items": { "type": "string", "minLength": 1, "maxLength": 60 }
             },
             "homepage": { "$ref": "#/$defs/url" },

@@ -9,6 +9,8 @@ public struct UpdateReport: Sendable {
     public var dirsRead = 0  // directories re-read on their own (contents changed)
     public var subtreesScanned = 0  // new or flagged directories walked in full
     public var dirsRemoved = 0
+    /// Of `dirsRead`: folders read again only because they hold a skipped mount point, in which nothing had changed.
+    public internal(set) var dirsUnchanged = 0
     public var historyTime: Duration = .zero
     public var applyTime: Duration = .zero
     /// Tolerant mode: bytes this update added to `DiskTree.uncertainBytes`, and the first such files.
@@ -22,8 +24,8 @@ public struct UpdateReport: Sendable {
 
     /// The update read, walked or removed a directory: the tree may differ from the snapshot it was loaded from, so
     /// it must be saved (not `Snapshot.advance`d) and is not "up to date". False when every event fell outside the
-    /// tree (the barrier's own folder, ...).
-    public var treeChanged: Bool { dirsRead > 0 || subtreesScanned > 0 || dirsRemoved > 0 }
+    /// tree (the barrier's own folder, ...), or when only the folders of skipped mount points were read and none differed.
+    public var treeChanged: Bool { dirsRead > dirsUnchanged || subtreesScanned > 0 || dirsRemoved > 0 }
 }
 
 /// Why an incremental update was not possible; the caller then does a full scan (except after `cancelled`).
@@ -33,6 +35,9 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
     case rootUnreadable(errno: Int32)
     /// The root is now on another volume than the one the tree was scanned on.
     case volumeChanged(expected: String, found: String)
+    /// Another folder is at the root's path now (its `st_ino` is not the scanned one's): a swap by rename is an event on
+    /// the root's parent, which the history of the root does not hold.
+    case rootReplaced
     /// FSEvents flagged the history as incomplete: names of the flags and the path they came with.
     case historyUntrusted(flags: [String], path: String)
     /// The history replay did not finish within its time limit.
@@ -47,6 +52,10 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
     /// A file with several hard links, older than the tree, that the tree has no record of: it was counted
     /// somewhere as a single-link file. Paths of the first such files found.
     case unattributedHardLink(paths: [String])
+    /// Files of the tree share all their blocks with one that no longer exists, and also with a file that this update
+    /// did not see: a folder of lone clones was cloned at once (`clonefile`), which leaves no event on that folder. It
+    /// may count the same blocks as a plain file. Paths of the first such new clones.
+    case unresolvedClone(paths: [String])
     /// The firmlinks that decide which data-volume directories the tree skips differ from the snapshot's.
     case firmlinksChanged
     /// The root lies on the data volume and holds a firmlink's target below it (`/System/Volumes/Data` itself,
@@ -63,19 +72,23 @@ public enum UpdateFailure: Error, Sendable, CustomStringConvertible {
         case .rootUnreadable(let e): "root unreadable (\(String(cString: strerror(e))))"
         case .volumeChanged(let a, let b):
             "volume changed (\(a.isEmpty ? "unknown" : a) -> \(b.isEmpty ? "unknown" : b))"
+        case .rootReplaced: "root replaced by another folder"
         case .historyUntrusted(let flags, let path): "history untrusted (\(flags.joined(separator: ", ")) at \(path))"
         case .historyTimeout(let s): "history replay timed out after \(s) s"
         case .barrierTimeout(let s): "barrier event timed out after \(s) s"
         case .historyGap: "history gap (pre-marker event not delivered)"
         case .streamFailed(let why): "FSEvents stream failed: \(why)"
-        case .unattributedHardLink(let paths):
-            "unattributed hard link: \(paths.prefix(5).joined(separator: ", "))"
-                + (paths.count > 5 ? " (+\(paths.count - 5) more)" : "")
+        case .unattributedHardLink(let paths): "unattributed hard link: \(Self.first(paths))"
+        case .unresolvedClone(let paths): "clone of a file not seen: \(Self.first(paths))"
         case .firmlinksChanged: "firmlinks changed"
         case .dataVolumeRoot:
             "incremental updates are not supported for a data-volume root that holds firmlinked folders"
         case .cancelled: "cancelled"
         }
+    }
+
+    private static func first(_ paths: [String]) -> String {
+        paths.prefix(5).joined(separator: ", ") + (paths.count > 5 ? " (+\(paths.count - 5) more)" : "")
     }
 }
 
@@ -104,13 +117,14 @@ public enum Incremental {
         }
         // Device numbers are assigned at mount time and may differ after a reboot.
         tree.rootDev = st.st_dev
+        // 0: a snapshot written without identities.
+        let rootID = tree.nodes[0].fileID
+        guard rootID == 0 || st.st_ino == rootID else { return .failure(.rootReplaced) }
         guard options.firmlinks.aliases(for: tree.rootPath) == tree.aliases else { return .failure(.firmlinksChanged) }
 
         var report = UpdateReport()
         var t = Timings.Lap("update")
         let start = ContinuousClock.now
-        // Before the barrier event is made, like in a full scan: later changes are replayed by the next update.
-        let startWallClock = Scanner.nowNanoseconds()
         let history: EventHistory
         #if DEBUG
             let fetched = EventHistory.fetch(
@@ -124,6 +138,10 @@ public enum Incremental {
             return .failure(why)
         case .success(let h): history = h
         }
+        // After the barrier event, whose id the tree gets: the next update does not replay the creation of a file made
+        // while this one waited, so such a file must be older than the cutoff (`HardlinkRegistry.vet`). A file born
+        // between the barrier and this line costs at most a full scan.
+        let cutoff = Scanner.nowNanoseconds()
         if Timings.enabled {
             FileHandle.standardError.write(
                 Data(
@@ -152,9 +170,13 @@ public enum Incremental {
             return .failure(why)
         }
         t.lap("apply")
+        // Folders were read by path: the root must still be the one the history is about.
+        guard lstat(tree.rootPath, &st) == 0 else { return .failure(.rootUnreadable(errno: errno)) }
+        guard st.st_dev == tree.rootDev, rootID == 0 || st.st_ino == rootID else { return .failure(.rootReplaced) }
         if report.treeChanged { tree.changedSinceSave = true }
         tree.eventId = history.barrierId
-        tree.scanStart = startWallClock
+        tree.scanStart = cutoff
+        tree.listedUntil = Scanner.nowNanoseconds()
         if tree.hardlinks.unattributed {
             report.uncertainBytes = tree.hardlinks.unattributedAlloc
             report.uncertainPaths = tree.hardlinks.unattributedPaths
@@ -169,8 +191,8 @@ public enum Incremental {
         _ events: [EventHistory.Event], to tree: DiskTree, options: ScanOptions,
         report: inout UpdateReport, cancel: CancelToken? = nil
     ) -> UpdateFailure? {
-        tree.hardlinks.beginUpdate(cutoff: tree.scanStart, strict: options.strictHardlinks)
-        tree.hardlinks.trackDrift()
+        tree.hardlinks.beginUpdate(
+            cutoff: tree.scanStart, listedUntil: tree.listedUntil, strict: options.strictHardlinks)
         tree.clones.beginUpdate()
         // The tree's counters stay those of the last full scan; what the re-reads count goes to the report.
         let fullScanStats = tree.stats
@@ -182,14 +204,62 @@ public enum Incremental {
             _ = tree.hardlinks.takeDrift()
             tree.clones.endUpdate()
         }
-        return apply(events, to: tree, options: options, report: &report, cancel: cancel)
+        var settled = Set<Int32>()
+        let firstNew = tree.nodes.count
+        let watchedBefore = tree.linkDirs.filter(\.value.watched)
+        if let why = apply(events, to: tree, options: options, report: &report, settled: &settled, cancel: cancel) {
+            return why
+        }
+        // A file that lost its links in every other folder may be gone too, or be a single-link clone now, which counts
+        // with its family: its folder, which got no event, is read again. Every round reads folders that this update has
+        // not read: it ends.
+        while true {
+            let dirs = changedLastHolders(in: tree, options: options, settled: settled)
+            if dirs.isEmpty { break }
+            if let cancel, cancel.isCancelled { return .cancelled }
+            let more = Folders(shallow: dirs, idle: dirs)
+            if let why = reread(more, in: tree, options: options, report: &report, settled: &settled, cancel: cancel) {
+                return why
+            }
+        }
+        watchLinkFolders(tree, before: watchedBefore.keys, firstNew: firstNew)
+        return nil
     }
 
-    /// Replays `events` on `tree`. Work is proportional to the changed directories and their ancestors,
-    /// not to the size of the tree: child lists are kept on the tree, totals are fixed up along ancestor chains.
+    /// Marks the folders in which the last link of a file can go without an event from now on, and drops the records of
+    /// removed folders. A removed one that is back under another name (`fileID`) is watched there.
+    private static func watchLinkFolders(_ tree: DiskTree, before: some Sequence<Int32>, firstNew: Int) {
+        var moved = Set<UInt64>()
+        for id in tree.hardlinks.silentFolders().union(before) {
+            if tree.nodes[Int(id)].isDead {
+                moved.insert(tree.nodes[Int(id)].fileID)
+            } else {
+                tree.linkDirs[id, default: LinkFolder(modified: 0)].watched = true
+            }
+        }
+        moved.remove(0)
+        guard !moved.isEmpty else { return }
+        for i in firstNew..<tree.nodes.count where moved.contains(tree.nodes[i].fileID) && !tree.nodes[i].isDead {
+            tree.linkDirs[Int32(i), default: LinkFolder(modified: 0)].watched = true
+        }
+    }
+
+    /// The folders one pass of an update reads.
+    private struct Folders {
+        /// Listed again on their own.
+        var shallow: Set<Int32>
+        /// Walked in full.
+        var full: Set<Int32> = []
+        /// Of `shallow`: nothing says that these changed. Their re-read counts as a change only if it finds one.
+        var idle: Set<Int32>
+    }
+
+    /// Replays `events` on `tree`. Work is proportional to the changed directories and their ancestors, the watched
+    /// link folders and the large files, not to the size of the tree: child lists are kept on the tree, totals are
+    /// fixed up along ancestor chains. `settled` receives the ids of the folders read, walked or removed.
     private static func apply(
         _ events: [EventHistory.Event], to tree: DiskTree, options: ScanOptions,
-        report: inout UpdateReport, cancel: CancelToken?
+        report: inout UpdateReport, settled: inout Set<Int32>, cancel: CancelToken?
     ) -> UpdateFailure? {
         let prefixes = rootPrefixes(tree.rootPath, firmlinks: options.firmlinks)
         let aliases = tree.aliases
@@ -203,30 +273,39 @@ public enum Incremental {
         // A folder read only in part is read again on every update until a read is complete: the error may be gone
         // without any event. Empty for almost every tree. Known from the previous update of this tree; after a load or a
         // full scan, one pass over the flags.
-        let retry: [Int32] =
-            tree.incompleteDirs?.filter { tree.nodes[Int($0)].incomplete && !tree.nodes[Int($0)].isDead }
-            ?? tree.nodes.withUnsafeBufferPointer { nodes in
-                var ids: [Int32] = []
-                for i in nodes.indices where nodes[i].incomplete && !nodes[i].isDead { ids.append(Int32(i)) }
-                return ids
-            }
+        let (retry, unreadableBefore) = flaggedFolders(tree)
         tree.incompleteDirs = retry
+        tree.unreadableDirs = unreadableBefore
+        // Likewise a folder that could not be opened: Full Disk Access granted since the snapshot changes no file, so no
+        // event tells. One `open` per unreadable folder; the ones that open now are read again.
+        let reopened = unreadableBefore.filter { id in
+            let fd = DirReader.openDirectory(tree.path(of: Int(id)), tree.cPath(of: Int(id)), options: options)
+            guard fd >= 0 else { return false }
+            close(fd)
+            return true
+        }
         // A mount point left out of the scan counts the volume root's own blocks in its parent. No event reaches the parent
         // when the volume under it is swapped or its root grows, so the parents of the recorded mount points are read
         // again on every update (few mounts; none with `--cross-devices`, which enters them).
         let mountParents =
             options.crossDevices
             ? [] : Set(tree.mountPoints.map(\.parent).filter { !tree.nodes[Int($0)].isDead })
+        var t = Timings.Lap("apply")
+        // The last link of a file that once had several can be removed without an event; the folder's time tells.
+        let unlinked = movedLinkDirs(tree, options: options, cancel: cancel)
+        t.lap("link folders(\(unlinked.count) changed)")
+        // A file that grows while it is open gives no event until it is closed, and a file whose clone or other link
+        // goes away gives none at all.
+        let largeDirs = changedLargeFileDirs(tree, options: options, cancel: cancel)
+        t.lap("large files(\(largeDirs.count) folders of \(tree.largeFiles.count) files changed)")
+        if let cancel, cancel.isCancelled { return .cancelled }
         guard
             !events.isEmpty || !mountParents.isEmpty || !mounts.mounted.isEmpty || !mounts.uncovered.isEmpty
-                || !retry.isEmpty
+                || !retry.isEmpty || !reopened.isEmpty || !unlinked.isEmpty || !largeDirs.isEmpty
         else {
             return nil
         }
         report.mountChanges = mounts.mounted.count + mounts.uncovered.count
-        func unattributed() -> UpdateFailure { .unattributedHardLink(paths: tree.hardlinks.unattributedPaths) }
-        var t = Timings.Lap("apply")
-        let firstNew = tree.nodes.count
         tree.syncLinks()
         t.lap("links")
 
@@ -244,17 +323,20 @@ public enum Incremental {
         }
         // Its old contents are hidden now; the rescan's own-device check finds the other volume and removes the node.
         full.formUnion(mounts.mounted)
-        shallow.formUnion(mountParents)
+        shallow.formUnion(reopened)
         // The parent's re-read counts the mount point's own space (the volume root's `st_blocks`, as `du -x` does).
         for id in mounts.mounted { shallow.insert(tree.nodes[Int(id)].parent) }
         // The folder under an unmounted volume is visible again: its parent's re-read finds it as a new directory.
         shallow.formUnion(mounts.uncovered)
         // A flagged folder whose own path is gone (renamed or removed) is dropped by its re-read; its parent is read
         // too, so that the folder under its new name is found.
-        for id in retry {
+        for id in retry + unlinked {
             shallow.insert(id)
             if id != 0 && !stillSameDirectory(id, in: tree) { shallow.insert(tree.nodes[Int(id)].parent) }
         }
+        // Mount parents may be as they were; so may a large file whose name is not UTF-8, which is never found.
+        let idle = mountParents.union(largeDirs).subtracting(shallow).subtracting(full)
+        shallow.formUnion(idle)
         func underFull(_ id: Int32, includingSelf: Bool) -> Bool {
             var i = includingSelf ? id : tree.nodes[Int(id)].parent
             while i >= 0 {
@@ -266,9 +348,26 @@ public enum Incremental {
         shallow = shallow.filter { !underFull($0, includingSelf: true) }
         full = full.filter { $0 == 0 || !underFull($0, includingSelf: false) }
         t.lap("map(\(shallow.count) shallow, \(full.count) full)")
+        let folders = Folders(shallow: shallow, full: full, idle: idle)
+        return reread(folders, in: tree, options: options, report: &report, settled: &settled, cancel: cancel)
+    }
+
+    /// Steps 2 to 7: reads `folders`, applies the differences, then the registries and the totals. Needs
+    /// `tree.incompleteDirs`, `tree.unreadableDirs` and the child links to be current.
+    private static func reread(
+        _ folders: Folders, in tree: DiskTree, options: ScanOptions, report: inout UpdateReport,
+        settled: inout Set<Int32>, cancel: CancelToken?
+    ) -> UpdateFailure? {
+        func unattributed() -> UpdateFailure { .unattributedHardLink(paths: tree.hardlinks.unattributedPaths) }
+        var t = Timings.Lap("apply")
+        let (shallow, full, idle) = (folders.shallow, folders.full, folders.idle)
+        let (retry, unreadableBefore) = flaggedFolders(tree)
+        let firstNew = tree.nodes.count
+        tree.hardlinks.trackDrift()
 
         // 2. Re-read changed directories in parallel, then apply the results in id order.
         // Hard links are claimed only after their old records are dropped.
+        let idleBefore = listedFacts(of: idle, in: tree)
         let reread = shallow.sorted()
         let outcomes = readDirectories(
             reread.map { tree.path(of: Int($0)) }, cPaths: reread.map { tree.cPath(of: Int($0)) },
@@ -283,7 +382,6 @@ public enum Incremental {
         var changed: [Int32] = []  // own sizes or children changed; totals are fixed up from here
         var killRoots: [Int32] = []
         var unreadable: [Int32] = []  // kept, but a full scan would not know what is inside
-        var readable: [Int32] = []  // unreadable children that can be listed again
         var newDirs: [Int32] = []
         var pendingLinks: [(dir: Int32, inode: UInt64, alloc: Int64, logical: Int64, cloneAware: Int64)] = []
         var pendingClones: [(dir: Int32, members: [CloneMember])] = []
@@ -324,6 +422,10 @@ public enum Incremental {
             // Folder facts from the new listing, as a full scan sets them (chapter 03 §5.2).
             tree.nodes[Int(id)].markers = out.markers
             tree.nodes[Int(id)].newestModified = out.newestModified
+            // Sticky (`DiskTree.linkDirs`). The time is from before the listing: a later change is found next time.
+            if !out.deferredLinks.isEmpty || tree.linkDirs[id] != nil {
+                tree.linkDirs[id, default: LinkFolder(modified: 0)].modified = out.selfModified
+            }
             changed.append(id)
             // Children are matched by their bytes: display forms of names that are not UTF-8 can collide.
             let rawAt = Dictionary(out.rawChildDirs.map { ($0.index, $0.bytes) }, uniquingKeysWith: { a, _ in a })
@@ -364,7 +466,7 @@ public enum Incremental {
                 if n.fileID == 0 { tree.nodes[Int(c)].fileID = listedID }
                 known.insert(key)
                 // A permission change shows up only as an event on the parent. A child we can no longer list is
-                // emptied like a full scan leaves it; one that became listable again is walked.
+                // emptied like a full scan leaves it.
                 // A child re-read or rescanned on its own is settled there.
                 if shallow.contains(c) || full.contains(c) { return }
                 let denied = denied.contains(key)
@@ -379,11 +481,9 @@ public enum Incremental {
                     tree.nodes[Int(c)].newestModified = 0
                     changed.append(c)
                     unreadable.append(c)
-                } else if !denied && n.unreadable {
-                    // Walked below; its totals must be recomputed from what the walk finds in it.
-                    changed.append(c)
-                    readable.append(c)
                 }
+                // An unreadable child that can be opened again is in `shallow` (`reopened`): permissions alone do not
+                // tell, a privacy (TCC) denial leaves them as they are.
             }
             for (k, name) in out.childDirs.enumerated() where !known.contains(listed[k]) {
                 newDirs.append(Int32(tree.nodes.count))
@@ -419,6 +519,7 @@ public enum Incremental {
                 guard !tree.nodes[Int(i)].isDead else { continue }
                 tree.forEachChild(of: i) { stack.append($0) }
                 tree.nodes[Int(i)].parent = DirNode.dead
+                tree.linkDirs[i] = nil
                 affected.insert(i)
                 report.dirsRemoved += 1
             }
@@ -437,6 +538,8 @@ public enum Incremental {
         // parent): its identity is unknown until the parent's next listing sets it, so that listing does not walk it
         // again. The root keeps its `st_ino`.
         for id in full where id != 0 { tree.nodes[Int(id)].fileID = 0 }
+        // The walk sets the time of a folder in which it finds links; of the others it is not known.
+        for id in full { tree.linkDirs[id]?.modified = 0 }
         t.lap("dead")
         // Every record of a re-read, rescanned or removed directory is dropped; the re-read puts back what is still there.
         tree.hardlinks.forget(affected)
@@ -465,7 +568,7 @@ public enum Incremental {
         // 4. Walk new directories and flagged subtrees in one parallel pass.
         // A flagged directory may have been removed by its parent's re-read (deleted, or now a mount point); a dead
         // node has no path of its own.
-        let targets = (full.sorted() + newDirs + readable).filter { !tree.nodes[Int($0)].isDead }
+        let targets = (full.sorted() + newDirs).filter { !tree.nodes[Int($0)].isDead }
         report.subtreesScanned = targets.count
         let gone = Scanner.rescanSubtrees(targets, in: tree, options: options, checkRootDevice: true, cancel: cancel)
         // Check point 5: the walk may have stopped early, leaving queued folders empty.
@@ -477,9 +580,11 @@ public enum Incremental {
             }
             changed.append(tree.nodes[Int(id)].parent)
             tree.nodes[Int(id)].parent = DirNode.dead
+            tree.linkDirs[id] = nil
             report.dirsRemoved += 1
         }
         t.lap("rescan(\(targets.count))")
+        tree.hardlinks.vetRelinked()
         if options.strictHardlinks && tree.hardlinks.unattributed { return unattributed() }
 
         // 5. A file changed through a link in a directory that does not own it: if only that directory got an
@@ -508,9 +613,14 @@ public enum Incremental {
         // after the snapshot and its directory, not re-read, still counts it as a plain file. That directory
         // becomes the owner; the member's directory stops counting it. Costs two syscalls per such family.
         tree.syncLinks()
-        let adopted = adoptOriginals(
-            tree.clones.takeCreated(), in: tree, prefixes: prefixes,
+        let adopted: [Int32]
+        switch adoptOriginals(
+            tree.clones.takeCreated(), in: tree, prefixes: rootPrefixes(tree.rootPath, firmlinks: options.firmlinks),
             settled: { Int($0) < firstNew && !affected.contains($0) })
+        {
+        case .success(let dirs): adopted = dirs
+        case .failure(let why): return why
+        }
         changed += adopted
         changed += Scanner.applyPreferredOriginals(tree)
         t.lap("links+orphans(\(adopted.count) clone originals adopted)")
@@ -528,7 +638,160 @@ public enum Incremental {
         flagged.formUnion(targets)
         for i in firstNew..<tree.nodes.count where tree.nodes[i].incomplete { flagged.insert(Int32(i)) }
         tree.incompleteDirs = flagged.filter { tree.nodes[Int($0)].incomplete && !tree.nodes[Int($0)].isDead }.sorted()
+        // Likewise unreadable, plus the children a listing showed as denied.
+        flagged.formUnion(unreadableBefore)
+        flagged.formUnion(unreadable)
+        for i in firstNew..<tree.nodes.count where tree.nodes[i].unreadable { flagged.insert(Int32(i)) }
+        tree.unreadableDirs = flagged.filter { tree.nodes[Int($0)].unreadable && !tree.nodes[Int($0)].isDead }.sorted()
+
+        // What a re-read changed in another folder (a size or an owner that moved) is a change too.
+        if !changed.contains(where: { !idle.contains($0) }) {
+            let after = listedFacts(of: idle, in: tree)
+            report.dirsUnchanged += idle.count { idleBefore[$0] == after[$0] && shallow.contains($0) }
+        }
+        settled.formUnion(affected)
         return nil
+    }
+
+    // MARK: Changes without an event
+
+    /// The indices in `0..<count` for which `test` is true, in order, tested on up to `threads` threads. `test` makes a
+    /// syscall or two. After a cancel the rest are not tested: the caller checks the token.
+    private static func indices(
+        _ count: Int, threads: Int, cancel: CancelToken?, where test: @Sendable (Int) -> Bool
+    ) -> [Int] {
+        let chunk = 32
+        guard count > chunk else { return (0..<count).filter(test) }
+        var hits = [Bool](repeating: false, count: count)
+        let next = Atomic<Int>(0)
+        hits.withUnsafeMutableBufferPointer { buf in
+            // Each index is written by exactly one worker; `concurrentPerform` returns after all of them finish.
+            nonisolated(unsafe) let out = buf
+            DispatchQueue.concurrentPerform(iterations: min(threads, (count + chunk - 1) / chunk)) { _ in
+                while cancel?.isCancelled != true {
+                    let start = next.wrappingAdd(chunk, ordering: .relaxed).oldValue
+                    guard start < count else { break }
+                    for i in start..<min(start + chunk, count) { out[i] = test(i) }
+                }
+            }
+        }
+        return hits.indices.filter { hits[$0] }
+    }
+
+    /// The watched folders of `DiskTree.linkDirs` that changed since their last listing, by their modification time, or
+    /// that can no longer be examined. One `lstat` per watched folder.
+    private static func movedLinkDirs(_ tree: DiskTree, options: ScanOptions, cancel: CancelToken?) -> [Int32] {
+        // In id order: neighbours in the tree share most of their path in the kernel's name cache.
+        // An unreadable one is empty in the tree and is read when it opens again (`reopened`).
+        let dirs = tree.linkDirs.filter { $0.value.watched && !tree.nodes[Int($0.key)].unreadable }
+            .sorted { $0.key < $1.key }
+            .map { (id: $0.key, modified: $0.value.modified) }
+        return indices(dirs.count, threads: options.threads, cancel: cancel) { k in
+            hasMoved(dirs[k].id, since: dirs[k].modified, in: tree)
+        }.map { dirs[$0].id }
+    }
+
+    /// The folder's modification time is not `modified`, or it cannot be examined. One `lstat`.
+    private static func hasMoved(_ id: Int32, since modified: Int64, in tree: DiskTree) -> Bool {
+        var st = stat()
+        let found = tree.cPath(of: Int(id)).map { lstat($0, &st) } ?? lstat(tree.path(of: Int(id)), &st)
+        return found != 0 || Scanner.nanoseconds(st.st_mtimespec) != modified
+    }
+
+    /// The folders of the large files that are no longer as recorded. One `getattrlist` per record.
+    private static func changedLargeFileDirs(
+        _ tree: DiskTree, options: ScanOptions, cancel: CancelToken?
+    ) -> Set<Int32> {
+        let files = tree.largeFiles
+        let changed = indices(files.count, threads: options.threads, cancel: cancel) { k in
+            let dir = Int(files[k].dir)
+            var path = tree.cPath(of: dir).map { Array($0.dropLast()) } ?? tree.path(of: dir).utf8CString.dropLast()
+            path.append(CChar(UInt8(ascii: "/")))
+            path += files[k].name.utf8CString
+            return FileFacts.read(path)?.matches(files[k]) != true
+        }
+        return Set(changed.map { files[$0].dir })
+    }
+
+    /// The folders, `settled` left out, with a file that lost its links in every other folder of the tree and is gone too,
+    /// or is a single-link full clone now. Costs one `lstat` per folder, and then two syscalls per file, or one listing of
+    /// a folder with many such files (the store of a removed project).
+    private static func changedLastHolders(
+        in tree: DiskTree, options: ScanOptions, settled: Set<Int32>
+    ) -> Set<Int32> {
+        var held: [Int32: Set<UInt64>] = [:]
+        for h in tree.hardlinks.takeLastHolders() where !settled.contains(h.dir) {
+            held[h.dir, default: []].insert(h.inode)
+        }
+        var fs = statfs()
+        guard !held.isEmpty, statfs(tree.rootPath, &fs) == 0 else { return [] }
+        let fsid = fs.f_fsid
+        let folders = held.sorted { $0.key < $1.key }
+        let config = DirReader.Config(rootDev: tree.rootDev, options: options)
+        let changed = indices(folders.count, threads: options.threads, cancel: nil) { k in
+            let (dir, inodes) = folders[k]
+            // A file that is gone, or only elsewhere now, changed the folder, though it may have made no event.
+            if hasMoved(dir, since: tree.linkDirs[dir]?.modified ?? 0, in: tree) { return true }
+            if inodes.count > 16 {
+                let reader = DirReader(config)
+                defer { reader.deallocate() }
+                var links = LinkBatch(keepNames: false)
+                let out = reader.read(tree.path(of: Int(dir)), cPath: tree.cPath(of: Int(dir)), links: &links)
+                return !out.opened || out.incomplete || out.cloneMembers.contains { inodes.contains($0.fileID) }
+            }
+            return inodes.contains { inode in
+                guard let f = FileFacts.read(fileID: inode, on: fsid)?.facts else { return true }
+                return f.isRegular && f.links == 1 && f.sharesAllBlocks && f.cloneID != 0
+            }
+        }
+        return Set(changed.map { folders[$0].key })
+    }
+
+    /// The live `incomplete` and `unreadable` folders: as the previous update of this tree left them, or after a load or
+    /// a full scan by one pass over the flags.
+    private static func flaggedFolders(_ tree: DiskTree) -> (incomplete: [Int32], unreadable: [Int32]) {
+        if let incomplete = tree.incompleteDirs, let unreadable = tree.unreadableDirs {
+            return (
+                incomplete.filter { tree.nodes[Int($0)].incomplete && !tree.nodes[Int($0)].isDead },
+                unreadable.filter { tree.nodes[Int($0)].unreadable && !tree.nodes[Int($0)].isDead }
+            )
+        }
+        return tree.nodes.withUnsafeBufferPointer { nodes in
+            var incomplete: [Int32] = [], unreadable: [Int32] = []
+            for i in nodes.indices where (nodes[i].incomplete || nodes[i].unreadable) && !nodes[i].isDead {
+                if nodes[i].incomplete { incomplete.append(Int32(i)) }
+                if nodes[i].unreadable { unreadable.append(Int32(i)) }
+            }
+            return (incomplete, unreadable)
+        }
+    }
+
+    /// What the tree keeps of a folder's own listing. Access times are left out: reading a file is no change, and the
+    /// recorded ones are only a lower bound anyway.
+    private struct ListedFacts: Equatable {
+        var sizes: [Int64]
+        var unreadable: Bool, incomplete: Bool
+        var markers: UInt32, newestModified: UInt32
+        var mountPoints: Set<String> = []
+        var largeFiles: [LargeFile] = []
+    }
+
+    private static func listedFacts(of ids: Set<Int32>, in tree: DiskTree) -> [Int32: ListedFacts] {
+        guard !ids.isEmpty else { return [:] }
+        var out: [Int32: ListedFacts] = [:]
+        for id in ids where !tree.nodes[Int(id)].isDead {
+            let n = tree.nodes[Int(id)]
+            out[id] = ListedFacts(
+                sizes: [n.ownAlloc, n.ownLogical, n.ownFiles, n.ownCloneAware], unreadable: n.unreadable,
+                incomplete: n.incomplete, markers: n.markers, newestModified: n.newestModified)
+        }
+        for m in tree.mountPoints where ids.contains(m.parent) { out[m.parent]?.mountPoints.insert(m.name) }
+        for var f in tree.largeFiles where ids.contains(f.dir) {
+            f.accessed = 0
+            out[f.dir]?.largeFiles.append(f)
+        }
+        for id in out.keys { out[id]!.largeFiles.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) } }
+        return out
     }
 
     struct MountChanges {
@@ -644,7 +907,7 @@ public enum Incremental {
         var readOptions = options
         readOptions.largeFileMin = tree.largeFileMin
         let config = DirReader.Config(
-            rootDev: tree.rootDev, options: readOptions, userAccess: true,
+            rootDev: tree.rootDev, options: readOptions, isReread: true,
             exclusions: tree.exclusions, checkOwnDevice: true, allocUnit: Scanner.allocationUnit(of: tree.rootPath))
         let hardlinks = tree.hardlinks
         var results = [DirOutcome](repeating: DirOutcome(), count: paths.count)
@@ -692,21 +955,32 @@ public enum Incremental {
     /// For each family in `created` whose original file was not seen by this update: if the original is a single-link
     /// full clone of the family in a listed (not unreadable) directory that `settled` says was not re-read, that directory
     /// becomes the owner (it counts the file already) and the previous owner stops counting it.
+    /// Fails for a new family without an original that has more members than this update saw: a lone clone (which has no
+    /// clone flag and no record) may be counted as a plain file in a folder that got no event, and nothing names it.
     private static func adoptOriginals(
-        _ created: [UInt64], in tree: DiskTree, prefixes: [String],
+        _ created: [(cloneID: UInt64, family: CloneRegistry.Created)], in tree: DiskTree, prefixes: [String],
         settled: (Int32) -> Bool
-    ) -> [Int32] {
-        guard !created.isEmpty else { return [] }
+    ) -> Result<[Int32], UpdateFailure> {
+        guard !created.isEmpty else { return .success([]) }
         var fs = statfs()
-        guard statfs(tree.rootPath, &fs) == 0 else { return [] }
-        var fsid = fs.f_fsid
-        var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard statfs(tree.rootPath, &fs) == 0 else { return .success([]) }
         var changed: [Int32] = []
-        for cid in Set(created) {
+        var unresolved: [String] = []
+        for (cid, family) in created {
             guard let e = tree.clones.entry(cid), e.original < 0, e.owner >= 0 else { continue }
-            guard fsgetpath(&buf, buf.count, &fsid, cid) > 0 else { continue }
-            let path = buf.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-            guard isSingleLinkClone(path, cloneID: cid),
+            guard let (original, path) = FileFacts.read(fileID: cid, on: fs.f_fsid), original.isRegular,
+                original.cloneID == cid, original.sharesAllBlocks
+            else {
+                if family.wasRecorded { continue }  // the scan or update that recorded it looked, or read everything
+                // While the original shares its blocks, every other member has the flag, and so a record.
+                if let (member, path) = FileFacts.read(fileID: family.member, on: fs.f_fsid), member.cloneID == cid,
+                    member.sharesAllBlocks, member.cloneRefs > family.claimed
+                {
+                    unresolved.append(path)
+                }
+                continue
+            }
+            guard original.links == 1,
                 let comps = relativeComponents(path, prefixes: prefixes, aliases: tree.aliases), !comps.isEmpty
             else { continue }
             var dir: Int32 = 0
@@ -725,41 +999,7 @@ public enum Incremental {
             tree.nodes[Int(moved.previous)].ownCloneAware -= moved.alloc
             changed.append(moved.previous)
         }
-        return changed
-    }
-
-    /// `path` is a regular file with one link, the original of clone family `cloneID`, sharing all its blocks.
-    private static func isSingleLinkClone(_ path: String, cloneID: UInt64) -> Bool {
-        var al = attrlist()
-        al.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-        al.commonattr =
-            attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_OBJTYPE) | attrgroup_t(ATTR_CMN_FILEID)
-        al.fileattr = attrgroup_t(ATTR_FILE_LINKCOUNT)
-        al.forkattr = attrgroup_t(ATTR_CMNEXT_CLONEID) | attrgroup_t(ATTR_CMNEXT_EXT_FLAGS)
-        var buf = [UInt8](repeating: 0, count: 128)
-        let ok = buf.withUnsafeMutableBytes { raw -> Bool in
-            guard
-                getattrlist(
-                    path, &al, raw.baseAddress, raw.count,
-                    UInt32(FSOPT_NOFOLLOW) | UInt32(FSOPT_ATTR_CMN_EXTENDED)) == 0
-            else { return false }
-            var f = UnsafeRawPointer(raw.baseAddress!) + 4
-            let returned = f.loadUnaligned(as: attribute_set_t.self)
-            f += MemoryLayout<attribute_set_t>.size
-            let want = attrgroup_t(ATTR_CMN_OBJTYPE) | attrgroup_t(ATTR_CMN_FILEID)
-            let wantFork = attrgroup_t(ATTR_CMNEXT_CLONEID) | attrgroup_t(ATTR_CMNEXT_EXT_FLAGS)
-            guard returned.commonattr & want == want, returned.fileattr & attrgroup_t(ATTR_FILE_LINKCOUNT) != 0,
-                returned.forkattr & wantFork == wantFork
-            else { return false }
-            let type = f.loadUnaligned(as: UInt32.self)
-            let fileID = (f + 4).loadUnaligned(as: UInt64.self)
-            let links = (f + 12).loadUnaligned(as: UInt32.self)
-            let cid = (f + 16).loadUnaligned(as: UInt64.self)
-            let ext = (f + 24).loadUnaligned(as: UInt64.self)
-            return type == UInt32(VREG.rawValue) && links == 1 && fileID == cloneID && cid == cloneID
-                && ext & UInt64(EF_SHARES_ALL_BLOCKS) != 0
-        }
-        return ok
+        return unresolved.isEmpty ? .success(changed) : .failure(.unresolvedClone(paths: unresolved))
     }
 
     /// FSEvents may report a path through the Data volume's firmlink rather than the path we scanned, and the mount
@@ -786,14 +1026,10 @@ public enum Incremental {
         _ path: String, prefixes: [String],
         aliases: [FirmlinkTable.Alias] = []
     ) -> [Substring]? {
-        var p = Substring(path)
-        while p.count > 1 && p.hasSuffix("/") { p = p.dropLast() }
+        var p = PathBytes.trimmed(Substring(path))
         if !aliases.isEmpty { p = aliases.translate(p) }
         for prefix in prefixes {
-            if p == prefix || (prefix.isEmpty && p == "/") { return [] }
-            if p.hasPrefix(prefix + "/") {
-                return p.dropFirst(prefix.count + 1).split(separator: "/")
-            }
+            if let below = PathBytes.rest(of: p, after: Substring(prefix)) { return PathBytes.components(below) }
         }
         return nil
     }
@@ -991,6 +1227,9 @@ final class EventHistory: @unchecked Sendable {
         case .cancelled: failure = .cancelled
         case .signalled:
             guard let barrier else { break }
+            #if DEBUG
+                faults.beforeBarrier?()
+            #endif
             let fd = open(barrier.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             if fd >= 0 {
                 close(fd)
@@ -1035,7 +1274,9 @@ final class EventHistory: @unchecked Sendable {
             #else
                 let f = flags[i]
             #endif
-            let path = paths[i] as! String
+            // Split and compared by its bytes later: native UTF-8 once, instead of a bridged string.
+            var path = paths[i] as! String
+            path.makeContiguousUTF8()
             if f & FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone) != 0 {
                 #if DEBUG
                     if h.faults.dropHistoryDone { continue }
@@ -1147,9 +1388,7 @@ final class EventHistory: @unchecked Sendable {
     private func isPreMarker(_ path: String) -> Bool { preMarkerPaths.contains(Self.trimmed(path)) }
 
     private static func trimmed(_ path: String) -> String {
-        var p = Substring(path)
-        while p.count > 1 && p.hasSuffix("/") { p = p.dropLast() }
-        return String(p)
+        String(PathBytes.trimmed(Substring(path)))
     }
 
     /// A fresh directory of our own, resolved through symlinks (/var -> /private/var) as FSEvents reports it.

@@ -19,8 +19,6 @@ enum Format {
         return f.string(fromByteCount: n)
     }
 
-    static func count(_ n: Int64) -> String { n.formatted(.number) }
-
     static func percent(_ share: Double) -> String { share.formatted(.percent.precision(.fractionLength(0))) }
 
     static func duration(_ d: Duration) -> String {
@@ -38,10 +36,5 @@ enum Format {
     private static let home = Scope.homePath
 
     /// The path with the home folder written as `~`.
-    static func tilde(_ path: String) -> String {
-        let home = home
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
-        return path
-    }
+    static func tilde(_ path: String) -> String { Scope.tilde(path, home: home) }
 }

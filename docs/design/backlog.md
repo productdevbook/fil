@@ -156,7 +156,8 @@ settings and secrets only a person with admin rights can change).
 
 ### F-020 · ScanCore regression tests
 
-- **Area** scan · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-004, F-006, F-007 · **Chapters** 01 §13; 03 §11
+- **Area** scan · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-004, F-006, F-007 · **Chapters** 01 §13;
+  03 §11
 - **Acceptance**
   - `swift test` covers: dataless files and directories (not entered); device crossing (`mountsSkipped`); each
     `UpdateFailure` case reachable in tests (`historyUntrusted`, `historyTimeout`, `barrierTimeout`,
@@ -801,9 +802,9 @@ M9 pull request). Owner decision: virtual machines and emulators are left alone 
   - Rule `app-data-caches` after `app-caches` with locations A–D of 04 §12.3, per-owner 50 MiB threshold, in-use and
     running checks, safety per row; `rule.app-data-caches.title`/`.explanation` with `tr`.
   - `swift test` passes with the A–D tests of 04 §12.13 (`CatalogTests`, `CompletionTests` included).
-  - By hand on the owner's Mac (orchestrator): `fil list --json | jq '[.candidates[] | select(.rule=="app-data-caches")] | length'`
-    is > 0; no listed path contains `Local Storage`, `IndexedDB`, `Cookies` or `com.utmapp.UTM`; a browser that is
-    running has no item.
+  - By hand on the owner's Mac (orchestrator):
+    `fil list --json | jq '[.candidates[] | select(.rule=="app-data-caches")] | length'` is > 0; no listed path contains
+    `Local Storage`, `IndexedDB`, `Cookies` or `com.utmapp.UTM`; a browser that is running has no item.
 
 ### F-074 · CleanCore: `app-data-caches` in the per-user cache folder (Metal shader caches)
 
@@ -863,12 +864,7 @@ M9 pull request). Owner decision: virtual machines and emulators are left alone 
     variant; `slug` unchanged.
   - `swift test` passes with the F-079 tests of 04 §12.13.
 
-### F-080 · Duplicate large files (later)
-
-- **Area** clean · **Owner** macos-engineer · **Priority** P3 · **Depends on** F-071, F-072 · **Chapters** 04 §12.10
-- Not in M10 or v0.6.0; kept here so the number stays in order. Needs its own milestone and CLI design (05) first.
-- **Acceptance** (when scheduled): the steps of 04 §12.10; clones and hard links never reported as duplicates; runs
-  only on request and stops with a `CancelToken`.
+F-080 (duplicate large files) moved to M12, below; it keeps its number.
 
 ### F-081 · README, CHANGELOG and CLAUDE.md for M10
 
@@ -1054,3 +1050,218 @@ Spec: [11-rule-packs.md](11-rule-packs.md). Not used: F-084 (pull request #84).
   - One issue lists D37–D52 and the open questions of 11 §12, each with the choice made for now and "Confirm or
     revert"; it repeats that virtual machines and emulators are never touched (D22).
   - Closed when the owner has confirmed or reverted each; a reverted decision changes 11 §12 first.
+
+---
+
+## M12 · Accuracy and duplicates
+
+From a review of 0.7.1 (68 verified findings) and the open questions answered since. Specs:
+[03 §5.8, §5.9](03-incremental-and-snapshots.md), [04 §12.10, §13](04-cleanup.md), [05 §11](05-cli.md),
+[07 §13.9](07-build-and-release.md), [09 §9.6, §9.7](09-app.md). Not used: F-098 (pull request #98), F-099 (pull request #99).
+
+### F-080 · Duplicate large files
+
+- **Area** clean · **Owner** macos-engineer (`model: opus`, `/code-review` before commit: concurrency, and it
+  decides what may be moved to the Trash) · **Priority** P1 · **Depends on** F-102 · **Chapters** 04 §12.10, §13.8
+- Engine only: `fil dupes` is F-104, the app section F-105.
+- **Acceptance**
+  - `FileStamp.swift` and `Duplicates.swift` with the types, plan, compare and keep order of 04 §12.10.1–§12.10.4; no
+    change in `Sources/ScanCore` (`git diff --stat` shows none) and no snapshot change.
+  - The re-check of 04 §12.10.5 in `Cleanup.executeReporting`, with `keptCopyChanged`, `sharesData` and
+    `CandidateNote.duplicate(of:)`; `OutcomeLine` and `CandidateText` have the new cases with `en` and `tr` strings.
+  - `swift test --filter DuplicatesTests` passes with every row of the table in 04 §12.10.6.
+  - `duplicates` is in `Rules.reservedPackIds` and not in `Rules.all` (a test asserts both).
+  - `swift test` passes; `swift format lint --strict --recursive Sources Tests` is clean.
+
+### F-100 · ScanCore: updates never keep stale or double counts
+
+- **Area** scan · **Owner** macos-engineer (`model: opus`, `/code-review` before commit: counting rules) ·
+  **Priority** P0 · **Depends on** — · **Chapters** 03 §5.8, §6.5; 02 §3.4; 01 §12
+- Why: after some changes `fil scan` says "up to date" with sizes that `--full` and `du -skx` contradict.
+- **Acceptance** (each case a test in `Tests/ScanCoreTests`: update result equals a full scan)
+  - Last link deleted: three 20 MB files hard-linked from `store/` into `proj/`; scan, `rm -rf proj`, scan, delete the
+    files in `store/`, scan → `files=0` and `alloc` equal to `--full`. Also when the second link was outside the root.
+  - Link folders are kept as in 03 §5.8: folder time before the listing, a section of snapshot format 7, round trip
+    tested; a snapshot written by 0.7.1 gives one full scan (`mode=full`), the next run
+    `mode=incremental`.
+  - A large file (≥ 50 MiB) that grows by 50 MB while held open is seen by the next update. The limit for smaller files
+    is in the man page or help of `scan` in one sentence.
+  - A file born during the history wait (debug fault) and then hard-linked is not counted twice in strict mode.
+  - Removing one hard link or clone: `cloneaware`, `shared` and the survivor's `sharesAllBlocks` and `links` equal a full
+    scan's.
+  - `clonefile(2)` of a folder of lone clones: `cloneaware` equals a full scan's, or the limit is in 02 §3.4 with the
+    measured snapshot growth that ruled the fix out.
+  - Folders named U+0301+x, U+FE0F+y, U+1F3FB+z and U+200D+w, at the root and one level down: a file written into each is
+    seen; one shared byte-wise path helper, also used by the `hasPrefix(home + "/")` checks of CleanCore.
+  - The missing accounting test: clones made with `cp -c` with one member named in `DirFaults.dataless`, once the
+    original and once a clone; `alloc`, `cloneaware`, `shared` and `datalessLogical` asserted.
+  - `swift test` and `scripts/verify.sh` pass. `scripts/bench.sh`: a full scan within the budget of 01 §12; the added
+    `lstat` calls of an idle update of the home folder under 50 ms (`fil scan -v`).
+
+### F-101 · ScanCore: replaced root, regained access and damaged snapshots
+
+- **Area** scan · **Owner** macos-engineer (`model: opus`, `/code-review` before commit) · **Priority** P0 ·
+  **Depends on** F-100 (same files) · **Chapters** 03 §5.9, §6.5, §7.1; 01 §4.3
+- **Acceptance**
+  - Root swapped by rename (`mv root old; mv new root`): the next `fil scan --porcelain` prints `mode=full` and its
+    `alloc` equals `du -skx`; `fil scan -v` names `root replaced by another folder`. Also when the swap happens during
+    the update (fault).
+  - A folder that was unreadable (debug fault or sandbox, no file-system event) and opens again is counted by the next
+    update: `unreadable=0`, `alloc` equals `--full`.
+  - `Snapshot.advance` returns false when the file holds another event id than the tree was loaded or saved with (test:
+    two trees, the older saved last). No `flock` (reason in 03 §6.3).
+  - A snapshot with a negative own size, or with sizes whose sum overflows, is `corrupt`: full scan, exit 0, no trap
+    (cases added to the `corruptSnapshot` test, hard-link and clone-family sizes included).
+  - A root with a mounted disk image inside: an idle update gives `treeChanged == false`, `advance` returns true, the
+    CLI prints `up to date from snapshot` and the snapshot's inode stays the same.
+  - `ScanOptions.threads` clamps to 1…64 on every set; a test sets 0, -1 and 1000.
+  - `swift test` and `scripts/verify.sh` pass.
+
+### F-102 · CleanCore: never offer tracked, in-use or remote data; checkboxes keep the user's choice
+
+- **Area** clean · **Owner** macos-engineer (`/code-review` before commit: it decides what may be moved to the
+  Trash) · **Priority** P0 · **Depends on** — · **Chapters** 04 §13.1–§13.6, §13.9, §8.2, §6.11
+- **Acceptance** (tests of 04 §13.9; `swift test --filter CleanCoreTests` passes)
+  - A committed `src/build` stays out of `project-artifacts` after a case-only rename of `src` (real git on a fixture).
+  - A match refused because git tracks it or could not be asked is claimed: a tracked `target` with a valid
+    `CACHEDIR.TAG` is a candidate of no rule. `tagged-caches` asks git about its own matches inside a repository.
+  - `CleanupSelection` as in 04 §13.3: an unchecked item stays unchecked through `update(candidates: [])`; an untouched
+    `safe` item is checked again; it is unchecked when it becomes `review`; an explicit "on" is dropped at `careful`; the
+    checkbox of a careful group clears it and is disabled when nothing in it is checked.
+  - `docker`: `unix://` endpoints only, `-H <endpoint>` in the query and in both removal commands; `tcp://` and `ssh://`
+    give one skipped line and no candidate.
+  - `pkg-caches`: a location in use gives no candidate, one skipped line (for Gradle with `gradle --stop`) and stays
+    claimed; one Go path in use drops both Go commands; the other locations are unchanged.
+  - `android-system-images`: an image used only by an AVD below an injected `ANDROID_AVD_HOME` (and the other three
+    variables) is no candidate; an unreadable `config.ini` there gives no candidates at all; without the variables the
+    results are as before.
+  - `scripts/verify-clean.sh` passes.
+
+### F-103 · Rules and packs: Gradle archives, Unity package cache, lint limits, author guide
+
+- **Area** clean · **Owner** macos-engineer · **Priority** P2 · **Depends on** — · **Chapters** 04 §13.7; 11 §2.3,
+  §2.4, §12, §13
+- **Acceptance**
+  - `gradle-extras`: a file entry for `.gradle/jdks/*.tar.gz` and `*.zip` (`installers`, `review`); its examples match an
+    archive and not an installed JDK folder; the pack summary (en, tr) says that installed JDKs stay.
+  - `unity`: an entry for `Library/Caches/Unity/upm` (`package-cache`, `review`); `Library/Unity/Asset Store-5.x` is a
+    `noMatch` example; the summary (en, tr) is corrected.
+  - `Library/Application Support/Firefox/Crash Reports/submitted`, `Library/Logs/Microsoft/Teams` and
+    `Library/Caches/com.google.SoftwareUpdate` (11 §13.1, §13.2): each is in its pack with evidence and examples, or in
+    11 "As built" as dropped with the reason.
+  - Lint accepts an https evidence URL of up to 500 characters and still refuses a sentence over 300 (a test for each);
+    the schema and the validator agree.
+  - `appNames` reads "app names" in `rules/rule-pack.schema.json` and `rules/README.md` (D67):
+    `grep -in 'process name' rules/README.md rules/rule-pack.schema.json` finds nothing.
+  - `rules/README.md` gives the minimum depth of hidden folders (3 below `.cache` and `.config` and for `.local/<x>`, 4
+    below `.local/share` and `.local/state`) and the exception for denied names in `package-cache` and `models` (D53).
+  - `fil rules lint rules/packs/*.json` exits 0; `swift test` passes (`bundledPacksAreValid` included).
+
+### F-104 · `fil dupes`, and permanent removals marked in `fil list`
+
+- **Area** cli · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-080 · **Chapters** 05 §11, §5.3,
+  §6.2, §2.2; 11 §2.4
+- **Acceptance**
+  - `fil list` prints `runs: <argv> (permanent)` for a command removal and the footer of 05 §5.3;
+    `grep -n 'Move items to the Trash with' Sources/fil/Cleanup.swift` finds nothing; the JSON `removal` value is
+    unchanged.
+  - The row and footer texts come from a function that takes candidates and outcomes; a test in `Tests/FilTests` asserts
+    the lines of `list`, of the dry run (`would run:`, the permanent footer) and of `--yes` (`ran: … (permanent)`) for one
+    Trash and one command candidate.
+  - `fil dupes` as in 05 §11: help text, listing, dry run, `--yes`, `--json`, each row of the table in 05 §11.2 with its
+    exit status, and Ctrl-C while comparing → 130 with empty stdout (`Tests/FilTests/DupesTests.swift`, fixture homes).
+  - Main help, completions, `man/fil.1` and README list `dupes`; `ReadmeParityTests` and `CompletionTests` pass.
+  - `fil rules list --long` prints an entry's `description.en`, and `--json` has it:
+    `.build/release/fil rules list --long | grep -c 'mvn install'` is not 0.
+  - `man/fil.1` says that a project group id selects every folder of the group.
+  - `README.md`: Homebrew is not in the list of permanent commands; the `--json` paragraph names `group` and `groups`.
+  - By hand on a real home (orchestrator): `fil dupes` without ids moves nothing; `du -skx` of the home is unchanged by it.
+
+### F-105 · App: duplicate files, live removal progress, no action on old numbers
+
+- **Area** app · **Owner** macos-engineer (`/code-review` before commit: concurrency) · **Priority** P1 · **Depends
+  on** F-080, F-102 · **Chapters** 09 §9.6, §9.7, §5.3, §7.4; 10 §5.2, §11; 11 §2.4, §12
+- Two commits or more: the fixes of 09 §9.7 and 10 §11 first, then the duplicate files section.
+- **Acceptance** (`swift test --filter AppCoreTests` passes with a test per line; `tr` for every new string)
+  - `confirmRemoval` refuses while a run is going or the view is last-known; `refresh`, `rescan` and `open` do nothing
+    while a request is open.
+  - After a removal in a folder scope, a stopped or failed update invalidates the Cleanup tab; `requestCleanup` builds no
+    plan while `isLastKnown`; no home scan starts by itself.
+  - Outcomes arrive one by one: with a fake runner that blocks on the second item, the first row already has its outcome.
+  - Empty Trash is disabled while the Trash is measured or a measurement is requested; the Full Disk Access sentence
+    appears only for `.unknown` (test with a blocked measurer).
+  - Activation measures the Trash only as in 10 §11 (fake clock: within 60 s and unchanged roots → no; after 60 s, a
+    changed root time or a failed `lstat` → yes).
+  - The hover bar shows rule title and safety; the status line has "updating after cleanup…"; Move to Trash says "Wait
+    until the scan has stopped." while a stop is in flight.
+  - "<tool> failed" and "interrupted; the command was stopped" are typed cases with `tr` strings; counts have one/other
+    variations; `rule.logs.title` and `pack.kind.logs` are both "Günlükler"; the help popover of a pack row shows the
+    entry's localized `description`. `CatalogTests` passes.
+  - Duplicate files as in 09 §9.6: Stop ends a compare with no result shown; the last unchecked file of a group cannot be
+    checked; no removal plan holds every file of a group; a Refresh drops the results.
+  - `scripts/build-app.sh` builds; by hand (orchestrator) with `-FilHome <fixture>`: Find Duplicates, move one copy, the
+    group disappears.
+
+### F-106 · Release and repository: gates before signing, recovery run, CI, SECURITY.md
+
+- **Area** ops · **Owner** release-engineer · **Priority** P1 · **Depends on** — · **Chapters** 07 §13.9, §11.2, §12
+- No setting is changed and no release is run: owner steps are in F-108.
+- **Acceptance**
+  - `release.yml`: the `test` job checks that a tag's commit is on `main`, that the tag equals `version` in `main.swift`,
+    that `CHANGELOG.md` has the section, the format lint and the pack lint, all before `build`.
+  - The recovery run refuses a version lower than the tap's cask and exits 0 when the cask is unchanged; the shell of both
+    checks is tried on a local fixture.
+  - `scripts/release.sh` reads the notarization status from JSON and prints `notarytool log` when it is not `Accepted`;
+    `zsh -n scripts/release.sh` passes.
+  - `ci.yml`: `push` only on `main`, plus `pull_request`; the `DEVELOPER_DIR` check in both workflows; the lint covers
+    `Package.swift`; a step fails when the best of 10 runs of `fil rules list` takes 100 ms or more.
+  - `.github/ISSUE_TEMPLATE/feature_request.yml` exists; `grep -c proprietary SECURITY.md` prints `0` and `SECURITY.md` names
+    Fil.app and AppCore.
+  - `CHANGELOG.md` `[Unreleased]` lists the M12 changes, with the one full scan after upgrading (snapshot format 7).
+  - `actionlint` passes; actions stay SHA-pinned.
+
+### F-107 · Design chapters say what the code does
+
+- **Area** design · **Owner** designer · **Priority** P2 · **Depends on** F-080, F-100–F-106 (last item) ·
+  **Chapters** 01–07, 09–11
+- **Acceptance** (only `docs/` changes; every shipped point is **[Exists]** with a file reference)
+  - 01: the reader's attribute list, node size and worker clamp as built; "As built" covers F-070 and F-071.
+  - 02 and 03: snapshot format 7 is the current format; fixed gaps are history;
+    `grep -rnE 'version (u32 \(5\)|5 \(current\))' docs/design` finds nothing. 03 says what the large-file records promise
+    for links and shared blocks after F-100.
+  - 04: exit statuses, `-> Trash`, the module list, the packs' place in the rule order, `movedUnverified`, the symlinked
+    default, `.avd`, the in-use check (no `proc_listpidspath` as current), the age used by `old-installers`, and §10 match
+    the code; no empty "As built" heading.
+  - 05: `rules` and `dupes` in the command table and help text (byte for byte what `fil --help` prints), the rule list, the
+    `pack` key, format 7; completion offers no group ids.
+  - 06: MapCore as after F-019, with `TreeView` and `FilApp` as its users.
+  - 07: the targets, workflows and scripts of today; superseded target texts are gone; the CLA state of §13.9.
+  - 09: "As built" filled in (cloud-sync roots and app containers refused, command outcomes not hatched); 10: no "today"
+    text from before M9, released in v0.7.0; 11: `RulePacks.appRuns`, Base64, hidden-folder depths, the limits of the
+    validator, and the catalog paths that were not built.
+  - 08: the M12 row of Releases matches what shipped.
+
+### F-108 · Owner decisions and actions for M12
+
+- **Area** design · **Owner** owner (issue written by designer) · **Priority** P1 · **Depends on** — · **Chapters**
+  04 §13.8; 03 §5.8; 11 §12; 07 §13.9; 09 §18; 10 §10
+- **Acceptance**
+  - One issue lists D55–D67, the open questions and the owner's actions, each with the choice made for now and "Confirm or
+    revert" or "Done". It repeats that virtual machines and emulators are never touched (D22).
+  - Closed when each is confirmed, reverted or done; a reverted decision changes its chapter first.
+- **Done on 2026-12-22**
+  - Private vulnerability reporting is on (`gh api repos/productdevbook/fil/private-vulnerability-reporting` prints
+    `"enabled":true`); `SECURITY.md` and the issue forms send reporters there.
+  - Pull requests #46 (GitHub Actions group) and #52 (swift-subprocess 1.0.3) are merged.
+  - CLA: the hosted CLA Assistant was chosen; `.github/workflows/cla.yml` is removed (07 §13.7).
+  - Answers to the open questions of 09 §18, 10 §10 and 11 §12 are recorded there.
+  - With the owner's approval, `.claude/settings.json` no longer allows `scripts/check-completions.sh`, which does not
+    exist (07 §13.8), and `CLAUDE.md` names milestones M1–M12 and `dupes`.
+- **Still open**
+  - Confirm or revert D55–D67.
+  - Questions: free space in `fil scan` (10 §10), the in-use check for `app-caches` and `logs` and, for every rule, again right
+    before a move (04 §13.5), a user-local packs folder (11 §12), Move to Trash outside home (09 §18). For now: no to each.
+  - Settings and secrets: 07 §14, items 1, 2 and 4–6.
+  - Hand checks on a built `dist/Fil.app`: Stop within 1 s, Empty Trash with the real Finder (10 §7), Find Duplicates and
+    moving one copy (F-105). The README screenshot. Closing milestones M3, M9, M10 and M11.
+  - After the first release with F-106: the hand check of 07 §14, item 7.

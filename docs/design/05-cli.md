@@ -1,19 +1,18 @@
 # 05 · The `fil` command line
 
-The CLI is Fil's only user interface in this repository, so its output is the product's set of screens. This
-chapter specifies every command, option, line of output, exit status and file the CLI writes, in the order a
-user sees them. It covers `Sources/fil/main.swift`, `Scan.swift`, `Cleanup.swift`, `UI.swift` and
-`Permissions.swift`.
+Every command, option, line of output, exit status and file of the CLI, in the order a user meets them. The app has its
+own chapter (09). Code: `Sources/fil/`: `main.swift`, `Scan.swift`, `Cleanup.swift`, `CleanOutput.swift`, `Dupes.swift`,
+`RulesCommand.swift`, `Permissions.swift`, `Interrupt.swift`, `UI.swift`, `CommandTable.swift` and `Completion.swift`.
 
 Status tags:
 
-- **[Exists]**: the code does this today (file reference given). Captured from `swift build -c release` and
-  `.build/release/fil` 0.1.1, run on a fixture under `/private/tmp` with `FIL_SNAPSHOT_DIR` set.
-- **[Change]**: the code must change to this; the reason and the GitHub issue are given.
-- **[New]**: does not exist yet and has no issue of its own.
+- **[Exists]**: the code does this today (file reference given). Everything in this chapter exists as of M12; the example
+  outputs come from a release build run on a fixture.
+- **[Change]**: the code must change to this; the reason and the GitHub issue are given. None is open.
+- **[New]**: does not exist yet. None is open.
 
-Where this chapter and the code disagree, the code describes what exists today and this chapter describes
-the target.
+Where this chapter and the code disagree, the code describes what exists today and this chapter has to be corrected or the
+code changed through an issue.
 
 ---
 
@@ -21,99 +20,91 @@ the target.
 
 ### 1.1 Streams
 
-- **[Exists]** Results go to stdout. Live progress, `--timings` output and error messages go to stderr
-  (`main.swift:72-80`, `UI.swift:107-152`, `Cleanup.swift:34-36`).
-- **[Exists]** Usage errors print the message, a blank line, then the main help or the command's help, to
-  stderr (`main.swift:77-80`).
-- **[Change] (#1)** Every error message on stderr starts with `fil: `. A usage error is two lines:
+**[Exists]**
+
+- Results go to stdout. Live progress, `--timings` rows, warnings and errors go to stderr.
+- Every error on stderr starts with `fil: `. A runtime error is one line and exits 1 (`fail`, `main.swift:162`). A usage
+  error is two lines and exits 2 (`usageError`, `main.swift:171`):
 
   ```
   fil: <message>
   Run 'fil help <command>' for usage.
   ```
 
-  (`Run 'fil --help' for usage.` when no command was recognised.) The full help block is no longer printed
-  after a usage error. Reason: the help is 15-20 lines and pushes the one line that matters off the screen.
-- **[Change] (#1)** No error ever ends the process with a Swift "Fatal error" (today exit 133, e.g.
-  `fil scan /nonexistent/x`). The dispatch in `main.swift:103-114` is wrapped in `do/catch`; a caught error
-  prints `fil: <message>` and exits 1. The message is the error's `description` for our own error types and
-  `localizedDescription` for system errors, with the path in front when one is known:
+  The second line is `Run 'fil --help' for usage.` when no command was recognised. The help itself is not printed: it would
+  push the one line that matters off the screen.
+- No error ends the process with a Swift "Fatal error": the dispatch (`main.swift:226`) catches every thrown error and
+  prints it (`errorMessage`, `main.swift:118`): the `description` of our own error types, `strerror` for a POSIX error,
+  `localizedDescription` otherwise, with the path in front when one is known:
   `fil: /nonexistent/x: No such file or directory`.
-- **[Change] (#1)** A failed snapshot save is not fatal: the scan result is correct, only the cache is
-  missing. stderr gets `fil: warning: could not save the snapshot (<reason>); the next run does a full scan`
-  and the command continues with its normal output and exit status.
-- **[Change] (#1)** With `--porcelain` or `--json`, an error prints nothing on stdout (no partial line or
-  partial JSON), only the stderr message.
+- A snapshot that cannot be saved is not an error: the result is right, only the cache is missing. stderr gets
+  `fil: warning: could not save the snapshot (<reason>); the next run does a full scan` and the run goes on
+  (`saveSnapshot`, `main.swift:150`).
+- With `--porcelain` or `--json` an error leaves stdout empty: no partial line, no partial document.
 
 ### 1.2 Styling
 
-- **[Exists]** Colour is on only when all hold: no `--no-color`, stdout is a TTY (`isatty(1)`), `NO_COLOR`
-  is unset or empty, `TERM` is not `dumb` (`UI.swift:11-14`). Every command that prints human output calls
-  `UI.setup(noColor:)` before printing.
-- **[Exists]** SGR codes: bold `1`, dim `2`, red `31`, green `32`, yellow `33`, cyan `36` (spinner frame
-  only); each styled span ends with `\e[0m` (`UI.swift:16-21`).
-- **[Exists]** Share colouring of a size or bar: share of the total >= 20 % red, >= 5 % yellow, else plain
-  (`UI.swift:23-26`).
-- **[Exists]** Safety labels are padded to 7 characters: `safe` green, `review` yellow, `careful` red
-  (`UI.swift:46-53`).
-- **[Exists]** Layout does not depend on colour: size bars, tree guides and column padding are printed the
-  same when piped. Only the SGR codes disappear.
-- **[Exists]** Terminal width comes from `TIOCGWINSZ` on fd 1; 80 when that fails (always 80 when piped)
-  (`UI.swift:28-32`).
-- **[Exists]** Paths under the user's home are shown as `~` or `~/…` (`UI.tilde`, `UI.swift:55-59`). JSON
-  and porcelain output never shorten paths.
+**[Exists]** `UI.swift`
+
+- Colour is on only when all hold: no `--no-color`, stdout is a terminal, `NO_COLOR` is unset or empty, `TERM` is not
+  `dumb` (`UI.setup`, `:11`).
+- SGR codes: bold `1`, dim `2`, red `31`, green `32`, yellow `33`, cyan `36` (spinner frame only); each styled span ends
+  with `\e[0m` (`:16`).
+- Share colouring of a size or bar: 20 % of the total or more red, 5 % or more yellow, else plain (`:24`).
+- Safety labels are padded to 7 characters: `safe` green, `review` yellow, `careful` red (`:50`).
+- Layout does not depend on colour: size bars, tree guides and padding are the same when piped.
+- The width is that of the terminal on fd 1; 80 when there is none (`:28`).
+- Paths under the user's home are shown as `~` or `~/…` (`UI.tilde`, `:59`). JSON and porcelain output never shorten paths.
 
 ### 1.3 Number and time formats
 
-All locale independent.
+**[Exists]** `UI.swift`. All independent of the locale.
 
 | Kind | Rule | Examples | Source |
 | --- | --- | --- | --- |
-| Size | Decimal (1000) units like Finder; `< 1000` → `N B`; else one decimal with `KB`/`MB`/`GB`/`TB`, moving up when the value would round to 1000.0; TB is the last unit | `512 B`, `7.6 MB`, `105.3 GB` | **[Exists]** `UI.swift:71-80` |
-| Count | Thousands separated with `,` | `1,234,567` | **[Exists]** `UI.swift:96-105` |
-| Duration | `< 1 s` → `N ms`; `< 60 s` → `N.N s`; else `Nm SSs` | `850 ms`, `1.4 s`, `2m 05s` | **[Exists]** `UI.swift:87-94` |
-| Timing (`-v`, `--timings`) | Whole milliseconds | `148 ms` | **[Exists]** `UI.swift:82-85` |
-| Percent (tree) | `<1%` below 0.5 %, else rounded whole percent | `69%` | **[Exists]** `Scan.swift:194` |
+| Size | Decimal (1000) units like Finder; below 1000 `N B`; else one decimal with `KB`/`MB`/`GB`/`TB`, moving up when the value would round to 1000.0; TB is the last unit | `512 B`, `7.6 MB`, `105.3 GB` | `human`, `:76` |
+| Part of a total (progress) | The part in the unit of the total | `1.2 of 3.3 GB` | `humanPart`, `:87` |
+| Count | Thousands separated with `,` | `1,234,567` | `count`, `:118` |
+| Duration | below 1 s `N ms`; below 60 s `N.N s`; else `Nm SSs` | `850 ms`, `1.4 s`, `2m 05s` | `humanDuration`, `:109` |
+| Timing (`-v`, `--timings`) | Whole milliseconds; one decimal in the row of a rule | `148 ms` | `ms`, `:93` |
+| Percent (tree) | `<1%` below 0.5 %, else a whole percent | `69%` | `Scan.swift` |
 
 ### 1.4 Argument parsing
 
-- **[Exists]** The first argument is the command; options and positional arguments of a command can come in
-  any order (`main.swift:88-114`).
-- **[Exists]** `--help` or `-h` anywhere after a command prints that command's help on stdout and exits 0
-  (`main.swift:104, 107, 110`).
-- **[Exists]** An option that needs a value and is last on the line is a usage error `<option> needs a
-  value`, exit 2 (`main.swift:83-86`). Exception: `--home` without a value exits 1 with `--home needs a
-  directory` (`Cleanup.swift:19`).
-- **[Change] (#9)** `--home` uses the same `takeValue` path as every other option: usage error, exit 2.
-- **[New]** `--` ends option parsing; every later argument is positional. Reason: a directory whose name
-  starts with `-` cannot be scanned today.
-- **[Change] (#9)** Each command accepts only its own options (tables below). Anything else is a usage
-  error: `fil: unknown option <opt> for 'fil <command>'`, exit 2. Today `list` and `clean` share one parser
-  and silently accept each other's options and stray arguments (`fil clean --json <id>`,
-  `fil list --yes xyz` both exit 0).
+**[Exists]** `CommandLineWords`, `main.swift:184`
+
+- The first argument is the command; its options and operands can come in any order.
+- `--` ends the options: every later word is an operand, so a directory whose name starts with `-` can be named.
+- `--help` or `-h` after a command, before any `--`, prints that command's help on stdout and exits 0.
+- An option that needs a value and is last on the line: usage error `<option> needs a value`.
+- Each command takes only its own options. Another one: usage error `unknown option <opt> for 'fil <command>'`. An operand
+  for a command that takes none: `unexpected argument '<a>' for 'fil <command>'` (`fil doctor` says `unknown option <a>`).
 
 ### 1.5 Interrupt (Ctrl-C)
 
-**[Exists]** `fil scan`, `fil list` and the scan phase of `fil clean` take SIGINT's default action: the process dies
-mid-scan, the spinner line stays on the terminal, the shell reports 130. `clean --yes` catches SIGINT during
-removal (`Cleanup.swift:189-208`, As built #42): `fil: interrupted; the remaining items were not touched`, exit 130.
+**[Exists]** (F-062, F-104; `Interrupt.swift`; engine side chapter 01 §4.5 and 03 §7.3; decision D15 of chapter 10)
 
-**[New]** (F-062; engine side chapter 01 §4.5 and 03 §7.3; decision D15 of chapter 10):
+| When | stdout | stderr | Exit |
+| --- | --- | --- | --- |
+| load, update or full scan of `scan`, `list`, `clean`, `dupes`, `rules test` | empty | `fil: interrupted; no snapshot was saved` | 130 |
+| `dupes` while it plans and compares, up to and including the last read | empty | `fil: interrupted while comparing; nothing was moved` | 130 |
+| removal of `clean --yes` and `dupes --yes` | what was done so far, then yellow `Interrupted; the remaining items were not touched.` | — | 130 |
+| the same with `--json` | the document, with the items that ran | `fil: interrupted; the remaining items were not touched` | 130 |
+| the rules phase between them; `--naive`, `doctor`, `help`, `completion`, `rules list`, `lint` and `schema` | — | — | killed by the signal; the shell shows 130 |
 
-- Before its load, update or full scan, `runScan` and `runCleanup` install a `DispatchSource` signal source for
-  SIGINT, then set `signal(SIGINT, SIG_IGN)` (the order `Cleanup.swift:194-197` already uses, so a Ctrl-C in the gap
-  takes the default action instead of being lost). Its handler calls `cancel()` on the run's `CancelToken`, then
-  `signal(SIGINT, SIG_DFL)`, so a second Ctrl-C ends the process at once.
-- The token goes to `Incremental.update` and `Scanner.scan`. On `.failure(.cancelled)` or `CancellationError`: no
-  full scan, no snapshot save or advance; the progress line is cleared (`Progress.finish`); stderr gets
-  `fil: interrupted; no snapshot was saved`; stdout gets nothing (no header, no porcelain line, no JSON); exit 130.
-  `CancellationError` never reaches the top-level `catch` (which would print it and exit 1).
-- A Ctrl-C after the engine's last check point does not change the run: its normal output and exit status follow.
-- `clean`: the scan phase follows this section; once removal starts, the existing removal handler takes over
-  (unchanged). `clean` without `--yes` exits 130 the same way when interrupted while scanning.
-- `--naive`, `doctor`, `help`, `completion` keep the default action.
-- Debug builds only: the `FIL_TEST_FAULTS` line `sigint-after <n>` makes the process send itself SIGINT once `n`
-  directories have been read, so `Tests/FilTests` can interrupt the built binary at a known point.
+- `ScanInterrupt` (`:38`) installs a signal source, then `SIG_IGN`. The first SIGINT cancels the run's `CancelToken` and
+  restores the default action, so a second one ends the process at once. A stopped scan is followed by no full scan and no
+  save. `CancellationError` never reaches the top-level `catch`, which would exit 1.
+- **After the engine's last check point.** For `fil scan` a Ctrl-C changes nothing any more: the result is complete and
+  is printed. `list`, `clean`, `dupes` and `rules test` stop there too (`loadHome`, `Cleanup.swift:177`), and `dupes`
+  after its last read: a Ctrl-C must never be followed by a removal.
+- `Sigint` (`Interrupt.swift:9`) counts every SIGINT from the start of the process with a kernel queue, so none is lost while one phase
+  hands over to the next.
+- During a removal the running tool command is stopped (SIGTERM, then SIGKILL) and later items are not started
+  (`cleanChosen`, `Cleanup.swift:93`).
+- Debug builds only: lines of `FIL_TEST_FAULTS` make the process send itself SIGINT at a known point (`sigint-after <n>`,
+  `sigint-loaded`, `sigint-comparing`, `sigint-compared`, `sigint-removing`), for `Tests/FilTests/InterruptTests.swift` and
+  `DupesTests.swift`.
 
 ---
 
@@ -121,37 +112,39 @@ removal (`Cleanup.swift:189-208`, As built #42): `fil: interrupted; the remainin
 
 ### 2.1 Commands and global options
 
-| Invocation | Effect | Status |
-| --- | --- | --- |
-| `fil scan [DIR] …` | Section 3 | **[Exists]** |
-| `fil doctor …` | Section 4 | **[Exists]** |
-| `fil list …` | Section 5 | **[Exists]** |
-| `fil clean <id\|rule>… …` | Section 6 | **[Exists]** |
-| `fil help` | Main help on stdout, exit 0 | **[Exists]** `main.swift:96-102` |
-| `fil help <command>` | That command's help on stdout, exit 0; unknown command → usage error `unknown command '<name>'`, exit 2 | **[Exists]** `main.swift:97-99` |
-| `fil --help`, `fil -h` | Main help, exit 0 | **[Exists]** `main.swift:92-93` |
-| `fil --version`, `fil -V` | `fil 0.1.1` (the `version` constant) on stdout, exit 0 | **[Exists]** `main.swift:94-95` |
-| `fil` (nothing) | Usage error `missing command`, exit 2 | **[Exists]** `main.swift:89` |
-| `fil <other>` | Usage error `unknown command '<other>'`, exit 2 | **[Exists]** `main.swift:112-113` |
-| `fil completion <zsh\|bash\|fish>` | Section 8 | **[Change] (#27)** |
+**[Exists]** `main.swift:226`
 
-`fil help completion` prints the completion help. `fil help help` is the main help **[Change] (#26)**
-(today a usage error).
+| Invocation | Effect |
+| --- | --- |
+| `fil scan [DIR] …` | Section 3 |
+| `fil doctor …` | Section 4 |
+| `fil list …` | Section 5 |
+| `fil clean <id\|rule>… …` | Section 6 |
+| `fil dupes [<id>]… …` | Section 11 |
+| `fil rules <list\|lint\|test\|schema> …` | Chapter 11 §7.2 |
+| `fil completion <zsh\|bash\|fish>` | Section 8 |
+| `fil help`, `fil help help`, `fil --help`, `fil -h` | Main help on stdout, exit 0 |
+| `fil help <command>` | That command's help on stdout, exit 0; unknown command: usage error `unknown command '<name>'` |
+| `fil --version`, `fil -V` | `fil <version>` (the `version` constant, `main.swift:4`), exit 0 |
+| `fil` (nothing) | Usage error `missing command` |
+| `fil <other>` | Usage error `unknown command '<other>'` |
 
 ### 2.2 Main help text
 
-**[Exists]** `main.swift:5-20`. **[Change] (#26, #27, #12)** target text, printed byte for byte:
+**[Exists]** `main.swift:6`; the "Commands:" block is generated from `commandTable` (section 8).
 
 ```
 Usage: fil <command> [options]
 
 Commands:
-  scan [DIR]          Scan a directory and print its size (default: home folder)
-  doctor              Check Full Disk Access for the terminal app
-  list                List cleanup candidates in the home folder
-  clean <id|rule>...  Clean candidates (dry run unless --yes)
-  completion <shell>  Print a completion script for zsh, bash or fish
-  help [command]      Show help for a command
+  scan [DIR]                     Scan a directory and print its size (default: home folder)
+  doctor                         Check Full Disk Access for the terminal app
+  list                           List cleanup candidates in the home folder
+  clean <id|rule>...             Clean candidates (dry run unless --yes)
+  dupes [id]...                  Find large files with the same content (dry run unless --yes)
+  rules <list|lint|test|schema>  List, check and try rule packs; print their JSON Schema
+  completion <shell>             Print a completion script for zsh, bash or fish
+  help [command]                 Show help for a command
 
 Options:
   --help, -h          Show this help
@@ -159,67 +152,80 @@ Options:
 
 Exit status:
   0  success
-  1  error (doctor: Full Disk Access missing or unknown)
+  1  error (doctor: Full Disk Access missing or unknown; rules lint: errors found)
   2  usage error
-  3  clean --yes: one or more items failed
+  3  clean --yes, dupes --yes: one or more items failed
   130  interrupted (Ctrl-C)
 
 Run 'fil help <command>' for details.
 ```
 
-Changes against today: `-V` listed; `completion` added; `clean` no longer says "Move … to the Trash" because
-some rules run commands (#8); "Exit status" section added (#12, #26); `130` line added **[Change]** (F-062), as
-README "Exit status" and `man/fil.1` (`ReadmeParityTests`, `CompletionTests`).
-
 ---
 
 ## 3. `fil scan [DIR]`
 
-Scans one directory tree and prints its size. **[Exists]** `Scan.swift:7-164`.
+Scans one directory tree and prints its size. **[Exists]** `Scan.swift:7`.
 
 ### 3.1 Options
 
-| Option | Value | Default | Today's validation | Target validation | Status |
-| --- | --- | --- | --- | --- | --- |
-| `DIR` | path | home folder (`NSHomeDirectory()`) | `standardizingPath` only; several DIRs keep the last one; relative paths stay relative (`.` stays `.`) | Exactly zero or one; resolved with `realpath(3)`; must exist (`fil: <arg>: No such file or directory`, exit 1) and be a directory (`fil: <arg>: not a directory`, exit 1); a second DIR is a usage error `more than one directory given`, exit 2 | **[Change] (#10, #11)** |
-| `-j N` | integer | 8 (`ScanOptions.threads`) | `Int(…) ?? 8`: `abc` silently becomes 8, `0` accepted | Whole number 1-64, else usage error `-j needs a whole number from 1 to 64, got '<v>'`, exit 2. 64 caps thread creation; throughput already plateaus at 8 | **[Change] (#10)** |
-| `--top N` | integer | 15 | `Int(…) ?? 15`; negative behaves as 0 | Whole number >= 0, else usage error `--top needs a whole number of 0 or more, got '<v>'`, exit 2; `0` = no tree | **[Change] (#10)** |
-| `--private` | — | off | — | — | **[Exists]** sizes are bytes private to each file (excludes blocks shared by clones) |
-| `--full` | — | off | — | — | **[Exists]** ignore the snapshot, scan from scratch (the snapshot is still written) |
-| `--naive` | — | off | — | Usage error with `--porcelain`: `--naive cannot be combined with --porcelain` (its line is not porcelain) | **[Exists]** / **[Change] (#9)** |
-| `--porcelain` | — | off | — | — | **[Exists]** one machine-readable line, 3.4 |
-| `--tolerant-hardlinks` | — | off (strict) | — | — | **[Exists]** an unknown old hard link is counted and reported as `uncertain` instead of forcing a full scan |
-| `-q`, `--quiet` | — | off | — | — | **[Exists]** no unreadable-folder warning |
-| `-v`, `--verbose` | — | off | — | — | **[Exists]** timing and skipped-entry block |
-| `--no-color` | — | off | — | — | **[Exists]** |
-| `-h`, `--help` | — | — | — | — | **[Exists]** |
+| Option | Value | Default | Validation and effect |
+| --- | --- | --- | --- |
+| `DIR` | path | home folder | At most one, else usage error `more than one directory given`. Resolved with `realpath(3)`; errors (exit 1) quote it as typed: `fil: <arg>: No such file or directory`, `fil: <arg>: not a directory` (`resolveDirectory`, `Scan.swift:288`) |
+| `-j N` | whole number 1–64 | 8 | else usage error `-j needs a whole number from 1 to 64, got '<v>'`. Throughput stops growing at 8 |
+| `--top N` | whole number, 0 or more | 15 | else usage error `--top needs a whole number of 0 or more, got '<v>'`; `0` prints no tree |
+| `--private` | — | off | sizes are the bytes private to each file (blocks shared by clones are left out) |
+| `--full` | — | off | ignore the snapshot and scan from scratch; the snapshot is still written |
+| `--naive` | — | off | time a plain FileManager walk instead; with `--porcelain` usage error `--naive cannot be combined with --porcelain` |
+| `--porcelain` | — | off | one machine-readable line, 3.4 |
+| `--tolerant-hardlinks` | — | off (strict) | an unknown old hard link is counted and reported as uncertain instead of forcing a full scan |
+| `-q`, `--quiet` | — | off | no warning about unreadable folders |
+| `-v`, `--verbose` | — | off | timing and skipped-entry block |
+| `--no-color` | — | off | plain output |
 
-`-q` and `-v` have no effect with `--porcelain`; this is not an error **[Exists]**.
+`-q` and `-v` have no effect with `--porcelain`; this is not an error.
 
-**[Change] (#11)** The resolved path is used everywhere: as the snapshot key, in the header, and for the
-scan itself. Today `fil scan /tmp` scans the symlink and reports `alloc=0 … unreadable=1`, exit 0, and
-`fil scan .` stores a snapshot keyed by the literal `.`, so `fil scan .` from two different directories
-loads the same snapshot. The porcelain line gets no path field: paths may contain spaces and would break
-`key=value` splitting.
+The resolved path is used everywhere: the scan, the header and the snapshot key, so `.`, relative paths and symlinks of one
+folder share one snapshot. The porcelain line has no path field: paths may contain spaces and would break splitting it.
 
 ### 3.2 Help text
 
-**[Exists]** `main.swift:22-44`. **[Change] (#12, #26)**: append, after the existing last paragraph, a blank
-line and
+**[Exists]** `main.swift:26`
 
 ```
-Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error.
-```
+Usage: fil scan [DIR] [-j N] [--private] [--full] [--top N] [--naive] [--porcelain] [--tolerant-hardlinks]
+           [-q] [-v] [--no-color]
 
-**[Change]** (F-062): `Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error, 130
-interrupted.`
+  DIR                   directory to scan (default: home folder)
+  -j N                  worker threads
+  --private             size in private (non-shared) bytes
+  --full                ignore the snapshot and scan from scratch
+  --top N               list the N largest directories (0 = none, default 15)
+  --naive               time a plain FileManager walk instead
+  --porcelain           one machine-readable line
+  --tolerant-hardlinks  count unknown hard links and report them as uncertain
+  -q, --quiet           no warning about folders that could not be read
+  -v, --verbose         show timing details and skipped-entry counts
+  --no-color            plain output (also when NO_COLOR is set or stdout is not a terminal)
+
+Sizes are on-disk bytes with each APFS clone family counted once; a scan of / counts each firmlinked
+directory once (see docs/design/02-size-accounting.md). Output is styled only on a terminal. --porcelain fields
+are only ever appended: alloc= stays du-compatible, cloneaware= is the clone-aware size and shared= the
+bytes du counts again for clones (not with --private); unreadable= is the number of folders that
+could not be read (permission denied). If some were privacy-protected, scan points to `fil doctor` (Full Disk
+Access for the terminal app).
+
+A scan updates the last one from the changes macOS reports. A file under 50 MiB that grows while a program holds
+it open can be counted at its old size until the program closes it; --full reads every size again.
+
+Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error, 130 interrupted.
+```
 
 ### 3.3 Human output, in order
 
-Example (fixture, piped, `--full`):
+Example (piped, `--full`):
 
 ```
-.  7.6 MB on disk
+/private/tmp/tree  7.6 MB on disk
 7.6 MB logical · 3 files · 5 folders · 1 ms · full scan
 
 Largest folders
@@ -227,77 +233,69 @@ Largest folders
    2.1 MB  █████▌                 27%  c
 
 1 folder could not be read (permission denied); sizes below it are missing.
-  ./c/locked  (no permission)
+  /private/tmp/tree/c/locked  (no permission)
 ```
 
-After #11 the first line reads `/private/tmp/fil-cli-design/tree  7.6 MB on disk` and the warning path is
-absolute (or `~/…`).
+1. **Progress (stderr).** **[Exists]** `Progress`, `UI.swift:130`.
+   - Only when stderr is a terminal and `TERM` is not `dumb`; never with `--porcelain` or `--naive`. `NO_COLOR` and
+     `--no-color` do not hide it; they only remove its colour.
+   - Redrawn every 100 ms as `\r\e[K` + line: spinner frame (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, cyan) + ` Scanning`; once a folder was read, dim
+     `  <folders> folders · <files> files · <size>`; then dim `  <elapsed>`. Example:
+     `⠼ Scanning  1,204 folders · 18,330 files · 2.1 GB  1.4 s`.
+   - During an incremental update the counters stay at zero and only the time moves. Cleared before any stdout output.
+2. **Unattributed hard links.** Only when the update was refused because of unknown hard links (strict mode): one line per
+   path, `  unattributed hard link: <path>`, before the header.
+3. **Header.** Bold root path (tilde form), two spaces, bold total, then dim ` on disk` (clone-aware bytes) or ` private`
+   (with `--private`).
+4. **Status line**, dim: `<logical> logical · <files> files · <folders> folders · <duration> · <summary>`. `folders`
+   includes the root. `<summary>` is `full scan`, `up to date from snapshot` (the update changed nothing in the tree) or
+   `updated from snapshot, <N> change(s)` (N counts events and mount changes).
+5. **Shared line.** Only when shared bytes > 0, never with `--private`, dim:
+   `<shared> shared by clones, counted once (du without clone dedupe: <alloc>)`.
+6. **Uncertain line.** Only when uncertain bytes > 0, yellow: `<size> uncertain (hard links that may be counted twice)`.
+7. **Verbose block.** Only with `-v`, dim:
 
-1. **Progress (stderr).** **[Exists]** `UI.swift:107-152`, `Scan.swift:63-65, 93`.
-   - Shown only when stderr is a TTY and `TERM` is not `dumb`; never with `--porcelain` or `--naive`.
-     `NO_COLOR`/`--no-color` do not hide it; they only remove its colour (colour follows the stdout rule
-     in 1.2).
-   - Redrawn every 100 ms as `\r\e[K` + line. Line: spinner frame (cycling `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, cyan) + ` Scanning`;
-     when at least one folder was read, dim `  <folders> folders · <files> files · <size>`; then dim
-     `  <elapsed>`. Example: `⠼ Scanning  1,204 folders · 18,330 files · 2.1 GB  1.4 s`.
-   - It also runs during an incremental update, where the counters stay at zero and only the time moves.
-   - Cleared with `\r\e[K` before any stdout output.
-2. **Unattributed hard links.** **[Exists]** `Scan.swift:120`. Only when the incremental update was refused
-   because of unknown hard links (strict mode): one line per path, `  unattributed hard link: <path>`,
-   before the header.
-3. **Header.** **[Exists]** `Scan.swift:124`. Bold root path (tilde form), two spaces, bold total, then dim
-   ` on disk` (clone-aware bytes) or ` private` (with `--private`).
-4. **Status line.** **[Exists]** `Scan.swift:125-126`, dim:
-   `<logical> logical · <files> files · <folders> folders · <duration> · <summary>`. `folders` includes the
-   root. `<summary>` is one of `full scan`, `up to date from snapshot`,
-   `updated from snapshot, <N> change` / `<N> changes` (N with thousands separators).
-5. **Shared line.** **[Exists]** `Scan.swift:127-129`. Only when shared bytes > 0 (never with `--private`),
-   dim: `<shared> shared by clones, counted once (du without clone dedupe: <alloc>)`.
-6. **Uncertain line.** **[Exists]** `Scan.swift:130-132`. Only when uncertain bytes > 0, yellow:
-   `<size> uncertain (hard links that may be counted twice)`.
-7. **Verbose block.** **[Exists]** `Scan.swift:133-143`. Only with `-v`, dim: a blank line,
-   `timing   <ms> [<mode>]`, `         snapshot saved in <ms>`; on a full scan also
-   `skipped  denied <n> · errors <n> · hardlinks <n> · mounts <n> · cloud-dirs <n> (cloud files <size>)`
-   and `         firmlinked data dirs <n> · clone files counted once <n>`. `<mode>` is `full scan`,
-   `full scan (incremental not usable: <reason>)` or
-   `incremental: load <ms>, <n> events in <ms>, apply <ms> (<n> dirs re-read, <n> subtrees walked, <n> removed)`.
-8. **Tree.** **[Exists]** `Scan.swift:151-203`. Skipped when `--top 0` or the total is 0.
-   - Selection: every directory except the root that is not dead, holds more than 1/200 of the total, and
-     whose largest child holds less than 90 % of it (a parent that is mostly one child is skipped; the
-     child stands for it). Sorted by size descending, first N kept. Size = clone-aware bytes, or private
-     bytes with `--private`.
-   - Placement: each row sits under its nearest listed ancestor; siblings by size descending. The label is
-     the path relative to that ancestor, so skipped intermediate folders show as `a/b`.
-   - Blank line, bold `Largest folders`, then one row per directory:
-     `lpad(size, 9)` + 2 spaces + 20-cell bar + 2 spaces + `lpad(percent, 4)` + 2 spaces + dim guide + label.
-     Size and bar take the share colour of 1.2.
-   - Bar: 20 cells in eighths, `█` for full cells and `▏▎▍▌▋▊▉` for the remainder, padded with spaces to 20.
-   - Guides: depth 0 none; deeper rows `├─ ` or `└─ ` (last sibling), continued with `│  ` or `   `.
-   - The label is shortened in the middle with `…` to `max(8, width − 37 − guide length)` characters.
-9. **Unreadable warning.** **[Exists]** `Scan.swift:145-150`, `Permissions.swift:16-74`. Printed last (after
-   the tree), unless `-q`; only when some folder could not be read. A blank line, then yellow lines:
-   - `<n> folder could not be read (permission denied); sizes below it are missing.` (plural:
-     `folders`, `them are`).
-   - Up to 5 paths, `  <path>` + `  (owned by another user)` or `  (no permission)`; privacy-protected
-     ones have no suffix. Order: privacy-protected, other user, no permission; then shallow before deep;
-     then by path.
-   - `  … and <n> more` when more than 5.
-   - When any is privacy-protected: `` Give <terminal app> Full Disk Access: run `fil doctor` `` (the app
-     is found as in 4.2; `your terminal app` when none is found).
-   - When any is owned by another user:
-     `Folders owned by another user cannot be read without their permission; Full Disk Access does not change that.`
-   - Classification: privacy-protected when under `/private/var/db`, `/var/db`,
-     `/Library/Application Support/com.apple.TCC`, or `~/Library`, `~/Pictures`, `~/Desktop`,
-     `~/Documents`, `~/Downloads`, `~/Movies`, `~/Music`; otherwise "other user" when the folder's owner
-     uid differs from ours; otherwise "no permission".
+   ```
 
-`--naive` replaces all of the above with one line **[Exists]** `Scan.swift:40-56`:
-`naive  <size>  <files> files  <ms>` (file count without separators; FileManager walk, no snapshot read or
-written).
+   timing   97 ms [incremental: load 1 ms, 0 events in 95 ms, apply 0 ms (0 dirs re-read, 0 subtrees walked, 0 removed)]
+            snapshot saved in 0 ms
+   skipped  denied 0 · as of full scan at 06:26: errors 0 · hardlinks 0 · mounts 0 · cloud-dirs 0 (cloud files 0 B)
+            firmlinked data dirs 0 · clone files counted once 0
+   ```
+
+   - The mode in brackets: `full scan`, `full scan (snapshot not used: <why>)`, `full scan (snapshot has uncertain bytes)`,
+     `full scan (incremental not usable: <why>)`, or the `incremental: …` text above, with `<n> mount changes, ` before
+     `apply` when there are any.
+   - `denied` is current: unreadable folders that still exist. The other counters are the last full scan's; after an update
+     they are labelled with its time, and left out when the snapshot does not have it (chapter 03 §9).
+8. **Tree.** **[Exists]** `printTree`, `Scan.swift:241`. Not with `--top 0` or when the total is 0.
+   - Selection: every directory except the root that holds more than 1/200 of the total and whose largest child holds less
+     than 90 % of it (a parent that is mostly one child is skipped; the child stands for it). Largest first, first N kept.
+     Size = clone-aware bytes, or private bytes with `--private`.
+   - Placement: each row sits under its nearest listed ancestor; siblings by size. The label is the path relative to that
+     ancestor, so skipped folders show as `a/b`.
+   - Blank line, bold `Largest folders`, then per directory: size (9 wide), bar (20 cells in eighths, `█` and
+     `▏▎▍▌▋▊▉`), percent (4 wide), dim guide (`├─ `, `└─ `, `│  `; none at depth 0), label. Size and bar take the share
+     colour of 1.2.
+   - The label is shortened in the middle with `…` to the space that is left, at least 8 characters.
+9. **Unreadable warning.** **[Exists]** `Permissions.warningLines`, `Permissions.swift:8`. Last, unless `-q`; only when some
+   folder could not be read. A blank line, then yellow lines:
+   - `<n> folder(s) could not be read (permission denied); sizes below it are missing.` (`them are` for several). When
+     one of them was read only in part: `<n> folder(s) could not be read fully; sizes below it are too low.`
+   - Up to 5 paths, each with its kind: `  (owned by another user)`, `  (no permission)`,
+     `  (could not be read completely)`, none for a privacy-protected one; then `  … and <n> more`. Order:
+     `Permissions.unreadable` (`Sources/ScanCore/Access.swift:40`).
+   - When any is privacy-protected: `` Give <terminal app> Full Disk Access: run `fil doctor` `` (the app is found as in
+     4.2).
+   - When any is owned by another user: `Folders owned by another user cannot be read without their permission; Full Disk
+     Access does not change that.`
+
+`--naive` replaces all of this with one line, `naive  <size>  <files> files  <ms>` (file count without separators); no
+snapshot is read or written.
 
 ### 3.4 `--porcelain` line
 
-**[Exists]** `Scan.swift:110-117`. Exactly one line on stdout, no styling, no progress, no warning:
+**[Exists]** `Scan.swift:155`. Exactly one line on stdout, no styling, no progress, no warning:
 
 ```
 mode=incremental alloc=7647232 logical=7647232 files=3 dirs=5 cloneaware=7647232 shared=0 unreadable=1
@@ -315,34 +313,32 @@ Fields, space separated, `key=value`, values are base-10 integers except `mode`:
 | 6 | `uncertain` | only with `--tolerant-hardlinks` | Bytes of hard links that may be counted twice |
 | 7 | `cloneaware` | always | Allocated bytes with each APFS clone family counted once |
 | 8 | `shared` | not with `--private` | `alloc − cloneaware`: bytes du counts again for clones |
-| 9 | `unreadable` | always | Folders that could not be read (all kinds; `-q` does not change it) |
+| 9 | `unreadable` | always | Folders that could not be read, or only in part (all kinds; `-q` does not change it) |
 
-Compatibility rule **[Exists]** (help text, `Scan.swift:111`): fields are never removed, renamed or
-reordered, and new fields are added only at the end of the line. Parsers must split on spaces and read
-`key=value` pairs by key, because `uncertain` and `shared` are conditional. Exit status follows section 7; on
-error nothing is printed on stdout **[Change] (#1)**.
+Compatibility rule: fields are never removed, renamed or reordered, and new ones are added only at the end. Parsers must
+split on spaces and read the pairs by key, because `uncertain` and `shared` are conditional. On error nothing is printed on
+stdout; exit status: section 7.
 
 ---
 
 ## 4. `fil doctor`
 
-Checks whether the terminal app running fil has Full Disk Access. **[Exists]** `Permissions.swift:76-196`.
+Checks whether the terminal app running fil has Full Disk Access. **[Exists]** `runDoctor`, `Permissions.swift:109`.
 
 ### 4.1 Options
 
-| Option | Value | Default | Validation | Status |
-| --- | --- | --- | --- | --- |
-| `--no-open` | — | off (opens System Settings when access is missing) | — | **[Exists]** |
-| `--no-color` | — | off | — | **[Exists]** |
-| `-h`, `--help` | — | — | — | **[Exists]** |
-| anything else | | | usage error `unknown option <a> for 'fil doctor'`, exit 2 | **[Exists]** |
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--no-open` | off | only print; do not open System Settings when access is missing |
+| `--no-color` | off | plain output |
+| anything else | | usage error `unknown option <a> for 'fil doctor'` |
 
 ### 4.2 Finding the terminal app
 
-**[Exists]** `ResponsibleApp.find`, `Permissions.swift:103-123`.
+**[Exists]** `ResponsibleApp.find`, `Permissions.swift:73`.
 
 1. Start at `getpid()`. For each pid, read its executable path with `proc_pidpath` and its parent with
-   `sysctl(CTL_KERN, KERN_PROC, KERN_PROC_PID, pid)` → `kp_eproc.e_ppid`.
+   `sysctl(CTL_KERN, KERN_PROC, KERN_PROC_PID, pid)`.
 2. In each executable path take the outermost `.app` component
    (`/A/Code.app/Contents/Frameworks/H.app/Contents/MacOS/H` → `/A/Code.app`).
 3. Walk up until pid 1 (launchd), a pid that is its own parent, or 64 steps. The bundle found nearest to
@@ -352,8 +348,8 @@ Checks whether the terminal app running fil has Full Disk Access. **[Exists]** `
 
 ### 4.3 Checking Full Disk Access
 
-**[Exists]** `FullDiskAccess.probe`, `Permissions.swift:128-140`. Full Disk Access is granted to the
-responsible app and inherited by fil, so fil tests its own access:
+**[Exists]** `FullDiskAccess.probe`, `Sources/ScanCore/Access.swift:77` (shared with the app since F-046). Full Disk
+Access is granted to the responsible app and inherited by fil, so fil tests its own access:
 
 1. `open("~/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)` (the user TCC database, readable
    only with Full Disk Access). Success → **granted**. `EPERM`/`EACCES` → **denied**.
@@ -365,7 +361,7 @@ The database is opened and closed; it is never read or parsed.
 
 ### 4.4 Output and exit status
 
-Granted (exit 0):
+**[Exists]** Granted (exit 0):
 
 ```
 ✓ Full Disk Access is granted to Terminal.
@@ -392,123 +388,137 @@ are skipped and scan sizes are too low. `sudo` does not help.
 Opening System Settings…
 ```
 
-- Marks: `✓` green, `?` yellow, `✗` red (`Permissions.swift:173-179`).
-- Without `--no-open`, after the steps: a blank line, `Opening System Settings…`, then
-  `/usr/bin/open x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles`
-  through `SystemCommandRunner` (argv, no shell) with a 10 s timeout. If that fails, a yellow line
-  `Could not open System Settings; open it by hand.` Exit status is 1 either way.
+- Marks: `✓` green, `?` yellow, `✗` red.
+- Without `--no-open`, after the steps: a blank line, `Opening System Settings…`, then `/usr/bin/open` with
+  `FullDiskAccess.settingsURL` (argv, no shell, 10 s timeout). If that fails, a yellow line
+  `Could not open System Settings; open it by hand.` The exit status is 1 either way.
 - With `--no-open`, the output stops after step 3.
 
-Help text **[Exists]** `Permissions.swift:144-156` already ends with
-`Exit status 0 when Full Disk Access is granted, 1 otherwise.` **[Change] (#12)**: reword to
-`Exit status: 0 granted, 1 missing or unknown, 2 usage error.`
+Help text **[Exists]** `Permissions.swift:95`:
+
+```
+Usage: fil doctor [--no-open] [--no-color]
+
+Checks whether the terminal app running fil has Full Disk Access. Without it, folders such as
+~/Library/Mail, ~/Library/Containers/*, ~/Pictures/Photos Library and /private/var/db cannot be read and
+scan sizes come out too low. A command-line tool cannot request the permission itself and `sudo` does not
+help: macOS grants it to the terminal app (Terminal, iTerm2, Ghostty, Warp, VS Code, ...).
+
+  --no-open    only print; do not open System Settings
+  --no-color   plain output
+
+Exit status: 0 granted, 1 missing or unknown, 2 usage error.
+```
 
 ---
 
 ## 5. `fil list`
 
-Lists cleanup candidates in the home folder. **[Exists]** `Cleanup.swift:7-107`.
+Lists cleanup candidates in the home folder. **[Exists]** `runCleanup`, `Cleanup.swift:7`.
 
 ### 5.1 What runs
 
-**[Exists]** `Cleanup.swift:37-68`.
+**[Exists]** `loadHome`, `Cleanup.swift:177`; `Cleanup.scan`, `Engine.swift:100`.
 
 1. External tool queries (simctl, docker, cache locations of brew, npm, yarn, go, pip3, …) start at once, so
    they overlap step 2. They run only when `--home` resolves to the real home; otherwise none runs and a
    `Skipped: external commands (not the real home)` line appears.
 2. The home tree is loaded from its snapshot and updated from FSEvents, or scanned in full when there is no
    usable snapshot. Hard links are tolerant here (`strictHardlinks: false`). No progress line is shown.
-3. The snapshot is saved, or only advanced when nothing changed.
+3. The snapshot is saved, or only advanced when nothing changed. A dry run writes nothing (6.2).
 4. Every rule runs in `Rules.all` order: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`,
-   `simulator-runtimes`, `xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`,
-   `logs`, `docker`, `trash`. Candidates are sorted by bytes, descending. **[Change]** (F-075, F-083)
-   `project-artifacts` follow the ranking of 04 §12.6.4 (untouched 90 days or more, then 30–89, then under 30;
-   largest first within each), with the members of a project group next to each other.
+   `simulator-runtimes`, `xcode-archives`, `android-system-images`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, the
+   rule packs in id order (chapter 11 §6), `tagged-caches`, `app-caches`, `app-data-caches`, `logs`, `docker`,
+   `old-installers`, `large-old-files`, `trash`. `fil rules list` prints this order.
+5. Listing order: largest first; `project-artifacts` follow the ranking of 04 §12.6.4 (untouched 90 days or more, then
+   30–89, then under 30; largest first within each), with the members of a project group next to each other.
 
 ### 5.2 Options
 
-| Option | Value | Default | Validation | Status |
-| --- | --- | --- | --- | --- |
-| `--home DIR` | path | `NSHomeDirectory()` | today `standardizingPath` only, relative stays relative; target: `realpath`, must be a directory (exit 1 as in 3.1) | **[Exists]** / **[Change] (#11)** |
-| `--json` | — | off | — | **[Exists]** |
-| `--timings` | — | off | — | **[Exists]**, undocumented; **[Change] (#9)**: listed in help as `--timings   phase and rule timings on stderr` |
-| `--no-color` | — | off | — | **[Exists]** |
-| `--expand` | — | off | — | **[New]** (F-083): print the member folders under each project group (5.3); help `--expand    list every folder of a project group`; no effect on `--json` |
-| `-h`, `--help` | — | — | — | **[Exists]** |
-| `--yes`, positional arguments | | | today accepted and ignored; target: usage error, exit 2 (`unknown option --yes for 'fil list'`, `unexpected argument '<a>' for 'fil list'`) | **[Change] (#9)** |
+| Option | Value | Default | Effect |
+| --- | --- | --- | --- |
+| `--home DIR` | path | home folder | resolved and checked as `DIR` in 3.1 |
+| `--json` | — | off | 5.4 |
+| `--expand` | — | off | print the member folders under each project group; no effect on `--json` |
+| `--timings` | — | off | phase and rule timings on stderr |
+| `--no-color` | — | off | plain output |
+
+An operand is a usage error (`unexpected argument '<a>' for 'fil list'`), and so is `--yes` (1.4).
 
 ### 5.3 Human output, in order
+
+**[Exists]** `CleanOutput.swift` builds the lines without printing, so `CleanOutputTests` can check them with any candidate.
 
 ```
 Cleanup candidates  ~
 
-Project build output and dependencies  1.0 MB  1 item · project-artifacts
+Unavailable simulators  2.0 GB  1 item · simulators-unavailable
+  …
+     2.0 GB  safe     ~/Library/Developer/CoreSimulator/Devices/…
+             id simulators-unavailable:… -> runs: xcrun simctl delete unavailable (permanent)
+
+Project build output and dependencies  54.1 GB  41 items · 904 folders · project-artifacts
   Files inside your coding projects that the project's tools can rebuild or download again.
-     1.0 MB  review   ~/proj/node_modules  (node_modules, project untouched 0 days)
-             id project-artifacts:proj/node_modules -> trash
+     1.8 GB  review   depot/android · Gradle · 40 folders  (project untouched 212 days)
+             id project-artifacts:work/depot/android#gradle -> trash
+   612.0 MB  review   ~/old/site/node_modules  (node_modules, project untouched 140 days)
+             id project-artifacts:old/site/node_modules -> trash
 
 App caches  3.1 MB  1 item · app-caches
   Temporary files that apps keep to start faster; they recreate them when needed.
      3.1 MB  safe     ~/Library/Caches/com.example.app
              id app-caches:Library/Caches/com.example.app -> trash
 
-Total removable  4.2 MB  (19 ms)
-Move items to the Trash with: fil clean <id|rule> --yes
+Total removable  56.1 GB  (190 ms)
+Preview with: fil clean <id|rule>   Clean with: fil clean <id|rule> --yes
 ```
 
-1. **Header** **[Exists]** `Cleanup.swift:93`: bold `Cleanup candidates`, two spaces, home (tilde form).
-2. **One group per rule** with candidates, in `Rules.all` order **[Exists]** `Cleanup.swift:94-101`:
-   - blank line; bold `<rule title>  <total>`, then dim `  <n> item(s) · <rule id>`;
+1. **Header**: bold `Cleanup candidates`, two spaces, home (tilde form).
+2. **One section per rule** with candidates, in `Rules.all` order (`sectionLines`, `:40`):
+   - blank line; bold `<rule title>  <total>`, then dim `  <n> item(s) · <rule id>`; a project group counts as one item and
+     adds ` · <m> folders`; a pack adds ` · rule pack by @<maintainer>, …` (chapter 11 §7.1);
    - dim `  <rule explanation>`;
-   - per candidate: `  ` + `lpad(size, 9)` + `  ` + safety label + `  ` + path (tilde form), then dim
-     `  (<note>)` when the candidate has a note;
-   - under it, dim: 13 spaces + `id <candidate id> -> <removal>`. `<removal>` is `trash`, `info only`, or
-     the command's argv joined with spaces.
-   - **[Change] (#8)** for a command removal the text becomes `runs: <argv> (permanent)`.
-   - **[New] (F-083)** a project group (04 §12.6.2) is one entry in place of its members:
-     `  ` + `lpad(group bytes, 9)` + `  ` + `review ` + `  ` + `<label> · <Kind> · <n> folders`, dim
-     `  (project untouched <n> days)`; under it, dim, 13 spaces + `id <group id> -> trash`. With `--expand` each
-     member follows as an ordinary candidate entry indented by two more spaces. The rule header counts entries
-     (`<n> item(s)`) and, when a group is present, adds ` · <m> folders`. Example:
+   - per candidate: size (9 wide), safety label, path (tilde form), then dim `  (<note>)` when a note applies, else the
+     entry title for a pack item;
+   - under it, dim: `id <candidate id> -> <removal>`: `trash`, `info only`, or `runs: <command> (permanent)` (`:26`). The
+     command is shown as it would be typed: an argument with a space or a shell character is quoted (`shownCommand`, `:18`).
+     Fil runs it from its argv, never through a shell.
+   - A project group (04 §12.6.2) is one entry in place of its members:
+     `<label> · <Kind> · <n> folders`, dim `  (project untouched <n> days)`, and its group id under it. With `--expand` each
+     member follows as an ordinary entry indented by two more spaces.
+3. **Skipped lines**: per skipped external query, a blank line and yellow `Skipped: <reason>`.
+4. **Total**: blank line, bold `Total removable  <size>`, dim `  (<duration>)`. Info-only candidates (the Trash) are
+   excluded.
+5. **Hint** (`listFooter`, `:32`), dim: `Preview with: fil clean <id|rule>   Clean with: fil clean <id|rule> --yes`. It does
+   not promise the Trash, because command rules do not use it.
 
-     ```
-     Project build output and dependencies  54.1 GB  41 items · 904 folders · project-artifacts
-       Files inside your coding projects that the project's tools can rebuild or download again.
-          1.8 GB  review   sayfa-depo-main/android · Gradle · 40 folders  (project untouched 212 days)
-                  id project-artifacts:work/sayfa/sayfa-depo-main/android#gradle -> trash
-        612.0 MB  review   ~/old/site/node_modules  (node_modules, project untouched 140 days)
-                  id project-artifacts:old/site/node_modules -> trash
-     ```
-3. **Skipped lines** **[Exists]** `Cleanup.swift:102`: per skipped external query, a blank line and yellow
-   `Skipped: <reason>`.
-4. **Total** **[Exists]** `Cleanup.swift:103-104`: blank line, bold `Total removable  <size>`, dim
-   `  (<duration>)`. Info-only candidates (the Trash) are excluded.
-5. **Hint** **[Exists]** `Cleanup.swift:105`: dim `Move items to the Trash with: fil clean <id|rule> --yes`.
-   **[Change] (#8)**: `Preview with: fil clean <id|rule>   Clean with: fil clean <id|rule> --yes`, because
-   command rules do not use the Trash.
-
-`--timings` writes to stderr before stdout output **[Exists]** `Cleanup.swift:34-68`: two-space indented
-rows `snapshot load`, `incremental update  (<n> events[, <n> uncertain bytes])` or
-`(not usable: <why>; full scan)`, `full scan`, `snapshot save  [(advance only)]`, `rules total`, one
-four-space indented row per rule (`%.1f ms`), `total`. Names are padded to 22 characters (rules to 24).
+`--timings` writes to stderr before the output: `snapshot load` (`(not used: <why>; full scan)`), `incremental update`
+(`(<n> events[, <n> uncertain bytes])` or `(not usable: <why>; full scan)`), `full scan`, `snapshot save`
+(`(advance only)`; the row also appears for a dry run, which saves nothing), `rules total`, one deeper row per rule,
+`total`.
 
 ### 5.4 `--json` schema
 
-**[Exists]** `Cleanup.swift:79-87`. Pretty-printed, keys sorted, `/` escaped as `\/` (JSONSerialization),
-one trailing newline. No colour, no `Skipped` lines, no total.
+**[Exists]** `candidateJSON`, `Cleanup.swift:152`; `printJSON`, `:232`. Pretty-printed, keys sorted, `/` escaped as
+`\/`, one trailing newline. No colour, no `Skipped` lines, no total.
 
 ```json
 {
   "candidates" : [
     {
       "bytes" : 3145728,
+      "group" : null,
       "id" : "app-caches:Library\/Caches\/com.example.app",
       "note" : null,
+      "pack" : null,
       "path" : "\/Users\/me\/Library\/Caches\/com.example.app",
       "removal" : "trash",
       "rule" : "app-caches",
       "safety" : "safe"
     }
+  ],
+  "groups" : [
+
   ],
   "home" : "\/Users\/me"
 }
@@ -516,74 +526,56 @@ one trailing newline. No colour, no `Skipped` lines, no total.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `home` | string | Home folder the rules ran against (absolute after #11) |
-| `candidates` | array of object | Sorted by `bytes` descending |
+| `home` | string | Home folder the rules ran against, resolved |
+| `candidates` | array of object | Every candidate once, in the listing order of 5.1; members of a group too |
 | `candidates[].id` | string | Candidate id, `<rule>:<path relative to home>` or `<rule>:<key>`; the selector for `clean` |
-| `candidates[].rule` | string | Rule id (one of the 12 in 5.1) |
+| `candidates[].rule` | string | Rule id: a built-in rule of 5.1 or a pack id |
 | `candidates[].path` | string | Absolute path |
 | `candidates[].bytes` | integer | Bytes freed when cleaned (Docker: Docker's own estimate) |
 | `candidates[].safety` | string | `safe`, `review` or `careful` |
-| `candidates[].note` | string or null | English note, e.g. `app is running`, `macOS component`, `Empty the Trash in Finder`, `<kind>, project untouched <n> days` (F-075; was `manifest untouched`), `<runtime>, no simulator uses it`, `size reported by Docker; its disk image shrinks later` |
-| `candidates[].removal` | string | `trash`, `info only`, or the command's argv joined with single spaces |
-| `candidates[].group` | string or null | **[New]** (F-083) id of the project group the candidate belongs to (04 §3.4), else null |
-| `groups` | array of object | **[New]** (F-083) one per project group, in listing order: `id`, `rule` (`project-artifacts`), `label`, `kind` (`ArtifactKind` raw value), `root` (absolute path), `bytes` (sum of members), `count` (members), `daysSinceChange`; `[]` when none |
+| `candidates[].note` | string or null | English note, e.g. `app is running`, `macOS component`, `<kind>, project untouched <n> days` (all: `CandidateNote`, chapter 04) |
+| `candidates[].removal` | string | `trash`, `info only`, or the command's argv joined with single spaces (not quoted) |
+| `candidates[].group` | string or null | Id of the project group the candidate belongs to (04 §3.4) |
+| `candidates[].pack` | object or null | null for a built-in rule, else `id`, `entry`, `name`, `kind`, `title` (chapter 11 §7.1) |
+| `groups` | array of object | One per project group, in listing order: `id`, `rule` (`project-artifacts`), `label`, `kind` (`ArtifactKind` raw value), `root` (absolute path), `bytes` (sum of members), `count` (members), `daysSinceChange`; `[]` when none |
 
-**[Change]** (F-083) `candidates` stays flat (every member listed once, in listing order); groups add keys only.
-
-Compatibility rule **[New]**: keys are only added, never removed or retyped. Reason: `scripts/verify-clean.sh`
-and user scripts parse it.
+Compatibility rule: keys are only added, never removed or retyped. `scripts/verify-clean.sh` and user scripts parse it.
 
 ---
 
 ## 6. `fil clean <id|rule>...`
 
-Cleans the named candidates. Dry run unless `--yes`. **[Exists]** `Cleanup.swift:109-165`. Steps 1-4 of 5.1
-run first, then selection.
+Cleans the named candidates. Dry run unless `--yes`. **[Exists]** `runCleanup`, then `cleanChosen` (`Cleanup.swift:93`).
+Steps 1–4 of 5.1 run first, then selection.
 
 ### 6.1 Options and selectors
 
-| Option / argument | Value | Default | Validation | Status |
-| --- | --- | --- | --- | --- |
-| `<id\|rule>...` | candidate id or rule id, one or more | — | none given: today `clean needs at least one candidate id or rule id`, exit 1; target usage error, exit 2. Unknown: `nothing matches '<s>'`, exit 1 (stays 1: it depends on the disk, not the syntax) | **[Exists]** / **[Change] (#12)** |
-| `--home DIR` | path | home | as in 5.2 | **[Exists]** / **[Change] (#11)** |
-| `--yes` | — | off (dry run) | — | **[Exists]** |
-| `--json` | — | off | today accepted and ignored | **[Change] (#9)**, 6.4 |
-| `--timings` | — | off | as in 5.2 | **[Exists]** / **[Change] (#9)** documented |
-| `--no-color` | — | off | — | **[Exists]** |
-| `-h`, `--help` | — | — | — | **[Exists]** |
+| Option / argument | Default | Validation and effect |
+| --- | --- | --- |
+| `<id\|rule>...` | — | One or more selectors. None: usage error `clean needs at least one candidate id or rule id`. One that matches nothing: `fil: nothing matches '<s>'`, exit 1 (it depends on the disk, not on the syntax). `duplicates…`: usage error `use 'fil dupes' for duplicates` |
+| `--home DIR` | home folder | as in 5.2 |
+| `--yes` | off (dry run) | clean for real |
+| `--json` | off | 6.4 |
+| `--timings`, `--no-color` | off | as in 5.2 |
 
-Selection **[Exists]** `Engine.swift:114-130`: a candidate id selects that candidate, `careful` ones included.
-**[New]** (F-083) A project group id (`project-artifacts:<root>#<kind>`) selects every member of that group
-(04 §8.1); shell completion offers group ids with candidate ids.
-A rule id selects that rule's `safe` and `review` candidates; its `careful` ones are "left out" and must be
-named by their own id. Selector order is kept and duplicates are removed. Info-only candidates can be
-selected but do nothing.
+Selection **[Exists]** `Cleanup.resolve`, `Engine.swift:243`:
+
+- a candidate id selects that candidate, `careful` ones included;
+- a project group id (`project-artifacts:<root>#<kind>`) selects every member of that group (04 §8.1);
+- a rule id, a pack id or `<pack>/<entry>` selects its `safe` and `review` candidates; the `careful` ones are "left out" and
+  must be named by their own id.
+
+Selector order is kept and duplicates are removed. Info-only candidates can be selected but do nothing. `--yes` shows no
+question: naming the item is the confirmation.
 
 ### 6.2 Dry run output (no `--yes`)
 
-Today **[Exists]** `Cleanup.swift:115-127`:
-
-```
-Would move to the Trash  ~
-     3.1 MB  safe     app-caches:Library/Caches/com.example.app  -> trash
-     1.0 MB  review   project-artifacts:proj/node_modules  -> trash
-
-Would free 4.2 MB once the Trash is emptied.
-Dry run, nothing moved; add --yes to do it.
-```
-
-Rows: `  lpad(size, 9)  <safety>  <id>` + dim `  -> <trash | info only | argv>`. **[New]** (F-083) Members chosen
-through a group id are preceded by one bold line `  <label> · <Kind> · <n> folders  <size>` and printed as rows
-indented by two more spaces; the footer counts them as `<n>` items. Left-out careful items follow
-with dim `  not selected, name its id to remove`. The footer total counts every chosen item, info-only ones
-too.
-
-Target **[Change] (#8)**:
+**[Exists]** `dryRunLines`, `CleanOutput.swift:79`.
 
 ```
 Would clean  ~
      3.1 MB  safe     app-caches:Library/Caches/com.example.app  -> Trash
-     2.0 GB  review   simulators-unavailable:…  -> would run: xcrun simctl delete unavailable
+     2.0 GB  safe     simulators-unavailable:…  -> would run: xcrun simctl delete unavailable
      1.2 GB  careful  xcode-archives:…  not selected, name its id to remove
 
 Would move 3.1 MB to the Trash; space is freed once the Trash is emptied.
@@ -592,54 +584,51 @@ Dry run, nothing changed; add --yes to do it.
 ```
 
 1. Bold `Would clean`, two spaces, home.
-2. Chosen rows in selection order. Target text (dim): `-> Trash`, `-> would run: <argv>`, `-> info only`.
-3. Left-out careful rows, unchanged.
-4. Blank line. `Would move <X> to the Trash; …` only when some chosen item is a Trash removal.
-   `Would remove <Y> permanently …` (yellow) only when some chosen item runs a command; argv shared by
-   several candidates is counted once per candidate, as today. Info-only items count in neither.
-   When neither applies: `Nothing to clean among the selected items.`
+2. Chosen rows in selection order: size, safety, id, then dim `-> Trash`, `-> would run: <command>` or `-> info only`.
+   Two or more members of one project group come under a line `  <label> · <Kind> · <n> folders  <size>`, indented by
+   two more spaces.
+3. Left-out careful rows, dim `not selected, name its id to remove`.
+4. Blank line. `Would move <X> to the Trash; …` only when some chosen item goes to the Trash. `Would remove <Y>
+   permanently …` (yellow) only when some chosen item runs a command. Info-only items count in neither. When neither
+   applies: `Nothing to clean among the selected items.`
 5. Yellow `Dry run, nothing changed; add --yes to do it.`
 
-**[Change] (#13)** A dry run writes nothing: no snapshot save or advance (`Cleanup.swift:61` is skipped
-when `--yes` is absent), and the tool queries get a `ToolEnvironment` with `pathCache: nil`, so
-`tool-paths.json` is not written either. The snapshot is still read. Cost: the next command replays the same
-FSEvents again, which is cheap. This makes the README's "touches nothing" true.
+A dry run writes nothing: no snapshot save or advance, and the tool queries do not write `tool-paths.json`. The snapshot is
+still read; the next command replays the same FSEvents again, which is cheap.
 
 ### 6.3 `--yes` output
 
-Today **[Exists]** `Cleanup.swift:129-164`, one row per chosen item in order, no header:
+**[Exists]** `outcomeLines`, `CleanOutput.swift:124`. The rows are printed when the run has ended, one per chosen item
+in order, no header:
 
 | Outcome | Row |
 | --- | --- |
-| moved to Trash | `  ✓ <size>  <id>` + dim `  -> <path in Trash>` |
-| command ran | `  ✓ <size>  <id>` + dim `  ran command` |
-| same argv already ran | `  ✓ <size>  <id>` + dim `  done by the same command` |
+| moved to the Trash | `  ✓ <size>  <id>` + dim `  -> <path in Trash>` |
+| command ran | `  ✓ <size>  <id>` + dim `  ran: <command> (permanent)` |
+| same command already ran | `  ✓ <size>  <id>` + dim `  done by the same command` |
 | info only | `  - <9 spaces>  <id>` + dim `  nothing to do (<note>)` |
-| failed | `  ✗ <size>  <id>` + red `  failed: <reason>` (`path changed or is not a plain directory in home; skipped`, or the system's message) |
+| failed | `  ✗ <size>  <id>` + red `  failed: <reason>` (`Cleanup.Failure`, chapter 04 §7) |
 
-Sizes are `lpad(size, 9)`; `✓` green, `-` dim, `✗` red. **[New]** (F-083) Members chosen through a group id:
-one line `  ✓ <size>  <label> · <Kind>: moved <k> of <n> folders` (`✗` when none moved), then the `✗` rows of the
-members that failed; the successful members print no row of their own (825 lines help nobody). Footer: when nothing was handled,
-`Nothing was cleaned: no safe or review items matched.` (no chosen items) or `Nothing was cleaned.`;
-otherwise a blank line and bold `Handled <size>` + ` in <n> item(s). Space is freed when you empty the Trash.`
-Then, when a rule left out careful items, `Left out <n> careful item(s); name a candidate id to remove it:`
-and one `  <size>  <safety>  <id>` row each.
+`✓` green, `-` dim, `✗` red. Two or more members of one project group: one line
+`  ✓ <size>  <label> · <Kind>: moved <k> of <n> folders` (`✗` when none moved), then only the rows of the members that
+failed.
 
-Target **[Change] (#8)**: the command row reads dim `  ran: <argv> (permanent)`; the `Handled` line is
-replaced by up to two lines, each only when non-zero:
+Then a blank line and up to two lines, each only when it applies:
 
 ```
 Moved 3.1 MB to the Trash (1 item). Space is freed when you empty the Trash.
 Removed 2.0 GB permanently with the tools' own commands (2 items).
 ```
 
-When at least one row failed, a final red line `<n> item(s) failed.` and exit 3 **[Change] (#12)** (today
-exit 2). The snapshot is saved before cleaning, as today.
+When nothing was handled: `Nothing was cleaned: no safe or review items matched.` (nothing was chosen) or `Nothing was
+cleaned.` When a rule left out careful items: `Left out <n> careful item(s); name a candidate id to remove it:` and one row
+each. Last, yellow, after Ctrl-C `Interrupted; the remaining items were not touched.` (exit 130), or red
+`<n> item(s) failed.` (exit 3). The snapshot is saved before cleaning.
 
 ### 6.4 `clean --json` schema
 
-**[Change] (#9)**. Same encoding as `list --json` (pretty, sorted keys). Printed once at the end, for both
-dry run and `--yes`; no human rows. Exit status as in section 7 (3 still applies).
+**[Exists]** `cleanJSON`, `Cleanup.swift:239`. Same encoding as `list --json`. Printed once at the end, for a dry run
+and for `--yes`; no human rows. Exit status as in section 7; stderr gets `fil: <n> item(s) failed` with exit 3.
 
 ```json
 {
@@ -650,8 +639,10 @@ dry run and `--yes`; no human rows. Exit status as in section 7 (3 still applies
       "argv" : null,
       "bytes" : 3145728,
       "error" : null,
+      "group" : null,
       "id" : "app-caches:Library\/Caches\/com.example.app",
       "outcome" : "trashed",
+      "pack" : null,
       "path" : "\/Users\/me\/Library\/Caches\/com.example.app",
       "removal" : "trash",
       "rule" : "app-caches",
@@ -659,8 +650,15 @@ dry run and `--yes`; no human rows. Exit status as in section 7 (3 still applies
       "trashPath" : "\/Users\/me\/.Trash\/com.example.app"
     }
   ],
-  "leftOut" : [ ],
-  "totals" : { "commandBytes" : 0, "failed" : 0, "handled" : 1, "trashBytes" : 3145728 }
+  "leftOut" : [
+
+  ],
+  "totals" : {
+    "commandBytes" : 0,
+    "failed" : 0,
+    "handled" : 1,
+    "trashBytes" : 3145728
+  }
 }
 ```
 
@@ -668,24 +666,37 @@ dry run and `--yes`; no human rows. Exit status as in section 7 (3 still applies
 | --- | --- | --- |
 | `dryRun` | boolean | true without `--yes` |
 | `home` | string | Absolute home |
-| `items` | array of object | Chosen candidates in selection order |
-| `items[].id`, `rule`, `path`, `bytes`, `safety`, `removal` | as in `list --json` | |
+| `items` | array of object | Chosen candidates in selection order. After Ctrl-C only those that ran |
+| `items[].id`, `rule`, `path`, `bytes`, `safety`, `removal`, `group`, `pack` | as in `list --json` | every member of a group is its own item |
 | `items[].argv` | array of string or null | The command for a command removal, else null |
-| `items[].group` | string or null | **[New]** (F-083) project group id, as in `list --json`; every member is its own item |
-| `items[].outcome` | string | Dry run: `planned` (Trash or command) or `info-only`. `--yes`: `trashed`, `ran`, `shared` (same argv already ran), `nothing` (info only), `failed` |
+| `items[].outcome` | string | Dry run: `planned` (Trash or command) or `info-only`. `--yes`: `trashed`, `ran`, `shared` (same command already ran), `nothing` (info only), `failed` |
 | `items[].trashPath` | string or null | Where the item landed in the Trash (`trashed` only) |
 | `items[].error` | string or null | Reason (`failed` only), same text as the human row |
-| `leftOut` | array of object | Careful candidates of a named rule that were not chosen; fields `id`, `rule`, `path`, `bytes`, `safety` |
+| `leftOut` | array of object | Careful candidates of a named rule that were not chosen, each once; fields `id`, `rule`, `path`, `bytes`, `safety` |
 | `totals.trashBytes` | integer | Bytes of `trashed` items (dry run: planned Trash items) |
-| `totals.commandBytes` | integer | Bytes of `ran`/`shared` items (dry run: planned command items) |
-| `totals.handled` | integer | Count of `trashed`/`ran`/`shared` items (dry run: `planned`) |
+| `totals.commandBytes` | integer | Bytes of `ran` and `shared` items (dry run: planned command items) |
+| `totals.handled` | integer | Count of `trashed`, `ran` and `shared` items (dry run: `planned`) |
 | `totals.failed` | integer | Count of `failed` items (0 in a dry run) |
 
-Same compatibility rule as `list --json`.
+There is no `note` key. Same compatibility rule as `list --json`.
 
-### 6.5 Help text
+### 6.5 Help texts
 
-**[Exists]** `main.swift:54-60`. **[Change] (#9, #12, #26)**:
+**[Exists]** `fil list`, `main.swift:55`:
+
+```
+Usage: fil list [--home DIR] [--json] [--expand] [--timings] [--no-color]
+
+  --home DIR   use DIR instead of the home folder
+  --json       machine-readable output
+  --expand     list every folder of a project group
+  --timings    phase and rule timings on stderr
+  --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
+
+Exit status: 0 success, 1 error, 2 usage error, 130 interrupted.
+```
+
+`fil clean`, `main.swift:67`:
 
 ```
 Usage: fil clean <candidate-id|rule-id>... [--home DIR] [--yes] [--json] [--timings] [--no-color]
@@ -696,132 +707,203 @@ Usage: fil clean <candidate-id|rule-id>... [--home DIR] [--yes] [--json] [--timi
   --timings    phase and rule timings on stderr
   --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
 
-A rule id selects its safe and review items; name a careful item by its candidate id. Most items move to
+A rule id selects its safe and review items; a rule pack's id is its rule id, and <pack>/<entry> selects one
+entry of it; a project group id selects every folder of that group; name a careful item by its candidate id.
+Most items move to
 the Trash; some rules run the tool's own removal command, which is permanent (shown as "would run:").
 
-Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed.
+Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.
 ```
-
-`list` help gets `--timings` and `Exit status: 0 success, 1 error, 2 usage error.`
-
-**[Change]** (F-062): `clean` help ends `…, 3 one or more items failed, 130 interrupted.`; `list` help ends
-`…, 2 usage error, 130 interrupted.`
 
 ---
 
 ## 7. Exit status
 
-| Code | Today **[Exists]** | Target |
-| --- | --- | --- |
-| 0 | Success; help; version; doctor granted | Same |
-| 1 | `fail()`: clean without selectors, `nothing matches`, `--home` without value; doctor denied or unknown | Runtime error: thrown errors (#1), DIR/`--home` missing or not a directory (#11), `nothing matches`; doctor denied or unknown **[Change] (#1, #11, #12)** |
-| 2 | Usage errors (missing/unknown command, unknown option, missing value) **and** a partly failed `clean --yes` | Usage errors only: also invalid number, second DIR, option not valid for the command, clean without selectors, `--home` without value, `--naive --porcelain`, unknown completion shell **[Change] (#9, #10, #12)** |
-| 3 | — | `clean --yes`: one or more items failed (others may have succeeded) **[Change] (#12)** |
-| 130 | `clean --yes` interrupted during removal (As built #42) | Interrupted by Ctrl-C: also `scan`, `list` and the scan phase of `clean`, section 1.5 **[Change] (F-062)** |
-| 133 | Any uncaught Swift error (e.g. `fil scan /nonexistent/x`) | Never **[Change] (#1)** |
+**[Exists]**
 
-Per command (target): `scan` 0/1/2/130; `doctor` 0/1/2; `list` 0/1/2/130; `clean` 0/1/2/3/130; `help`, `--version` 0/2;
-`completion` 0/2.
+| Code | Meaning |
+| --- | --- |
+| 0 | Success; help; version; doctor: granted; `rules lint`: no errors |
+| 1 | Runtime error: `DIR` or `--home` missing or not a directory, a selector that matches nothing, a duplicate that cannot be moved or would leave no copy (11.2), any other thrown error; doctor: missing or unknown; `rules lint` and `rules test`: errors in the pack or a file that cannot be read |
+| 2 | Usage error only: missing or unknown command or option, missing or invalid value, second `DIR`, unexpected operand, no selector for `clean` or `dupes --yes`, `--naive --porcelain`, `duplicates` given to `clean`, unknown shell or subcommand |
+| 3 | `clean --yes`, `dupes --yes`: one or more items failed (others may have succeeded) |
+| 130 | Interrupted by Ctrl-C (1.5) |
+
+Per command: `scan` and `list` 0/1/2/130; `doctor` 0/1/2; `clean` and `dupes` 0/1/2/3/130; `rules list` and `schema` 0/2,
+`lint` 0/1/2, `test` 0/1/2/130; `completion`, `help` and `--version` 0/2.
 
 ---
 
 ## 8. Completions and man page
 
-**[Change] (#27)**.
+**[Exists]** (F-027; `CommandTable.swift:60`, `Completion.swift:27`, `man/fil.1`)
 
-`fil completion zsh|bash|fish` prints the script for that shell on stdout, exit 0. Missing or other shell:
-usage error `completion needs one of: zsh, bash, fish`, exit 2. The script completes:
+`commandTable` is the one table of commands, subcommands and options. The main help's command list and the three scripts
+are generated from it. The per-command help texts are written by hand; `CompletionTests` fails when their options differ
+from the table, or when a script or `man/fil.1` lacks a command, option, rule id or exit status that the help shows.
 
-- commands `scan doctor list clean completion help`, and `help <command>`;
-- per command, exactly the options of sections 3-6, with `DIR`/`--home` completing directories only;
-- `clean` positional arguments: the 12 rule ids from `Rules.all`, embedded when the script is generated.
-  Candidate ids are not completed: getting them needs a scan of the home folder, too slow for a Tab press;
-- `completion <shell>`: the three shell names.
+`fil completion zsh|bash|fish` prints the script for that shell on stdout. Missing or other shell: usage error
+`completion needs one of: zsh, bash, fish`. The script completes:
 
-Man page `fil.1` (mdoc), sections NAME, SYNOPSIS, DESCRIPTION, COMMANDS (the help texts of sections 2-6),
-OUTPUT (porcelain fields of 3.4), EXIT STATUS (section 7), ENVIRONMENT (`NO_COLOR`, `TERM`,
-`FIL_SNAPSHOT_DIR`), FILES (section 9), SEE ALSO `du(1)`.
+- the commands, and `help <command>`; the subcommands of `rules`;
+- per command exactly its options, with `DIR` and `--home` completing directories only;
+- `clean`: every rule id and pack id in run order, and `<pack>/<entry>` (`ruleIDs`, `CommandTable.swift:144`), embedded
+  when the script is generated. `dupes`: the word `duplicates`. Candidate, project group and duplicate ids are not
+  completed: getting them needs a scan of the home folder, too slow for a Tab press;
+- `rules lint` and `rules test`: `*.json` files and directories;
+- `completion`: the three shell names. The values of `-j` and `--top` are not completed.
 
-`scripts/release.sh` generates the three completion files with the built binary and adds them and `fil.1` to
-the tarball as `completions/_fil`, `completions/fil.bash`, `completions/fil.fish`, `man/fil.1`. The cask
-installs them with its `zsh_completion`, `bash_completion`, `fish_completion` and `manpage` stanzas.
+Help text (`main.swift:84`):
+
+```
+Usage: fil completion <zsh|bash|fish>
+
+Prints a completion script for the shell on stdout. It completes commands, options, directories where a
+directory is expected, and the rule ids of 'fil clean'.
+
+  zsh    fil completion zsh > "${fpath[1]}/_fil"
+  bash   source <(fil completion bash)
+  fish   fil completion fish > ~/.config/fish/completions/fil.fish
+
+Exit status: 0 success, 2 usage error (no shell, or one that is not listed).
+```
+
+`man/fil.1` is hand-written mdoc: NAME, SYNOPSIS, DESCRIPTION, COMMANDS, OUTPUT (the porcelain fields of 3.4), ENVIRONMENT
+(with `FIL_SNAPSHOT_DIR`), FILES, EXIT STATUS and SEE ALSO. The release tarball, the app bundle and the cask carry the three
+scripts and the man page (chapter 07 §13.3, §13.5).
 
 ---
 
 ## 9. Where state lives
 
-| What | Location | Written by | Status |
-| --- | --- | --- | --- |
-| Snapshots | `~/Library/Caches/com.vucod.Fil/snapshots/` (user caches directory), or `$FIL_SNAPSHOT_DIR` when set and non-empty | `scan` (not `--naive`), `list`, `clean --yes`; today also a dry-run `clean` | **[Exists]** `Snapshot.swift:14-29`; **[Change] (#13)** |
-| Snapshot file name | `<FNV-1a 64 of the root path, lowercase hex, no padding>.bin`, one file per root path | | **[Exists]** `Snapshot.swift:15-20` |
-| Tool path cache | `tool-paths.json` in the same directory | `list`/`clean` against the real home, when a tool's answer changed; not a dry run after #13 | **[Exists]** `Tools.swift:224-231` |
+**[Exists]**
 
-- **[Exists]** A snapshot is binary, magic `MTZ1`, format version 5; another version is ignored and
-  replaced by a full scan. Saves are atomic (`Data.write(.atomic)`); an unchanged tree only gets its event
-  id and scan start rewritten in place (`Snapshot.advance`, one 16-byte `pwrite`).
-- **[Exists]** The key is the root path only, not `--private`: a `--private` scan and a normal scan of the
-  same folder share one file and each replaces the other, so alternating them always does a full scan.
-- **[Change] (#11)** The key is the `realpath` of the root, so `.`, relative paths and symlinks map to one
-  snapshot per real folder.
-- Nothing else is written: no config file, no log. `FIL_SNAPSHOT_DIR` is meant for tests and is documented
-  only in the man page.
+| What | Location | Written by |
+| --- | --- | --- |
+| Snapshots | `~/Library/Caches/com.vucod.Fil/snapshots/`, or `$FIL_SNAPSHOT_DIR` when set and not empty; one `.bin` file per root path and scan mode (`Snapshot.url`, `Sources/ScanCore/Snapshot.swift:81`) | `scan` (not `--naive`), `list`, `clean --yes`, a `dupes` listing, `dupes --yes`; the app |
+| Tool path cache | `tool-paths.json` in the same directory (`Sources/CleanCore/Tools.swift:303`) | the same commands except `scan`, on the real home only, when a tool's answer changed |
+
+- The snapshot format (version 7), the key and what makes a file unusable: chapter 03 §6. A file of another version is
+  ignored and replaced by a full scan. Saves are atomic; an unchanged tree only gets its event id and scan start rewritten
+  in place.
+- A scan with `--private` has its own file, so alternating the two modes costs no full scan.
+- A dry run of `clean`, `dupes` with ids but without `--yes`, and `rules test` write neither file.
+- Nothing else is written: no config file, no log. `FIL_SNAPSHOT_DIR` is meant for tests and is documented only in the man
+  page.
 
 ---
 
 ## 10. README and help parity
 
-**[Change] (#26)** The help texts in `main.swift` and `Permissions.swift` are the source. README "Usage"
-lists every command and option they list, plus an "Exit status" section copied from section 7. A CI check
-(`scripts/check-help.sh`) fails when an option shown by `fil <cmd> --help` is missing from README.
-
-Gaps today, all fixed by the change:
-
-- README omits `--naive`, `--tolerant-hardlinks`, `--home DIR`, `-V`, `--timings`, and any exit status
-  except doctor's.
-- README: "Output is styled (colour, size bars, live progress on stderr) only on a terminal; it is plain
-  when piped or when `NO_COLOR` is set." Code: size bars are always printed; `NO_COLOR` does not hide the
-  progress line (it follows stderr being a TTY). Fix the README wording; the code stays.
-- README: "`--porcelain` output never changes." Help and code: fields are appended over time, and
-  `uncertain` sits mid-line. README takes the rule of 3.4.
-- README: "`fil scan` lists the folders it could not read." Code lists at most 5 and `… and N more`.
-- README: doctor "exit 0 = granted, 1 = missing". Code also exits 1 when the result is unknown.
-- README safety model: "Fil never deletes files" and "`fil clean` … touches nothing". Code: command rules
-  remove permanently (#8) and a dry run writes the snapshot (#13). After the changes the second is true;
-  the first is reworded to "Fil never deletes files itself; a few rules run the tool's own removal command,
-  which is permanent and marked as such."
+**[Exists]** (F-026) The help texts in `Sources/fil/` are the source. README "Usage" lists every command and option they
+list and has the "Exit status" of section 7. `ReadmeParityTests` fails when an option or command shown by `--help` is
+missing from README.md; `CompletionTests` does the same for the scripts and the man page (section 8).
 
 ---
 
+## 11. `fil dupes [<id>...]`
+
+**[Exists]** (F-104; `runDupes`, `Sources/fil/Dupes.swift:35`; engine F-080, chapter 04 §12.10; decision D58) Finds
+files of at least 50 MiB with the same content and moves the named copies to the Trash. It reads those files completely,
+so it is a command of its own and not a rule of `list` or `clean`.
+
+### 11.1 Help text
+
+```
+Usage: fil dupes [<id>...] [--home DIR] [--yes] [--json] [--timings] [--no-color]
+
+  --home DIR   use DIR instead of the home folder
+  --yes        move the named copies to the Trash (default: dry run)
+  --json       machine-readable output
+  --timings    phase timings on stderr
+  --no-color   plain output (also when NO_COLOR is set or stdout is not a terminal)
+
+Finds files of at least 50 MiB with the same content and reads them completely to compare them. Without an id it only
+lists. An id is a file id, a group id (every copy that is offered) or 'duplicates' (every copy offered in every group).
+One copy of each group always stays; name the kept one to keep another instead.
+
+Exit status: 0 success, 1 error (nothing matches, or no copy would stay), 2 usage error, 3 one or more items failed,
+130 interrupted.
+```
+
+No `--porcelain` (only `scan` has it; scripts use `--json`) and no `--min` (the large-file table starts at 50 MiB).
+
+### 11.2 What runs
+
+1. A selector that is no duplicates id fails before anything is read.
+2. Steps 1–4 of 5.1: the rules run once, because files below a folder they list are left out. The snapshot is saved for
+   a listing and with `--yes`, not for a dry run with ids.
+3. The plan, then the compare. With only file ids, just the size groups that hold those files are compared; a group id
+   or `duplicates` compares all.
+4. Progress on stderr, terminal only: `Comparing`, then `Comparing 12 of 29 files · 1.2 of 3.3 GB`.
+5. Without an id: the listing. With ids: the output of `clean` (6.2, 6.3, 6.4) with rule `duplicates`, safety `review`.
+
+| Input | Result |
+| --- | --- |
+| no duplicates, also with the selector `duplicates` | `No duplicate files of 50 MB or more.`, exit 0 (`--json`: the document with empty lists) |
+| `--yes` without an id | usage error `dupes --yes needs at least one id`, exit 2 |
+| an id that matches nothing | `fil: nothing matches '<id>'`, exit 1 |
+| every file of a group named | `fil: at least one copy has to stay: <group id>`, exit 1, nothing moved |
+| a named file that cannot be moved | `fil: <id> cannot be moved: <reason>`, exit 1, nothing moved. The reasons of 11.3, also for another hard link or clone of a file of the group, or `not compared (<reason>)` |
+| `fil clean duplicates`, `fil clean duplicates:…` | usage error `use 'fil dupes' for duplicates`, exit 2 |
+| Ctrl-C while comparing | `fil: interrupted while comparing; nothing was moved`, stdout empty, exit 130 (1.5) |
+
+`--timings`: the phases of 5.3, then `rules total` (no rows per rule), `plan`, `compare` (each with files and bytes),
+`total`.
+
+### 11.3 Listing
+
+**[Exists]** `dupesLines`, `Dupes.swift:179`; `dupesJSON`, `:217`.
+
+```
+Duplicate files  ~
+  2.1 GB can be freed  2 groups
+
+  700.0 MB each  3 copies  id duplicates#ccd6014ec0be
+      kept    ~/Movies/a.mov
+    700.0 MB  ~/Desktop/a.mov    id duplicates:Desktop/a.mov
+    700.0 MB  ~/Downloads/a.mov  id duplicates:Downloads/a.mov
+  ...
+
+Not compared: 1 file (changed); see --json.
+Move copies to the Trash with: fil dupes <id> --yes
+```
+
+- `<size> each` is the logical size; the size of a row is what moving that copy frees (04 §12.10.2).
+- A file that cannot be moved prints `stays` in place of its size and the reason at the end: `shares its data`, `hard link`,
+  `in a git repository`, `in use`. When the kept copy is such a file it prints `stays` too, and the group has no `kept` row.
+- The yellow `Not compared` line names the reasons that occurred: `changed`, `unreadable`, `in the cloud only`, joined by
+  ` or `.
+
+`--json` without ids:
+
+```json
+{ "home": "...", "compared": { "files": 29, "bytes": 3300000000 },
+  "groups": [ { "id": "duplicates#...", "sha256": "...", "size": 0, "bytes": 0, "kept": "duplicates:...",
+    "files": [ { "id": "...", "path": "...", "bytes": 0, "added": 0, "stays": null, "alsoAt": [] } ] } ],
+  "skipped": [ { "path": "...", "reason": "changed" } ] }
+```
+
+`compared` is the plan: the files of equal size and their bytes. `groups[].bytes` is the sum over the offered files; `stays`
+is null, `sharesData`, `hardLink`, `inRepository` or `inUse`; `alsoAt` holds the other paths of the same data; `reason` is
+`changed`, `unreadable` or `cloudOnly`. The compatibility rule of 5.4 applies.
+
 ## As built
 
-- #11: DIR and `--home` (and the default home) go through `resolveDirectory` (`realpath`, then `stat`, must be a
-  directory) after option parsing, so usage errors still come first. Error messages quote the argument as typed
-  (`fil: <arg>: not a directory`); the header, the snapshot key and `home` in `--json` use the resolved path.
-  `--naive` resolves the same way. Several DIRs: still the last one wins until #10.
-- #42 (`clean --json`, 6.4): the items have no `note` key (the human rows' info-only note is not part of the
-  document). `argv` is set by removal type: an array for a command removal, null for the Trash and for info only;
-  `removal` is `trash`, `info only`, or the argv joined by spaces. Ctrl-C lists only the items that ran before the
-  interrupt, not the ones skipped; stderr gets `fil: interrupted; the remaining items were not touched` and the
-  exit status is 130. A failed item still gets its row in the JSON (`outcome` `failed`, `error` set) on stdout and
-  `fil: <n> item(s) failed` on stderr, exit 3. `leftOut` lists each careful candidate once and never repeats an
-  item that was chosen.
-- #26: `fil help help` prints the main help. README "Usage", "Output" and "Exit status" follow the help texts;
-  `ReadmeParityTests` fails when an option or command in `--help` is missing from README.md. The check is a unit
-  test instead of the `scripts/check-help.sh` that 10 proposed. The main help got its `completion` line
-  with #27.
-- #27: `Sources/fil/CommandTable.swift` holds the one table of commands and options (`commandTable`). The main help's
-  "Commands:" block is generated from it (byte-identical to 2.2), and `Completion.swift` generates the three
-  scripts from it plus `Rules.all`. The per-command help texts stay hand-written; `CompletionTests` fails when a
-  command's `--help` options differ from the table, and when a script or `man/fil.1` lacks a command, option, rule
-  id or exit status that the help texts show. `-h`/`--help` are added to every command by the generators, `--version`
-  and `-V` to the top level. `fil completion` has its own help (`fil help completion`, exit 0/2); extra arguments or
-  an option are usage errors (`unexpected argument`, `unknown option`). The zsh script works as an `_fil` file on
-  `fpath` and when sourced (it calls `compdef` then). The bash script uses no bash-completion helpers and works on
-  bash 3.2. The fish script uses its own `__fil_command` helper so that `fil help scan` does not offer scan's options.
-  Reading: option values `-j N` and `--top N` are not completed; `--home` and `DIR` complete directories only.
-  `man/fil.1` is hand-written mdoc (checked with `mandoc -T lint`); fish was not installed when this was built, so
-  `fish --no-execute` is run by the test only where fish exists. The release tarball and cask (#45) still have to
-  ship the files.
+- #11: `DIR`, `--home` and the default home go through `resolveDirectory` after option parsing, so usage errors come first.
+- #42 (`clean --json`): the items have no `note` key; Ctrl-C lists only the items that ran, not the ones skipped.
+- #26: the parity check is a unit test (`ReadmeParityTests`), not the `scripts/check-help.sh` planned first.
+- #27: the zsh script works as an `_fil` file on `fpath` and when sourced (it calls `compdef` then). The bash script uses no
+  bash-completion helpers and works on bash 3.2. The fish script uses its own `__fil_command` helper so that `fil help scan`
+  does not offer scan's options; `fish --no-execute` is run by the test only where fish exists.
+- F-062: the first version let a Ctrl-C after the last check point pass for every command; since F-104 only `fil scan` does,
+  because the others may move files next. `Sigint` was added for the same reason.
+- F-104 (commits 4d04b30, be98f35, 5049564, 0d4d942, cc96ed1, d73001a, 4031bf0, b554641, bb159c4, 43e7257): `fil dupes`,
+  `runs: … (permanent)` and the new footer of `fil list`, the rows of 6.2 and 6.3 as testable lines in `CleanOutput.swift`,
+  `description` in `fil rules list`, and the completion of `duplicates`. Commands are quoted for display only; the JSON
+  `removal` value did not change.
+- Known gap: `fil completion --help` names only the rule ids of `fil clean`; the scripts also complete `<pack>/<entry>`,
+  `duplicates` and pack files.
 
 ## Glossary additions
 
@@ -831,14 +913,15 @@ Gaps today, all fixed by the change:
 - **Unreadable folder**: a folder the scan could not open; kinds: privacy-protected (fixed by Full Disk
   Access), owned by another user, no permission.
 - **Candidate id**: `<rule>:<path relative to home>` (or `<rule>:<key>`); names one cleanup candidate.
-- **Selector**: a `clean` argument; a candidate id or a rule id.
+- **Selector**: an argument of `clean` or `dupes`; a candidate id, project group id, rule id, pack id or
+  `<pack>/<entry>`, or a duplicates id (11.2).
 - **Left-out item**: a `careful` candidate of a rule named by rule id; it is cleaned only when named by its
   own id.
 - **Info-only candidate**: shown with its size but nothing can be done for it (the Trash).
 - **Command removal**: a candidate removed by running the tool's own command; permanent, not via the Trash.
-- **Dry run**: `fil clean` without `--yes`; reads, prints, writes nothing.
+- **Dry run**: `fil clean`, or `fil dupes` with ids, without `--yes`; reads, prints, writes nothing.
 - **Usage error**: a malformed command line; exit 2.
-- **Partial failure**: `clean --yes` where at least one item failed; exit 3.
-- **Interrupt**: Ctrl-C during a scan or a removal; nothing more is touched or saved; exit 130 (F-062).
+- **Partial failure**: `clean --yes` or `dupes --yes` where at least one item failed; exit 3.
+- **Interrupt**: Ctrl-C during a scan, a compare or a removal; nothing more is touched or saved; exit 130 (1.5).
 - **Tool path cache**: `tool-paths.json`, cache locations reported by tools such as npm and pip, reused
   between runs.

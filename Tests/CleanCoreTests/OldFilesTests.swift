@@ -81,13 +81,13 @@ struct OldFilesTests {
         }
     }
 
-    @Test("large-old-files: hidden path, Library, VM extensions, hard link, app bundle, installers claimed first")
+    @Test("large-old-files: hidden path, Library, VM extensions, hard link, packages, installers claimed first")
     func filters() throws {
         try Fixture.with("home") { f in
             for rel in [
                 "Docs/.secret/a.bin", "Library/Application Support/b.bin", "Docs/disk.qcow2", "Docs/d.VMDK",
                 "Docs/e.vdi", "Docs/f.vhdx", "Docs/g.utm", "Docs/h.hdd", "Docs/i.vhd", "Docs/linked.bin",
-                "Docs/Foo.app/Contents/j.bin", "Docs/ok.bin", ".hiddenfile.bin",
+                "Docs/Foo.app/Contents/j.bin", "Docs/Notes.rtfd/deep/k.bin", "Docs/ok.bin", ".hiddenfile.bin",
             ] {
                 try f.mk(rel, bytes: 3 << 20)
             }

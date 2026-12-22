@@ -1,13 +1,14 @@
 # 02 Size accounting
 
 How `fil scan` counts bytes so that every allocated block is counted once: the size fields (`alloc`,
-`cloneaware`, `shared`, private mode), the boot volume group and firmlinks, and APFS clones. This chapter
-supersedes `docs/specs/accounting.md`; every rule and measurement of that spec is kept here.
+`cloneaware`, `shared`, private mode), the boot volume group and firmlinks, and APFS clones. The old
+`docs/specs/accounting.md` is a pointer to this chapter.
 
 Sources: `Sources/ScanCore/Firmlinks.swift`, `Sources/ScanCore/Clones.swift`, `DirReader` in
 `Sources/ScanCore/Scanner.swift`, `HardlinkRegistry` in `Sources/ScanCore/DiskTree.swift`, the update side in
-`Sources/ScanCore/Incremental.swift`, the format in `Sources/ScanCore/Snapshot.swift`, the output in
-`Sources/fil/Scan.swift`. The directory reader, attribute layout and hard-link registry are specified in
+`Sources/ScanCore/Incremental.swift` and `Sources/ScanCore/FileFacts.swift`, the output in
+`Sources/fil/Scan.swift`. The snapshot format is in [03](03-incremental-and-snapshots.md), section 6. The directory
+reader, attribute layout and hard-link registry are specified in
 [01 Scan engine](01-scan-engine.md).
 
 Status tags: **[Exists]** is in the code today (file reference given); **[Change]** is in the code and changes
@@ -17,7 +18,7 @@ as described here (reason and issue given); **[New]** does not exist yet.
 
 ### 1.1 Per file
 
-**[Exists]** (`DirReader.parseEntry`, `Scanner.swift:321`). Two allocated sizes are read per file:
+**[Exists]** (`DirReader.parseEntry`, `Scanner.swift:727`). Two allocated sizes are read per file:
 
 - `realAlloc` = `ATTR_FILE_ALLOCSIZE`.
 - `alloc` = `ATTR_FILE_ALLOCSIZE`, or `ATTR_CMNEXT_PRIVATESIZE` with `--private` (`ScanOptions.privateSize`).
@@ -30,28 +31,26 @@ as described here (reason and issue given); **[New]** does not exist yet.
 | full clone (`EF_SHARES_ALL_BLOCKS`, `cloneID != 0`, `VREG`, 1 link) | `alloc` / `DATALENGTH` / +1 | family's `alloc` once per family, in the owning directory (section 4) |
 | anything else (incl. partial clones, symlinks) | `alloc` / `DATALENGTH` / +1 | `realAlloc` |
 
-**[Change] (#48)** A volume whose listings omit `ATTR_FILE_ALLOCSIZE` is counted as 0 bytes. Reason: on a FAT
-(msdos) volume `getattrlistbulk` returns `LINKCOUNT` and `DATALENGTH` but not `ALLOCSIZE` for files, and only
-`ATTR_DIR_DATALENGTH` for directories (checked on macOS 27 with a 20 MB FAT32 image, cluster 2048 bytes; the
-volume's `validattr` claims `ALLOCSIZE` all the same). `fil scan <mount> --full` printed `alloc=0` with
-`logical=307203`, while `du -skx` printed 320. `du` also counts the clusters of every directory (root 16 KB, a
-subfolder 2 KB), which APFS reports as 0. Rule:
+**[Exists] (#48)** A FAT (msdos) volume omits `ATTR_FILE_ALLOCSIZE` for files and `ATTR_DIR_ALLOCSIZE` for directories
+(its `validattr` claims them all the same), and `du` counts the clusters of every directory, which APFS reports as 0.
+Rule (`Scanner.allocationUnit`, `Scanner.swift:157`):
 
-- The **allocation unit** is `statfs(root).f_bsize`, read once per scan and once per update (one syscall each,
-  never per file or directory).
+- The **allocation unit** is `statfs(root).f_bsize` when `f_fstypename` is `msdos`, else 0 (no rounding). Read once per
+  scan and once per update, never per file or directory; with `crossDevices` once more per entered volume.
 - A file record without `ALLOCSIZE` in `RETURNED_ATTRS`: `alloc` = `realAlloc` = `DATALENGTH` rounded up to the
-  allocation unit (0 stays 0). With `--private` and no `PRIVATESIZE`, `alloc` keeps that value, as today.
+  allocation unit (0 stays 0). With `--private` and no `PRIVATESIZE`, `alloc` keeps that value.
 - A directory's own allocation is counted in its own node's `ownAlloc` and `ownCloneAware`, as `du` counts it in
   the directory itself: `ATTR_DIR_ALLOCSIZE` from the parent's listing (requested always; APFS returns 0), or
-  `ATTR_DIR_DATALENGTH` rounded up to the allocation unit when `ALLOCSIZE` is absent. The scan root uses the
-  `lstat` it already makes (`st_blocks × 512`); a re-read directory uses the `fstat` its read already makes.
+  `ATTR_DIR_DATALENGTH` rounded up when `ALLOCSIZE` is absent. The scan root and a re-read directory use the `fstat`
+  their read makes (`st_blocks × 512`). A skipped mount point's own cluster counts in the folder that lists it.
 - Exact on FAT and exFAT, which have no sparse, compressed or cloned files: every file holds whole clusters.
-  `logical` is unchanged. A file system that omits `ALLOCSIZE` and has sparse files is not known today; the
-  As built entry for #48 lists which file systems were checked.
+  `logical` is unchanged.
+- **Known limit:** another file system that omits `ALLOCSIZE` (a macFUSE or FSKit volume) counts its data length
+  unrounded; with sparse or compressed files it is not exact against `du`, and nothing marks the result.
 
 ### 1.2 Tree fields and output
 
-**[Exists]** (`Scan.swift:105-131`). `r` is the root `DirNode`.
+**[Exists]** (`Scan.swift:155-168`). `r` is the root `DirNode`.
 
 | Porcelain field | Formula | Meaning |
 |---|---|---|
@@ -63,7 +62,7 @@ subfolder 2 KB), which APFS reports as 0. Rule:
 | `uncertain=` | `DiskTree.uncertainBytes` | Only with `--tolerant-hardlinks` (chapter 01, 6.3). |
 | `cloneaware=` | `r.totalCloneAware` | Real usage: like `alloc`, but each APFS full-clone family counted once. Always from `ATTR_FILE_ALLOCSIZE`, also with `--private`. Shown as "on disk" and used to rank the tree. |
 | `shared=` | `r.totalAlloc - r.totalCloneAware` | Bytes `du` counts again for every extra clone. Not printed with `--private`. |
-| `unreadable=` | live nodes with `unreadable` | Folders that could not be read. |
+| `unreadable=` | live nodes with `unreadable` or `incomplete` | Folders that could not be read, or not completely. |
 
 Field order on the line is exactly the order of this table; `uncertain=` and `shared=` are present or absent
 depending on flags, so parsers must key on field names, not positions. Porcelain fields are only ever appended
@@ -99,7 +98,7 @@ directories appear on the system volume; the same directory (same inode) is reac
 **[Exists]** When a scan covers both a firmlink's source and its data-volume directory, it descends only through
 the firmlink. Formally, for root `R` and each firmlink `(source, target)`, the directory `dataRoot/target` is not
 entered when `source` is `R` or inside `R`, and `dataRoot/target` is strictly inside `R`
-(`FirmlinkTable.aliases(for:)`, `Firmlinks.swift:73`). Each such skipped directory is an **alias**.
+(`FirmlinkTable.aliases(for:)`, `Firmlinks.swift:79`). Each such skipped directory is an **alias**.
 
 Consequences:
 
@@ -136,8 +135,10 @@ covers exactly the system and data volumes; its total is comparable to `df` "use
 | `load(file: "/usr/share/firmlinks", dataRoot: "/System/Volumes/Data")` | `statfs(dataRoot)`; empty unless it succeeds **and** `f_mntonname == dataRoot`, and the file reads as UTF-8; then `parse`. |
 | `parse(_ text:, dataRoot:)` | One link per line: absolute source, tab(s), target. Lines split on newlines; fields split on `"\t"` with empty fields dropped; exactly 2 fields required. Source: trailing slashes trimmed (`normalize`), must start with `/` and not be `/`. Target: leading and trailing `/` trimmed, must be non-empty. Invalid lines are skipped silently. `dataRoot` normalized. |
 | `aliases(for root:)` | Empty if `dataRoot` is empty. Otherwise, for each link, `dataPath = dataRoot + "/" + target`; kept when `isInside(source, root, orEqual: true)` and `isInside(dataPath, root, orEqual: false)`. Sorted by `dataPath`. `root` normalized. |
-| `isInside(path, root, orEqual:)` | `path == root` returns `orEqual`; otherwise true when `root == "/"` or `path` has prefix `root + "/"`. |
+| `isInside(path, root, orEqual:)` | `path == root` returns `orEqual`; otherwise true when `root == "/"` or `PathBytes.isInside(path, root)` (whole components, by bytes: chapter 03 §5.4). |
 | `normalize(p)` | Drops trailing `/` while longer than 1 character. |
+| `dataVolumePath(_:)`, `firmlinkPath(_:)` | The two spellings of a path under a firmlink; nil when it is under none. |
+| `holdsFirmlinkTargets(_:)` | A data-volume root that holds a firmlink target below it: never updated incrementally (`dataVolumeRoot`, chapter 03 §7.1). |
 
 Examples, with the system table:
 
@@ -151,17 +152,19 @@ Examples, with the system table:
 
 **[Exists]**
 
-- `[FirmlinkTable.Alias].exclusions` (`Firmlinks.swift:98`): `parentPath -> Set<childName>` built by splitting
+- `[FirmlinkTable.Alias].exclusions`: `parentPath -> Set<childName>` built by splitting
   each `dataPath` at its last `/` (parent `/` when the slash is first). `DiskTree` stores it as `exclusions`;
   `DirReader` looks up `exclusions[path]` once per directory and skips a child directory whose name is in the set
   (`firmlinksSkipped += 1`). Cost when there are no aliases: one `isEmpty` check per directory.
-- `translate(_ path:)` (`Firmlinks.swift:109`): the first alias whose `dataPath` is a prefix of `path`, with the
-  remainder empty or starting with `/`, rewrites it to `source + remainder`; otherwise unchanged.
-- `Incremental.rootPrefixes(root)` (`Incremental.swift:416`): the prefixes under which an event belongs to the
-  tree: `root`, `realpath(root)`, and the data-volume twin `"/System/Volumes/Data" + root` (just
+- `translate(_ path:)` (`Firmlinks.swift:154`): the first alias whose `dataPath` equals `path` or is a folder above it
+  rewrites it to `source + remainder`; otherwise unchanged.
+- `Incremental.rootPrefixes(root)` (`Incremental.swift:1008`): the prefixes under which an event belongs to the
+  tree: `root`, `realpath(root)`, the data-volume twin `"/System/Volumes/Data" + root` (just
   `/System/Volumes/Data` for `/`) only when that twin is not inside the tree itself (for `/` or `/System` it is
-  a real directory of the tree, whose events keep their own path). `/` is stored as `""`.
-- `Incremental.relativeComponents(path, prefixes:, aliases:)`: trims trailing `/`, applies `translate` when there
+  a real directory of the tree, whose events keep their own path), and the firmlink spelling of a root given by its
+  data-volume path. `/` is stored as `""`.
+- `Incremental.relativeComponents(path, prefixes:, aliases:)` (`Incremental.swift:1025`): trims trailing `/`, applies
+  `translate` when there
   are aliases, then returns the components below the first matching prefix (`[]` for the root, nil when
   outside).
 - `Incremental.update` compares `options.firmlinks.aliases(for: tree.rootPath)` with `tree.aliases` before
@@ -184,7 +187,8 @@ Attributes read in the same `getattrlistbulk` call, per file (requires `FSOPT_AT
 
 Both are inode fields. `ATTR_CMNEXT_PRIVATESIZE` (bytes freed if the file were deleted) walks the extents and made
 a full scan of a 1.5 M-file tree 70% slower, so it is not requested by default (only with `--private`).
-`ATTR_CMNEXT_CLONE_REFCNT` is not needed.
+`ATTR_CMNEXT_CLONE_REFCNT` (how many files share the data stream) is not in the bulk request. Updates read it for single
+files (`FileFacts`, section 3.4).
 
 ### 3.2 Rules for the clone-aware size
 
@@ -208,14 +212,18 @@ The dedupe costs one registry lock per directory that contains full clones, not 
 All members of a family are assumed to have the same `ATTR_FILE_ALLOCSIZE`; the family's counted size is the
 `alloc` of the member that created or last re-claimed the entry.
 
+A **lone clone**, the only member of its family that is left, has a clone id that is not its own file id and no
+`EF_SHARES_ALL_BLOCKS`: rule 1 counts it as a plain file, and nothing records it.
+
 ### 3.3 `CloneMember` and `CloneRegistry`
 
 **[Exists]** (`Clones.swift`)
 
-`CloneMember`: `cloneID: UInt64`, `alloc: Int64` (always `realAlloc`), `isOriginal: Bool` (`cloneID == fileID`).
-Collected per directory in `DirOutcome.cloneMembers`.
+`CloneMember`: `cloneID: UInt64`, `alloc: Int64` (always `realAlloc`), `isOriginal: Bool` (`cloneID == fileID`),
+`fileID: UInt64` (how an update finds the member again). Collected per directory in `DirOutcome.cloneMembers`.
 
-`CloneRegistry`: `[UInt64: Entry]` keyed by clone id, under one `NSLock`.
+`CloneRegistry`: `[UInt64: Entry]` keyed by clone id, under one `NSLock`, with an index by directory (`RegistryIndex`,
+chapter 01 §6.4) and a set of ownerless families (`orphans`).
 
 | `Entry` field | Meaning |
 |---|---|
@@ -228,61 +236,58 @@ Operations:
 
 | Method | Behaviour |
 |---|---|
-| `claim(_ members:, by dir:) -> (bytes, dupes)` | One lock for the whole directory. Per member: unknown id: new entry, `owner = dir`, `original = isOriginal ? dir : -1`, counts `alloc`; during an update a non-original creation is recorded in `created`. Known id: if `isOriginal`, `original = dir`. Owner is `dir`: nothing (a second member here). Owner released: `dir` becomes owner, `alloc` replaced, `dir` removed from `others`, counts. Other owner: append `dir` to `others` unless it is already the last element, or (only while `others.count <= 64`) anywhere in it. Returns bytes now owned by `dir` and `members.count - owned`, which the caller adds to `cloneDupes`. |
-| `preferOriginals() -> [(from, to, alloc)]` | For each entry with `original >= 0`, `owner >= 0`, `owner != original`: owner becomes `original`, old owner goes to `others`. The caller (`Scanner.applyPreferredOriginals`) moves `alloc` from `ownCloneAware[from]` to `ownCloneAware[to]`. Runs after every full scan and every update, before totals. |
-| `forget(where:)` | Releases owner (-1) and `original` (-1) when their directory matches; removes matching `others`; deletes entries with no owner and no `others`; sets `hasOrphans` otherwise. |
-| `resolveOrphans() -> [(dir, alloc)]` | Each released entry goes to `original` if it is in `others`, else `others.first`; removed from `others`. No candidate: entry deleted. The caller adds `alloc` to the new owner's `ownCloneAware`. |
-| `beginUpdate()` / `takeCreated()` | Start / stop recording families created by a non-original member during an update. |
+| `claim(_ members:, by dir:) -> (bytes, dupes)` | One lock for the whole directory. Per member: unknown id: new entry, `owner = dir`, `original = isOriginal ? dir : -1`, counts `alloc`; during an update a non-original creation is recorded in `created`, and later members of that family raise its `claimed` count. Known id: if `isOriginal`, `original = dir`. Owner is `dir`: nothing (a second member here). Owner released: `dir` becomes owner, `alloc` replaced, `dir` removed from `others`, counts. Other owner: append `dir` to `others` unless it is already the last element, or (only while `others.count <= 64`) anywhere in it. Returns bytes now owned by `dir` and `members.count - owned`, which the caller adds to `cloneDupes`. |
+| `preferOriginals() -> [(from, to, alloc)]` | For each entry with `original >= 0`, `owner >= 0`, `owner != original`: owner becomes `original`, old owner goes to `others`. The caller (`Scanner.applyPreferredOriginals`) moves `alloc` from `ownCloneAware[from]` to `ownCloneAware[to]`. Runs after every full scan (whole table) and every update (only the families in `touched`), before totals. |
+| `forget(_ dirs: Set<Int32>)` | For the families these directories hold (by the index, not the table): releases owner (-1) and `original` (-1), removes them from `others`; deletes entries with no owner and no `others`, puts the other ownerless ones into `orphans`, and notes the id in `forgotten` during an update. |
+| `resolveOrphans() -> [(dir, alloc)]` | Each entry in `orphans` goes to `original` if it is in `others`, else `others.first`; removed from `others`. No candidate: entry deleted. The caller adds `alloc` to the new owner's `ownCloneAware`. |
+| `beginUpdate()` / `endUpdate()` | Start / stop recording `created`, `forgotten` and `touched`. |
+| `takeCreated() -> [(cloneID, Created)]` | The families that a non-original member created since the last call, in id order. `Created`: `member` (its file id), `claimed` (members this update has seen), `wasRecorded` (the tree had a record that this update dropped). |
 | `adopt(_ cloneID:, by dir:) -> (previous, alloc)?` | Sets `original = dir`; if `dir` is not already owner, makes it owner, moves the previous owner (if any) to `others`, returns it so the caller subtracts `alloc` from its `ownCloneAware`. |
 | `entry(_:)` | Locked read of one entry. |
 | `remap(_ map:)` | After `DiskTree.compact`: renumber `owner`, `original`, `others`; drop entries whose owner is gone. |
 
 ### 3.4 Incremental updates
 
-**[Exists]** Incremental updates keep the clone-aware size exact:
+**[Exists]** Incremental updates keep the clone-aware size exact, apart from the limits below:
 
-- Re-read directories drop and re-claim their members after `forget` (claims are queued as `pendingClones` and
-  made after `forget`, like hard links).
+- Re-read directories drop their members (`forget`) and claim them again afterwards, like hard links.
 - An orphaned family moves to another directory that still holds a member (the original's first)
   (`resolveOrphans`).
-- A family that is new to the tree although its original was already there (the original was cloned after the
-  snapshot and its directory, not re-read, counts it as a plain file) is handed to the original's directory
-  (`Incremental.adoptOriginals`). The original is found with `fsgetpath(fsid, cloneID)` and checked with one
-  `getattrlist` (`isSingleLinkClone`: `VREG`, link count 1, file id == clone id, `CLONEID` == clone id,
-  `EF_SHARES_ALL_BLOCKS`): two syscalls per such family, only in updates. Conditions for adoption: the entry has
-  `original < 0` and `owner >= 0`; the path maps into the tree (aliases applied); its directory is live, not
-  `unreadable`, existed before this update and was not re-read by it. The previous owner stops counting the
-  family; the original's directory already counts the file through rule 1.
+- **Adoption** (`Incremental.adoptOriginals`, `Incremental.swift:960`). A family is new to the tree although its original
+  was already there: the original was cloned after the snapshot, and its directory, not re-read, counts it as a plain
+  file. The original is found with `FileFacts.read(fileID: cloneID)` (`fsgetpath` and one `getattrlist`: two syscalls per
+  such family, only in updates) and must be a regular file with one link, that clone id and `EF_SHARES_ALL_BLOCKS`. Its
+  directory must be in the tree (aliases applied), live, not `unreadable` and not read by this update. That directory
+  becomes owner, the previous owner stops counting the family, and a large-file record of the original learns that it
+  shares all its blocks now.
+- **Unseen member** (F-100). A family is new and its original is gone, or is no longer a file of that family that shares
+  all its blocks: a lone clone was cloned. When `CLONE_REFCNT` of the member says that more files share the data than
+  this update has claimed, and the family had no record before, a lone clone is still counted as a plain file in a
+  folder that got no event, and nothing names that folder. The update fails with `unresolvedClone(paths:)` and a full
+  scan follows. It happens once per new family, for example when a folder of lone clones is cloned as a whole with
+  `clonefile(2)`. Recording every lone clone instead would find the folder, at the cost of about 206,000 more records in
+  the snapshot of one home folder: rejected.
+- The **last-holder pass** and the large-file check (chapter 03 §5.8) read a folder again when its file lost a clone or a
+  link elsewhere.
 - `preferOriginals` runs again at the end of each update.
 
-**[Change] (#16)** `forget`, `resolveOrphans` and `remap` iterate the whole table. Same fix as the
-`HardlinkRegistry` (chapter 01, 6.4): a `byDir: [Int32: [UInt64]]` index of the families where a directory is
-owner, original or in `others`, so `forget` touches only the affected directories, and an orphan list so
-`resolveOrphans` touches only released entries. `preferOriginals` after an update visits only families touched
-by this update (collected during `claim`, `forget`, `resolveOrphans` and `adopt`).
+**Known limits:**
 
-**[Change] (#18, consistency)** Clone claims are already batched per directory; no change. Hard-link claims move
-to the same per-directory batch (chapter 01, 4.4).
+- `unresolvedClone` can ask for a full scan that was not needed: the unseen clone may be outside the root, or a
+  hard-linked file (rule 4), which never joins a family.
+- A clone that gets its first extra link **outside** the root, or a hard-linked clone that loses such a link, keeps its old
+  clone total until its folder changes, unless it is a large file. A full scan counts a hard-linked clone on its own (rule 4).
+- A clone made with `clonefile(2)` while a scan or update is reading, from a clone whose original is gone, can stay counted
+  twice in `cloneaware` until a full scan; `alloc` is right. This is the reading of 3 wrong clone-aware sizes in 1,080
+  rounds of a fuzz test that changes files during scans (18 seeds of 60 rounds, no wrong `alloc`); they were not traced one
+  by one.
+
+Clone claims take one registry lock per directory; hard-link claims do too (chapter 01 §4.4).
 
 ### 3.5 Snapshot
 
-**[Exists]** Snapshot format 5 stores `ownCloneAware` per directory, the clone-family table and the firmlink
-aliases (`Snapshot.swift`):
-
-- Header: `magic u32 (0x4D545A31, "MTZ1") | version u32 (5) | privateSize u8 | rootDev i32 | eventId u64 |
-  scanStart i64 | uncertainBytes i64 | volumeUUID | rootPath | aliases | nodes | hard links | clone families`.
-- Aliases: `u32 count`, then per alias `dataPath`, `source` (strings).
-- Node: `parent i32 | flags u8 (bit 0 unreadable) | ownAlloc i64 | ownLogical i64 | ownFiles i64 |
-  ownCloneAware i64 | name`. Totals are not stored; `computeTotals` runs on load.
-- Hard-link entry: `inode u64 | owner i32 | alloc i64 | logical i64 | cloneAware i64 | u32 count | others i32...`.
-- Clone family: `cloneID u64 | owner i32 | original i32 | alloc i64 | u32 count | others i32...`.
-- Older versions are not read: a full scan rebuilds what they lack. A snapshot of the other `privateSize` mode or
-  another root path is not used.
-
-**[Change] (#5, #6, #7, #15)** Format 6 (layout owned by chapter 03, section 6): mode byte (bit 0 `privateSize`,
-bit 1 `crossDevices`), the last full scan's `ScanStats` and `fullScanStart`; plus, from chapter 01, node flags
-bit 1 `incomplete` (#7) and a `rawNames` table after the clone families (`u32 count`, then `id i32 | u32 length |
-bytes`) (#6). Version 5 files are rejected (full scan), as for every bump.
+**[Exists]** Per directory `ownCloneAware`, the clone families with owner, original and other directories, and the firmlink
+aliases are stored (format 7, chapter 03 §6.2).
 
 ## 4. Who owns what: summary
 
@@ -311,18 +316,19 @@ bytes`) (#6). Version 5 files are rejected (full scan), as for every bump.
 
 **[Exists]** `Tests/ScanCoreTests/AccountingTests.swift`: a full-clone family counted once with `alloc` still
 equal to `du`; clones without the original; a modified (partial) clone counted in full; a hard-linked clone
-counted once as a hard link; `--private` keeps private bytes in `alloc` and still reports clone-aware size; clone
+counted once as a hard link; `--private` keeps private bytes in `alloc` and still reports clone-aware size; a dataless
+member of a family, once the original and once a clone; clone
 families survive a snapshot round trip and updates; original adoption, including not adopting into an
 unreadable directory; ownership moving to the original and back; a re-read directory reclaiming its own family;
 firmlink table parsing; alias selection; data-volume event translation; `/` and `/System` prefixes; a scan with
 an injected table counting a firmlinked directory once; `firmlinksChanged` on a different table; the system table
 covering `/Users`.
 
-**[Change] (#48)** Add: a FAT image (`hdiutil create -fs MS-DOS`) with a 300 KB file, a 3-byte file and a
-subfolder: `alloc` equals `du -skx` × 1024 for the volume and for the subfolder; an APFS tree is unchanged.
-
-**[Change] (#20)** Add: concurrent claims of one clone family from many directories in parallel (totals equal a
-single-thread scan, family counted once); `shared` and `cloneaware` with a dataless file in a clone family.
+**[Exists]** `FATVolumeTests`: full scans of FAT12, FAT16, FAT32 and exFAT images equal `du` for the volume and its
+folders, also after changes and, for FAT32, mounted inside an APFS folder. An update is refused there (`volumeChanged`:
+no volume UUID). `RegressionTests`: a family claimed by many directories at once is counted once.
+`SilentChangeTests`: a clone left alone, a hard-linked clone that loses its other link, a clone made during a scan, and
+folders of lone clones and of originals cloned at once. `scripts/verify.sh`: four clone scenarios.
 
 ## As built
 
@@ -356,18 +362,20 @@ single-thread scan, family counted once); `shared` and `cloneaware` with a datal
   scans in full: the result equals `du` (the `selfAlloc` of an update's re-read is only exercised through
   `DirReader`). Timing, `~/Library --full` warm, interleaved on a busy machine: unchanged within noise (median 6.6 s
   before, 6.5 s after).
+- F-100 (0eef935, 4794667, tests ca47ca6): §3.4 as above. The design first asked for a record of every lone clone if the
+  snapshot grew by no more than 5 %; `unresolvedClone` was built instead, which costs a full scan once per new family and
+  no space. `isSingleLinkClone` became `FileFacts`, which also serves the large-file check and the last-holder pass.
 
 ## Glossary additions
 
 - `realAlloc`: `ATTR_FILE_ALLOCSIZE` of a file, independent of `--private`.
 - `logical` (porcelain `logical=`), `files=`, `dirs=`, `mode=`.
-- Full clone (`EF_SHARES_ALL_BLOCKS`), partial clone (`EF_MAY_SHARE_BLOCKS` only), clone id, original
-  (file id == clone id).
+- Full clone (`EF_SHARES_ALL_BLOCKS`), partial clone (`EF_MAY_SHARE_BLOCKS` only), lone clone (the last member of its
+  family), clone id, original (file id == clone id).
 - `CloneMember`; `CloneRegistry.Entry` fields `owner`, `original`, `alloc`, `others`.
-- `preferOriginals` / `applyPreferredOriginals`; adoption (`adopt`, `adoptOriginals`, `isSingleLinkClone`);
-  `created` families.
+- `preferOriginals` / `applyPreferredOriginals`; adoption (`adopt`, `adoptOriginals`); `FileFacts`; `created` families
+  (`CloneRegistry.Created`); `unresolvedClone`.
 - `cloneDupes`, `firmlinksSkipped` (also in chapter 01).
 - Volume group; data volume; `FirmlinkTable`, `FirmlinkTable.Link` (`source`, `target`), `FirmlinkTable.Alias`
   (`dataPath`, `source`); exclusions; `translate`; `rootPrefixes`; `relativeComponents`.
-- Snapshot format 5 (format 6 **[New]**).
-- Allocation unit (**[New]**, #48): `statfs(root).f_bsize`, used when a listing omits `ALLOCSIZE`.
+- Allocation unit (#48): `statfs(root).f_bsize` on `msdos` volumes, used when a listing omits `ALLOCSIZE`.

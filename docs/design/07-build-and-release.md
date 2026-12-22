@@ -1,8 +1,8 @@
 # 07. Build and release
 
 How Fil is built, checked, signed, notarized and published, and the repository files around that. The code
-and the workflow files are the truth for what exists; this chapter describes them and specifies the changes
-from issues #22-#25 and #27-#30.
+and the workflow files are the truth; this chapter describes them and gives the reasons. The app bundle is specified in
+[09](09-app.md) §13 and §14, the rule packs in [11](11-rule-packs.md).
 
 Status tags: **[Exists]** is in the repository today (file reference given), **[Change]** is a required change
 to something that exists (reason and issue given), **[New]** is something that does not exist yet.
@@ -10,23 +10,29 @@ Secrets are named, never shown.
 
 ## 1. Swift package (`Package.swift`)
 
-**[Exists]** `// swift-tools-version: 6.0`, package name `Fil`, `platforms: [.macOS("27.0")]`. Apple Silicon
-only is a policy (CLAUDE.md), not a manifest setting; release builds pass `--arch arm64`.
+**[Exists]** `// swift-tools-version: 6.0`, package name `Fil`, `defaultLocalization: "en"`,
+`platforms: [.macOS("27.0")]`. Apple Silicon only is a policy (CLAUDE.md), not a manifest setting; release builds pass
+`--arch arm64`.
 
 | Target | Kind | Path | Dependencies | Product |
 |---|---|---|---|---|
 | `ScanCore` | library | `Sources/ScanCore` | none | `.library(name: "ScanCore")` |
-| `CleanCore` | library | `Sources/CleanCore` | `ScanCore`, `Subprocess` (swift-subprocess) | `.library(name: "CleanCore")` |
+| `CleanCore` | library | `Sources/CleanCore` | `ScanCore`, `Subprocess` (swift-subprocess); plugin `RulePacksPlugin` | `.library(name: "CleanCore")` |
+| `RulePackEmbed` | executable (build tool, not a product) | `Sources/RulePackEmbed` | none | none |
+| `RulePacksPlugin` | build-tool plugin | `Plugins/RulePacksPlugin` | `RulePackEmbed` | none |
 | `MapCore` | library | `Sources/MapCore` | `CleanCore` | `.library(name: "MapCore")` |
+| `AppCore` | library (not a product) | `Sources/AppCore` | `ScanCore`, `CleanCore`, `MapCore` | none |
 | `fil` | executable | `Sources/fil` | `CleanCore`, `ScanCore` | `.executable(name: "fil")` |
+| `FilApp` | executable with resources | `Sources/FilApp` | `AppCore`, `ScanCore`, `CleanCore`, `MapCore` | `.executable(name: "FilApp")` |
 | `TestSupport` | library (not a product) | `Tests/TestSupport` | none | none |
 | `ScanCoreTests` | test | `Tests/ScanCoreTests` | `ScanCore`, `TestSupport` | |
 | `CleanCoreTests` | test | `Tests/CleanCoreTests` | `CleanCore`, `ScanCore`, `TestSupport` | |
-| `FilTests` | test | `Tests/FilTests` | `fil` | |
+| `FilTests` | test | `Tests/FilTests` | `fil`, `CleanCore` | |
+| `AppCoreTests` | test | `Tests/AppCoreTests` | `AppCore`, `ScanCore`, `CleanCore`, `MapCore`, `TestSupport` | |
 | `MapCoreTests` | test | `Tests/MapCoreTests` | `MapCore`, `CleanCore` | |
 
-External dependency **[Exists]**: `https://github.com/swiftlang/swift-subprocess.git`, `exact: "1.0.2"`.
-`Package.resolved` (version 3) pins it at revision `dbe21bd7dfd4ffef8c32588918542a8abfa1b54c` and its transitive
+External dependency **[Exists]**: `https://github.com/swiftlang/swift-subprocess.git`, `exact: "1.0.3"`.
+`Package.resolved` (version 3) pins it at revision `dda3085728cb1601941269d1a0c152718ea98715` and its transitive
 dependency `https://github.com/apple/swift-system` at `1.8.1` (`869129b7bf4ecc57b97d0193ad29690ca2134750`).
 `Package.resolved` is committed.
 
@@ -38,85 +44,43 @@ dependency `https://github.com/apple/swift-system` at `1.8.1` (`869129b7bf4ecc57
 - **[Exists]** CI and release: GitHub-hosted runner label `xcode-27`, a preview image (macOS 27.0.1; Xcode 27.0,
   27.1, 27.2; arm64), the only hosted image with the macOS 27 SDK. Preview images are outside the Actions
   SLA. The `macos-*` labels (latest macOS 26) cannot build the package. Both workflows set
-  `DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer`
-  (`.github/workflows/ci.yml:17-21`, `release.yml:25`).
-- **[Change]** When Xcode 27.1 is released, the image path changes. Keep the path in one place per workflow
-  (job-level or workflow-level `env.DEVELOPER_DIR`, as now) and let the "Toolchain" step fail loudly:
-  `test -d "$DEVELOPER_DIR" || { echo "::error::$DEVELOPER_DIR missing on this image"; ls -d /Applications/Xcode*; exit 1; }`.
-  Reason: a renamed Xcode path today fails later with an unclear `xcrun` error. Issue: none yet; ship with #23.
+  `DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer` in one place each.
+- **[Exists]** (F-106) A renamed Xcode path on the image fails at once: the "Toolchain" step of both workflows runs
+  `test -d "$DEVELOPER_DIR"`, else prints `::error::… missing on this image` and the Xcodes that are there.
 
 ## 3. CI workflow (`.github/workflows/ci.yml`)
 
-**[Exists]**:
+**[Exists]**
 
-- `name: CI`. Triggers: `push` (every branch and every tag) and `pull_request`.
-- `concurrency: group: ci-${{ github.ref }}`, `cancel-in-progress: true`.
-- No `permissions:` block (the token gets the repository default).
-- One job `build-and-test`, `runs-on: xcode-27`, `timeout-minutes: 30`, env `DEVELOPER_DIR` as above. Steps:
-  1. `actions/checkout@v4`
-  2. `Toolchain`: `xcrun --show-sdk-version`, `swift --version`
-  3. `Build (release)`: `swift build -c release`
-  4. `Test`: `swift test` (comment: if fseventsd misbehaves on the runner, add `--skip FSEvents`; the suite
-     "Incremental update vs full scan (FSEvents)" replays real FSEvents history).
-- `scripts/verify.sh` and `scripts/verify-clean.sh` do not run in CI.
+- `name: CI`. Triggers: `push` on `main` only, and `pull_request`. A pull request's commit is built once, not twice, and a
+  tag is built by the release workflow (F-106).
+- `permissions: contents: read`. `concurrency: group: ci-${{ github.ref }}`, `cancel-in-progress: true`.
+- One job `build-and-test` (the name a required status check would use), `runs-on: xcode-27`, `timeout-minutes: 30`:
 
-Target `ci.yml` after #23 and #28 (complete; `<sha>` is resolved as in section 13.2):
+| Step | Runs | Fails when |
+|---|---|---|
+| checkout | `actions/checkout` by SHA, `persist-credentials: false` | |
+| Toolchain | `DEVELOPER_DIR` check, SDK and Swift version | the Xcode path is missing |
+| Format | `swift format lint --strict --recursive Package.swift Sources Tests` | any finding |
+| Build (release) | `swift build -c release` | |
+| Lint rule packs | `fil rules lint rules/packs/*.json`, all packs together; errors become annotations, warnings one notice | an error, or no packs |
+| Time the bundled rule packs | the best of 10 runs of `fil rules list`, process start included | 100 ms or more |
+| Test | `swift test` (if fseventsd misbehaves on the runner, `--skip FSEvents`) | |
+| App bundle (ad hoc) | `scripts/build-app.sh`, `codesign --verify --strict`, the icon is there | |
 
-```yaml
-name: CI
-
-on:
-  push:
-    branches: ["**"]        # branches only; a tag push is tested by the release workflow
-  pull_request:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  build-and-test:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@<sha> # v4.x.y
-        with:
-          persist-credentials: false
-
-      - name: Toolchain
-        run: |
-          test -d "$DEVELOPER_DIR" || { echo "::error::$DEVELOPER_DIR missing on this image"; ls -d /Applications/Xcode*; exit 1; }
-          xcrun --show-sdk-version
-          swift --version
-
-      - name: Format
-        run: swift format lint --strict --recursive Package.swift Sources Tests
-
-      - name: Build (release)
-        run: swift build -c release
-
-      - name: Test
-        run: swift test
-
-      - name: Completions and man page
-        run: scripts/check-completions.sh
-```
-
-The required status check name is the job id `build-and-test` (unchanged), so branch protection (section 13.6)
-refers to it.
+- The timing step catches a pack load that grew several times, not the 20 ms budget of chapter 11 §5.3: the test that
+  asserts that budget needs a release test build, which does not compile (the tests use debug faults).
+- `scripts/verify.sh`, `scripts/verify-clean.sh` and `scripts/bench.sh` do not run in CI: they are run by hand before a
+  release (section 13.1) and by `scan-tester`.
 
 ## 4. Verification scripts
 
-Both are bash (`#!/usr/bin/env bash`), use `set -uo pipefail` **without** `-e` on purpose (they count failures
-and keep going), build with `swift build -c release`, use `$ROOT/.build/release/fil`, create every fixture with
-`mktemp -d` under `/private/tmp`, set `FIL_SNAPSHOT_DIR` to a private temp directory (never the real snapshot
-cache), and remove only paths that start with their own prefixes (trap on `EXIT`; `INT`/`TERM` exit 130).
-Exit 0 = all pass, 1 = a failure or build failure.
+All are bash (`#!/usr/bin/env bash`). The two `verify` scripts use `set -uo pipefail` **without** `-e` on purpose (they
+count failures and keep going; a comment above the line says so); `bench.sh` uses `set -euo pipefail`. The `verify`
+scripts build with `swift build -c release`, use `$ROOT/.build/release/fil`, create every fixture with `mktemp -d` under
+`/private/tmp`, set `FIL_SNAPSHOT_DIR` to a private temp directory (never the real snapshot cache), and remove only
+paths that start with their own prefixes (trap on `EXIT`; `INT`/`TERM` exit 130). Exit 0 = all pass, 1 = a failure or
+build failure.
 
 ### 4.1 `scripts/verify.sh`: scan engine **[Exists]**
 
@@ -132,15 +96,14 @@ Checks `fil scan --porcelain` incrementally (FSEvents) against a full scan and a
   - full `alloc` == `du -skx` KiB x 1024;
   - `cloneaware + shared == alloc`;
   - for clone scenarios, `shared` equals an expected value computed from `stat -f %b` x 512.
-- 18 scenarios: add files; delete dir tree; new nested dirs with files; grow existing file; rename dir;
+- 19 scenarios: add files; delete dir tree; new nested dirs with files; grow existing file; rename dir;
   move file between dirs; delete 1 of 1000 files; hardlink: new link, old file (`any`); hardlink: delete owner
   link; hardlink: delete peer link; hardlink: new file, 2 links; no wait: rapid changes (wait 0);
   hardlink: grow via link A; hardlink: grow via link B; clone: new file, 2 clones; clone: old file, 2 new clones;
-  clone: delete original; clone: grow one clone.
+  clone: delete original; clone: grow one clone; mount: attach and detach a volume inside the root (a disk image made with
+  `hdiutil`).
 - Output: `PASS <name>  (...)` / `FAIL <name>: <diffs>`, then `N/M scenarios passed`.
-- **[Change]** The comment at `scripts/verify.sh:248` says snapshots never go "to ~/Library/Caches/Fil"; the real
-  default is `~/Library/Caches/com.vucod.Fil/snapshots` (`Sources/ScanCore/Snapshot.swift:29`). Fix the comment.
-  Reason: wrong path in a safety comment. Ship with #25.
+- Changes without an event (chapter 03 §5.8) have no scenario here; `SilentChangeTests` covers them.
 
 ### 4.2 `scripts/verify-clean.sh`: `fil list` / `fil clean` **[Exists]**
 
@@ -164,101 +127,131 @@ removes exactly the Trash path `fil` printed, after checking it lies under `~/.T
   5. `fil clean xcode-archives:Library/Developer/Xcode/Archives/x.xcarchive --yes` (by candidate id) moves the
      careful archive to the Trash.
   6. A nonexistent id makes `clean` exit non-zero.
+  7. `fil dupes`: two equal files of 53,000,000 B and one of the same size with another end give one group with the
+     right kept file; its `bytes` == `du -sk` x 1024; the listing, a dry run and a refused run change nothing.
 
-**[Change]** (#25) Add this comment directly above `set -uo pipefail` in both scripts:
-`# No -e on purpose: every check runs and failures are counted; the exit code is set at the end.`
+### 4.3 `scripts/bench.sh`: scan and update times **[Exists]**
+
+Builds a fixture of 1,000,000 file names (or `--links N`, `--wide`), runs full scans interleaved with `du -skx` and
+updates compared with `--full`, and prints medians with the machine and its load. Budget: chapter 01 §12; options and
+results: chapter 01, As built.
 
 ## 5. Versioning
 
-- **[Exists]** The single version constant is `let version = "0.1.1"` at `Sources/fil/main.swift:3`.
-  `fil --version` / `fil -V` print `fil <version>`. Tags are `v<version>` (existing: `v0.1.0`, `v0.1.1`).
-- **[Exists]** Checks that keep them equal: `scripts/release.sh` greps `^let version = "<VERSION>"$`
-  (line 24) and compares `fil --version` of the signed binary with `fil <VERSION>` (line 41); the release
-  workflow takes the version from the tag (`${GITHUB_REF_NAME#v}`) or, for a manual run, from `main.swift`.
-- **[New]** Scheme: Semantic Versioning. Before 1.0, a minor bump (`0.x.0`) may break the public API of the
-  libraries (e.g. MapCore, chapter 06 section 8) or `--porcelain` consumers; porcelain fields are still only
-  appended. Patch = fixes only.
+- **[Exists]** The single version constant is `let version = "X.Y.Z"` at `Sources/fil/main.swift:4`
+  (0.7.1 when this was written). `fil --version` / `fil -V` print `fil <version>`; `build-app.sh` writes it to the app's
+  Info.plist. Tags are `v<version>`.
+- **[Exists]** Checks that keep them equal: the release workflow compares the tag with the constant before anything else
+  (section 7); `scripts/release.sh` requires the constant to be the version it was given, and compares `fil --version` of
+  the signed binary with it.
+- **[Exists]** Scheme: Semantic Versioning. Before 1.0, a minor bump (`0.x.0`) may break the public API of the
+  libraries or exit codes; porcelain fields are still only appended. Patch = fixes only.
 
-## 6. `scripts/release.sh` today **[Exists]**
+## 6. `scripts/release.sh` **[Exists]**
 
-zsh (`#!/bin/zsh`), `set -euo pipefail`. Usage `scripts/release.sh 0.1.1`. Builds, signs and notarizes;
-publishing is the workflow's job. Steps (line numbers):
+zsh (`#!/bin/zsh`), `set -euo pipefail`. Usage `scripts/release.sh X.Y.Z`. Builds, signs and notarizes Fil.app and the
+CLI; publishing is the workflow's job. In order:
 
-1. `VERSION=${1:?...}` (13). Notary auth (14-18): if `FIL_NOTARY_KEY` is set, App Store Connect API key
-   (`--key $FIL_NOTARY_KEY --key-id $FIL_NOTARY_KEY_ID --issuer $FIL_NOTARY_ISSUER`, the latter two required);
-   otherwise a notarytool keychain profile `--keychain-profile ${FIL_NOTARY_PROFILE:-fil-notary}` created once with
-   `xcrun notarytool store-credentials`.
-2. `ROOT=${0:A:h:h}`, `DIST=$ROOT/dist`, `NAME=fil-$VERSION-arm64`; `cd $ROOT` (19-23).
-3. Version guard: `grep -q "^let version = \"$VERSION\"$" Sources/fil/main.swift` (24-25).
-4. Clean tree guard: `git status --porcelain` must be empty (26). `dist/` is gitignored.
-5. Identity (29-31): `FIL_SIGN_IDENTITY`, or the SHA-1 hash of the first `"Developer ID Application` identity
-   from `security find-identity -v -p codesigning` (by hash, because the same certificate can be listed twice).
-6. Build (33-34): `swift build -c release --arch arm64`; binary from `--show-bin-path`.
-7. Stage and sign (36-41): `rm -rf $DIST/$NAME && mkdir -p $DIST/$NAME`; copy `fil`;
-   `codesign --force --options runtime --timestamp --sign $IDENTITY --identifier com.productdevbook.fil`;
-   `codesign --verify --strict --verbose=2`; `fil --version` must print `fil $VERSION`.
-8. Notarize (44-46): `ditto -c -k` the binary into `$DIST/$NAME.zip` (notarytool needs a container);
-   `xcrun notarytool submit ... --wait`; delete the zip. A bare Mach-O cannot be stapled: Gatekeeper looks the
-   ticket up online.
-9. Gatekeeper wait (50-54): up to 40 tries, 30 s apart (20 minutes), until
-   `codesign -v --check-notarization -R=notarized $DIST/$NAME/fil` succeeds; otherwise exit 1 with
-   "notarization ticket not visible after 20 minutes". Reason in the code: "Accepted" comes minutes before the
-   online lookup finds the ticket, and a binary published earlier is killed on first run.
-10. Tarball (56-57): `tar -C $DIST/$NAME -czf $DIST/$NAME.tar.gz fil` (archive root = `fil` only);
-    `shasum -a 256 $DIST/$NAME.tar.gz | tee $DIST/$NAME.tar.gz.sha256`.
+1. Notary auth: if `FIL_NOTARY_KEY` is set, an App Store Connect API key (with `FIL_NOTARY_KEY_ID` and
+   `FIL_NOTARY_ISSUER`, both required); otherwise a notarytool keychain profile (`FIL_NOTARY_PROFILE`, default
+   `fil-notary`).
+2. Guards: `main.swift` declares the version; `git status --porcelain` is empty.
+3. Identity: `FIL_SIGN_IDENTITY`, or the SHA-1 hash of the first "Developer ID Application" identity (by hash, because the
+   same certificate can be listed twice).
+4. `swift build -c release --arch arm64` (all products).
+5. Stage and sign the CLI: `codesign --force --options runtime --timestamp --identifier com.productdevbook.fil.cli`,
+   verify, `fil --version` must print `fil X.Y.Z`.
+6. Completions, written by the signed binary (`fil completion zsh|bash|fish`), none empty; `man/fil.1` copied.
+7. `scripts/build-app.sh --cli <signed fil> --identity … --out dist`; `cmp` proves that `Contents/Helpers/fil` is the
+   tarball's binary.
+8. Notarize the app zip: `notarytool submit --wait --output-format json`. The `status` of the answer decides: anything but
+   `Accepted` prints the answer and `notarytool log` and exits 1, before stapling (F-106). One submission covers the CLI
+   too, which is code inside the app.
+9. `stapler staple`, `stapler validate`, `spctl --assess --type execute` on the app.
+10. Gatekeeper wait: up to 40 tries, 30 s apart, until `codesign -v --check-notarization -R=notarized` accepts the bare
+    CLI. A bare Mach-O cannot be stapled, "Accepted" comes minutes before the online lookup finds the ticket, and a binary
+    published earlier is killed on first run.
+11. Archives in `dist/`: `fil-X.Y.Z-arm64.tar.gz` (`fil`, `completions/_fil`, `completions/fil.bash`,
+    `completions/fil.fish`, `man/fil.1`) and `Fil-X.Y.Z-arm64.zip` (the stapled app).
+12. One `.sha256` per archive with the relative file name, checked with `shasum -c`.
 
-Contradiction found: step 10 writes the absolute path into the `.sha256` file. The published
-`fil-0.1.1-arm64.tar.gz.sha256` contains `/Users/runner/work/fil/fil/dist/fil-0.1.1-arm64.tar.gz`, so
-`shasum -c` fails for a user who downloads both files. Fixed in section 11.4.
+## 7. `.github/workflows/release.yml` **[Exists]**
 
-## 7. `.github/workflows/release.yml` today **[Exists]**
+Triggers: a pushed tag `v*`, and `workflow_dispatch` with the optional input `tap_version`. Top level
+`permissions: {}`; `concurrency: group: release`, never cancelled. Four jobs, so the signing secrets, the write token and
+the tap key never share one:
 
-- Triggers: `push: tags: ["v*"]` and `workflow_dispatch` (manual run: build, sign, notarize, publish nothing).
-- `permissions: contents: write` for the whole workflow. `concurrency: group: release`, `cancel-in-progress: false`.
-- One job `release`, `runs-on: xcode-27`, `timeout-minutes: 45`, `DEVELOPER_DIR` as CI. Steps:
-  1. `actions/checkout@v4`.
-  2. `Version`: `VERSION` = tag without `v`, or for a manual run `sed -n 's/^let version = "\(.*\)"$/\1/p' Sources/fil/main.swift`; written to `$GITHUB_ENV`.
-  3. `Import the Developer ID certificate` (secrets `DEVELOPER_ID_CERTIFICATE_BASE64`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`):
-     create `$RUNNER_TEMP/signing.keychain-db` with a random (`uuidgen`) password; `set-keychain-settings -lut 21600`;
-     unlock; decode the certificate to `$RUNNER_TEMP/cert.p12`; `security import ... -T /usr/bin/codesign`;
-     `set-key-partition-list -S apple-tool:,apple:`; make it the user keychain list; delete `cert.p12`.
-  4. `Build, sign and notarize` (secrets `ASC_KEY_P8`, `ASC_KEY_ID` as `FIL_NOTARY_KEY_ID`, `ASC_ISSUER_ID` as
-     `FIL_NOTARY_ISSUER`): write the key to `$RUNNER_TEMP/AuthKey.p8`, run `scripts/release.sh "$VERSION"`, delete the key.
-  5. `Publish the GitHub release` (tags only, `GH_TOKEN: github.token`): `gh release create "$GITHUB_REF_NAME"`
-     with the tarball and `.sha256`, `--title "fil $VERSION" --verify-tag --generate-notes`, notes: signed and
-     notarized, the `brew install --cask productdevbook/tap/fil` line, the SHA-256.
-  6. `Update the Homebrew cask` (tags only, secret `TAP_DEPLOY_KEY`): key to `~/.ssh/tap_key`;
-     `GIT_SSH_COMMAND="ssh -i ~/.ssh/tap_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"`;
-     `git clone --depth 1 git@github.com:productdevbook/homebrew-tap.git`; `sed -i '' -E` replaces the
-     `  version "..."` and `  sha256 "..."` lines of `Casks/fil.rb`; `git diff --stat`; commit `fil $VERSION` as
-     `github-actions[bot]`; `git push origin HEAD`; delete the key.
-  7. `Remove the signing keychain` (`if: always()`): `security delete-keychain ... || true`.
+| Job | Runner, limit | Token | Secrets | Tag run | Manual run | Recovery run (`tap_version`) |
+|---|---|---|---|---|---|---|
+| `test` | `xcode-27`, 30 min | `contents: read` | none | yes | yes | no |
+| `build` | `xcode-27`, 60 min | `contents: read` | certificate, notary key | after `test` | after `test` | no |
+| `publish` | `ubuntu-24.04`, 10 min | `contents: write` | none | after `build` | no | no |
+| `tap` | `xcode-27`, 20 min | `contents: read` | `TAP_DEPLOY_KEY` | after `publish` | no | yes, alone |
 
-Gaps (each fixed below): no tests before signing (#22); actions pinned by tag, write token in every step (#23);
-cask edit unchecked, no audit, key and `AuthKey.p8`/`cert.p12` left behind when a step fails (#24).
+### 7.1 Release gates (`test`)
 
-The Homebrew tap is the repository `productdevbook/homebrew-tap` (default branch `main`), used as
-`productdevbook/tap`. Its `Casks/fil.rb` today **[Exists]** has `version`, `sha256`, `url
-"https://github.com/productdevbook/fil/releases/download/v#{version}/fil-#{version}-arm64.tar.gz"`, `name "Fil"`,
-`desc "Fast disk scanner and cleaner"`, `homepage`, `livecheck` (`url :url`, `strategy :github_latest`),
-`depends_on arch: :arm64`, `depends_on macos: :golden_gate`, `binary "fil"`,
-`zap trash: "~/Library/Caches/com.vucod.Fil/snapshots"`.
+Nothing is signed unless all of these pass on the tagged commit, in this order:
+
+1. **Version**: `main.swift` holds an `X.Y.Z`, and the tag is `v` + that version.
+2. **Changelog**: `scripts/changelog-section.sh X.Y.Z` finds a non-empty `## [X.Y.Z] - date` section in
+   `CHANGELOG.md`. The same
+   script cuts the release notes later.
+3. **Tag is on main** (tag runs): `git merge-base --is-ancestor "$GITHUB_SHA" origin/main`; the checkout has the whole
+   history.
+4. **Toolchain**, **format lint**, **release build**, **pack lint**, **`swift test`**, as in CI.
+
+Chosen over "check that CI succeeded for the SHA", because it does not depend on the timing of another run. A manual run
+passes the same gates but 3.
+
+### 7.2 `build` and `publish`
+
+- `build`: import the certificate into a temporary keychain with a random password; run `scripts/release.sh` with the API key
+  in `$RUNNER_TEMP`; output `app_sha256` and `cli_sha256`; list both archives in the log; upload the artifact `release` (four
+  files plus the unpacked completions and man page, 7 days). An `always()` step removes the keychain, `cert.p12` and
+  `AuthKey.p8`.
+- `publish` (a `push` event on a tag only): check both checksum files, write the notes (changelog section, install line,
+  both SHA-256 values), `gh release create --verify-tag` with the two archives and their `.sha256` files.
+
+### 7.3 `tap`
+
+1. **Resolve the release.** A tag run takes the SHA-256 from `build`. A recovery run needs a version of at least 0.4.0 (the
+   first cask template with an app), an existing tag and a release that is not a draft, and takes the value from the
+   published `Fil-X.Y.Z-arm64.zip.sha256`, whose file name is checked.
+2. **Tap.** Clone `productdevbook/homebrew-tap` over HTTPS with `brew tap`, then `brew trust`. The deploy key is used only by
+   the final `git push`, with GitHub's host keys from `gh api meta` and `StrictHostKeyChecking=yes`.
+3. **Refuse to downgrade the cask** (recovery runs only): a version below the one in the tap's `Casks/fil.rb` fails.
+4. **Write the cask** from `packaging/homebrew/fil.rb.in` (section 13.3) and check the version line, the SHA-256 line and
+   that no placeholder is left.
+5. **Audit**: `brew audit --cask --strict --online`.
+6. **Install smoke test**: install the cask; `fil --version`; `fil` links into `Fil.app/Contents/Helpers`; the app's version;
+   `codesign`, `spctl` and `stapler validate`; a scan; uninstall. This also runs Gatekeeper on a quarantined download.
+7. **Push.** When the rendered cask equals the published one, the job ends green with a notice and pushes nothing.
+8. An `always()` step removes the key and the host keys.
+
+If `tap` fails, the GitHub release exists and the old cask stays live: fix the cause and start a recovery run.
+
+### 7.4 Limits
+
+- A **tag** run does not compare its version with the tap: a tag for an older version than the published cask would take
+  the cask back. Gate 1 only ties the tag to `main.swift`. Tag versions in order.
+- The gates and the recovery changes of F-106 were tried on local fixtures. **No GitHub run has used them yet**, and
+  `actionlint` was not run. The first tag after v0.7.1 is their first real run.
+- Signing, notarization, the online audit and the smoke test run only in the workflow.
 
 ## 8. Secrets (names only)
 
 | Secret | Used by | Content (description only) |
 |---|---|---|
-| `DEVELOPER_ID_CERTIFICATE_BASE64` | release, import step | base64 of the "Developer ID Application" certificate + private key as .p12 |
-| `DEVELOPER_ID_CERTIFICATE_PASSWORD` | release, import step | password of that .p12 |
-| `ASC_KEY_P8` | release, notarize step | App Store Connect API private key (.p8 text) |
-| `ASC_KEY_ID` | release, notarize step | its key id |
-| `ASC_ISSUER_ID` | release, notarize step | its issuer id |
-| `TAP_DEPLOY_KEY` | release, tap step | SSH private key of a deploy key with write access to `productdevbook/homebrew-tap` |
-| `GITHUB_TOKEN` (built in) | release publish, CLA workflow | not a stored secret |
+| `DEVELOPER_ID_CERTIFICATE_BASE64` | `build`, import step | base64 of the "Developer ID Application" certificate + private key as .p12 |
+| `DEVELOPER_ID_CERTIFICATE_PASSWORD` | `build`, import step | password of that .p12 |
+| `ASC_KEY_P8` | `build`, notarize step | App Store Connect API private key (.p8 text) |
+| `ASC_KEY_ID` | `build`, notarize step | its key id |
+| `ASC_ISSUER_ID` | `build`, notarize step | its issuer id |
+| `TAP_DEPLOY_KEY` | `tap` | SSH private key of a deploy key with write access to `productdevbook/homebrew-tap` |
+| `GITHUB_TOKEN` (built in) | `publish`, `tap` (release lookups) | not a stored secret |
 
 Local equivalents for `scripts/release.sh`: `FIL_NOTARY_KEY` (path to .p8), `FIL_NOTARY_KEY_ID`,
-`FIL_NOTARY_ISSUER`, or `FIL_NOTARY_PROFILE`; optional `FIL_SIGN_IDENTITY`. No new secret is needed by any
-change in this chapter.
+`FIL_NOTARY_ISSUER`, or `FIL_NOTARY_PROFILE`; optional `FIL_SIGN_IDENTITY`.
 
 ## 9. Contribution flow
 
@@ -267,419 +260,76 @@ change in this chapter.
   hot path; sizes equal `du -skx`; never unlink user data); engine changes come with a before/after benchmark and a
   `du` comparison; one change per PR, tests added, what and why described; CLA required.
 - **[Exists]** `CLA.md`: individual CLA modelled on the Apache ICLA (copyright and patent license incl. the right to
-  relicense; representations; signing "through the CLA Assistant bot on Your first pull request").
-- **[Exists]** Security reports go to GitHub Security Advisories (`SECURITY.md`); only the latest release and
-  `main` get fixes.
-- Contradiction (#29): `CONTRIBUTING.md` and `CLA.md` section 6 describe a CLA Assistant bot; nothing in the
-  repository runs one. See section 13.7.
+  relicense; representations). How it is signed, and what is wrong with that today: section 13.7.
+- **[Exists]** Security reports go to GitHub Security Advisories (`SECURITY.md`, which covers the CLI, the libraries, AppCore
+  and Fil.app); only the latest release and `main` get fixes. The advisory form works only while private vulnerability
+  reporting is on (section 14).
+- **[Exists]** New rule packs: `rules/README.md`, an issue form and a pull request template of their own (chapter 11).
 
 ## 10. Repository files
 
-**[Exists]**:
+**[Exists]**
 
 | Path | Purpose |
 |---|---|
-| `README.md` | what Fil is, install (`brew install --cask productdevbook/tap/fil`), build, usage, safety model |
-| `LICENSE` | GPL-3.0 |
-| `CONTRIBUTING.md`, `CLA.md`, `SECURITY.md`, `TRADEMARK.md` | contribution rules, CLA text, vulnerability reporting, name and logo policy |
-| `CLAUDE.md` | conventions and engine rules for coding agents and contributors |
-| `.claude/settings.json`, `.claude/agents/macos-engineer.md`, `.claude/agents/scan-tester.md` | agent configuration |
-| `.gitignore` | `.build/`, `.swiftpm/`, `*.xcodeproj`, `DerivedData/`, `dist/` |
+| `README.md`, `CHANGELOG.md` | what Fil is, install, usage, safety model; changes per release |
+| `LICENSE`, `TRADEMARK.md` | GPL-3.0; name and logo policy |
+| `CONTRIBUTING.md`, `CLA.md`, `SECURITY.md` | contribution rules and release steps, CLA text, vulnerability reporting |
+| `CLAUDE.md`, `.claude/settings.json`, `.claude/agents/*.md` | conventions and engine rules; shared permissions; the agents `designer`, `macos-engineer`, `release-engineer`, `scan-tester` |
+| `.gitignore`, `.git-blame-ignore-revs`, `.swift-format` | build output and local settings; the reformatting commit; formatter rules |
 | `Package.swift`, `Package.resolved` | package manifest and pinned dependencies |
-| `Sources/`, `Tests/` | code and tests (section 1) |
-| `scripts/verify.sh`, `scripts/verify-clean.sh`, `scripts/release.sh` | sections 4 and 6 |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | sections 3 and 7 |
-| `docs/specs/accounting.md`, `docs/specs/cleanup-rules.md` | one-line pointers to chapters 02 and 04 (F-037) |
-| `docs/design/` | design chapters (this one) |
+| `Sources/`, `Plugins/`, `Tests/` | code, build-tool plugin, tests (section 1) |
+| `rules/` | `packs/*.json`, `rule-pack.schema.json`, contributor guide (chapter 11) |
+| `scripts/verify.sh`, `verify-clean.sh`, `bench.sh` | section 4 |
+| `scripts/build-app.sh`, `release.sh`, `changelog-section.sh` | app bundle (chapter 09 §13), sections 6 and 7 |
+| `packaging/app/`, `packaging/homebrew/fil.rb.in` | Info.plist template, entitlements, Turkish strings of the bundle; cask template |
+| `man/fil.1` | man page |
+| `.github/workflows/ci.yml`, `release.yml` | sections 3 and 7 |
+| `.github/ISSUE_TEMPLATE/` | `bug.yml`, `feature_request.yml`, `rule-pack-request.yml`, `config.yml` |
+| `.github/PULL_REQUEST_TEMPLATE.md`, `PULL_REQUEST_TEMPLATE/rule-pack.md` | pull request texts |
+| `.github/CODEOWNERS`, `dependabot.yml`, `FUNDING.yml` | review owner, weekly updates, sponsor button |
+| `docs/design/`, `docs/specs/` | design chapters; one-line pointers to chapters 02 and 04 (F-037) |
 | `branding/` | `fil-icon.svg`, `fil-mark.svg` and PNG renders |
 
-**[New]** (introduced by section 13): `CHANGELOG.md`, `.swift-format`, `.git-blame-ignore-revs`,
-`.github/dependabot.yml`, `.github/CODEOWNERS`, `.github/PULL_REQUEST_TEMPLATE.md`,
-`.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/ISSUE_TEMPLATE/feature_request.yml`,
-`.github/ISSUE_TEMPLATE/config.yml`, `.github/workflows/cla.yml`, `completions/fil`, `completions/_fil`,
-`completions/fil.fish`, `man/fil.1`, `packaging/homebrew/fil.rb.in`, `scripts/check-completions.sh`.
+## 11. Why `scripts/release.sh` is as it is
 
-## 11. Target `scripts/release.sh`
+**[Exists]** The script itself is section 6; these are the reasons behind it.
 
-### 11.1 Quoting (#25) **[Change]**
+### 11.1 Quoting (#25)
 
-Reason: unquoted expansions (`--key $FIL_NOTARY_KEY`, `$DIST/$NAME`, `cp $BIN`, `--sign $IDENTITY`) are not
-word-split by zsh but are still subject to globbing, and break under `SH_WORD_SPLIT` or another shell.
-`set -euo pipefail` is already present (line 11); #25 asks to add it, so that part is done. Keep `#!/bin/zsh`.
+Every expansion is quoted: unquoted ones are not split by zsh, but still subject to globbing, and break in another shell.
 
-### 11.2 Notarization result **[Change]**
+### 11.2 Notarization result (F-106)
 
-Reason: the script relies on `notarytool submit --wait` and then on the 20-minute Gatekeeper loop to notice a
-rejected submission; a rejection should fail at once with Apple's log. Issue: none yet; ship with #25.
+A rejected submission used to show up only at stapling or after the 20-minute Gatekeeper wait. notarytool's exit status is
+not trusted; the `status` in its JSON answer decides, and Apple's log is printed at once.
 
-### 11.3 Completions and man page in the tarball (#27) **[Change]**
+### 11.3 Completions and man page (#27, #45)
 
-Reason: the tarball contains only the binary, so the cask cannot install completions or a man page. The files
-(section 13.5) are copied into the staging directory next to `fil` and archived with it.
+The completions come from the signed binary itself (`fil completion …`), so they match what ships; no static copies are
+kept in the repository. The man page is the source file `man/fil.1`, copied. The cask installs them from the app bundle.
 
-### 11.4 Checksum file with a relative name **[Change]**
+### 11.4 Checksum files
 
-Reason: section 6, contradiction. Ship with #25.
+They hold relative names, one file each, so `shasum -c` works for whoever downloads both files (0.1.1 had an absolute
+path in it).
 
-### 11.5 Complete target text
+## 12. Why the release workflow is as it is
 
-```zsh
-#!/bin/zsh
-# Build, sign and notarize the fil CLI, and write the release tarball to dist/.
-#
-#   scripts/release.sh 0.1.2
-#
-# Needs a "Developer ID Application" identity in the keychain and notary credentials: either an
-# App Store Connect API key (FIL_NOTARY_KEY = path to the .p8, FIL_NOTARY_KEY_ID, FIL_NOTARY_ISSUER),
-# as in .github/workflows/release.yml, or a notarytool keychain profile (FIL_NOTARY_PROFILE,
-# default "fil-notary"), created once with `xcrun notarytool store-credentials`.
-# Publishing (GitHub release, Homebrew cask) is done by the release workflow.
-set -euo pipefail
+**[Exists]** The workflow itself is section 7.
 
-VERSION=${1:?usage: scripts/release.sh <version>}
-if [[ -n "${FIL_NOTARY_KEY:-}" ]]; then
-  NOTARY_AUTH=(--key "$FIL_NOTARY_KEY" --key-id "${FIL_NOTARY_KEY_ID:?}" --issuer "${FIL_NOTARY_ISSUER:?}")
-else
-  NOTARY_AUTH=(--keychain-profile "${FIL_NOTARY_PROFILE:-fil-notary}")
-fi
-ROOT=${0:A:h:h}
-DIST="$ROOT/dist"
-NAME="fil-$VERSION-arm64"
-STAGE="$DIST/$NAME"
-
-cd "$ROOT"
-grep -qxF "let version = \"$VERSION\"" Sources/fil/main.swift \
-  || { echo "Sources/fil/main.swift does not declare version $VERSION" >&2; exit 1; }
-[[ -z "$(git status --porcelain)" ]] || { echo "working tree is not clean" >&2; exit 1; }
-
-# The same certificate can appear several times in the keychain list; sign by its hash.
-IDENTITY=${FIL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
-  | awk '/"Developer ID Application/ { print $2; exit }')}
-[[ -n "$IDENTITY" ]] || { echo "no Developer ID Application identity found" >&2; exit 1; }
-
-swift build -c release --arch arm64
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/fil"
-
-rm -rf -- "$STAGE"
-mkdir -p "$STAGE/completions" "$STAGE/man"
-cp "$BIN" "$STAGE/fil"
-cp completions/fil completions/_fil completions/fil.fish "$STAGE/completions/"
-cp man/fil.1 "$STAGE/man/"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" \
-  --identifier com.productdevbook.fil "$STAGE/fil"
-codesign --verify --strict --verbose=2 "$STAGE/fil"
-[[ "$("$STAGE/fil" --version)" == "fil $VERSION" ]] || { echo "version check failed" >&2; exit 1; }
-
-# notarytool takes a zip; a bare Mach-O cannot be stapled, Gatekeeper checks the ticket online.
-ditto -c -k "$STAGE/fil" "$DIST/$NAME.zip"
-RESULT=$(xcrun notarytool submit "$DIST/$NAME.zip" "${NOTARY_AUTH[@]}" --wait --output-format json)
-rm -f -- "$DIST/$NAME.zip"
-STATUS=$(plutil -extract status raw -o - - <<<"$RESULT")
-if [[ "$STATUS" != Accepted ]]; then
-  echo "notarization status: $STATUS" >&2
-  xcrun notarytool log "$(plutil -extract id raw -o - - <<<"$RESULT")" "${NOTARY_AUTH[@]}" >&2 || true
-  exit 1
-fi
-
-# "Accepted" comes minutes before Gatekeeper's online lookup finds the ticket; a release published
-# earlier is killed on first run. Wait until the ticket is visible.
-for i in {1..40}; do
-  codesign -v --check-notarization -R=notarized "$STAGE/fil" 2>/dev/null && break
-  (( i == 40 )) && { echo "notarization ticket not visible after 20 minutes" >&2; exit 1; }
-  sleep 30
-done
-
-tar -C "$STAGE" -czf "$DIST/$NAME.tar.gz" fil completions man
-(cd "$DIST" && shasum -a 256 "$NAME.tar.gz") | tee "$DIST/$NAME.tar.gz.sha256"
-```
-
-Tarball layout after the change (archive root): `fil`, `completions/fil`, `completions/_fil`,
-`completions/fil.fish`, `man/fil.1`. The `.sha256` file is one line `<64 hex>  fil-X.Y.Z-arm64.tar.gz`.
-Only `fil` is signed and notarized; the text files need neither.
-
-Check: `zsh -n scripts/release.sh`; a local run with a keychain profile produces the five-entry tarball
-(`tar -tzf dist/fil-*-arm64.tar.gz`) and `(cd dist && shasum -c fil-*-arm64.tar.gz.sha256)` prints `OK`.
-
-## 12. Target `.github/workflows/release.yml`
-
-Changes in one place: #22 (gate), #23 (SHA pins, least privilege), #24 (cask verification, cleanup), #27
-(cask template with completion and man stanzas), #28 (changelog notes, format check). The single job is split
-into four, so the signing secrets, the write token and the tap key never share a job.
-
-| Job | Runner | Token permissions | Secrets | Runs when |
-|---|---|---|---|---|
-| `test` | `xcode-27` | `contents: read` | none | always |
-| `build` | `xcode-27` | `contents: read` | certificate, notary key | after `test` |
-| `publish` | `ubuntu-24.04` | `contents: write` | none | tags only, after `build` |
-| `tap` | `xcode-27` | none (`{}`) | `TAP_DEPLOY_KEY` | tags only, after `publish` |
-
-Complete target text (`<sha>`: section 13.2):
-
-```yaml
-name: Release
-
-# Push a tag `vX.Y.Z` whose version matches Sources/fil/main.swift and that is on main. The workflow tests,
-# builds, signs and notarizes `fil`, publishes the GitHub release and updates the cask in
-# productdevbook/homebrew-tap. A manual run (Actions tab) tests, builds, signs and notarizes the current
-# version without publishing anything.
-on:
-  push:
-    tags: ["v*"]
-  workflow_dispatch:
-
-permissions: {}
-
-concurrency:
-  group: release
-  cancel-in-progress: false
-
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-
-jobs:
-  test:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@<sha> # v4.x.y
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Version
-        id: version
-        run: |
-          V=$(sed -n 's/^let version = "\(.*\)"$/\1/p' Sources/fil/main.swift)
-          [[ -n "$V" ]] || { echo "::error::no version in Sources/fil/main.swift"; exit 1; }
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$V" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $V in Sources/fil/main.swift"; exit 1
-          fi
-          grep -q "^## \[$V\] - " CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $V"; exit 1; }
-          echo "version=$V" >> "$GITHUB_OUTPUT"
-
-      - name: Tag is on main
-        if: github.ref_type == 'tag'
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-
-      - name: Toolchain
-        run: |
-          test -d "$DEVELOPER_DIR" || { echo "::error::$DEVELOPER_DIR missing on this image"; exit 1; }
-          xcrun --show-sdk-version
-          swift --version
-
-      - name: Format
-        run: swift format lint --strict --recursive Package.swift Sources Tests
-
-      - name: Build (release)
-        run: swift build -c release
-
-      - name: Test
-        run: swift test
-
-      - name: Completions and man page
-        run: scripts/check-completions.sh
-
-  build:
-    needs: test
-    runs-on: xcode-27
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    env:
-      VERSION: ${{ needs.test.outputs.version }}
-    outputs:
-      sha256: ${{ steps.sum.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@<sha> # v4.x.y
-        with:
-          persist-credentials: false
-
-      - name: Import the Developer ID certificate
-        env:
-          CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
-        run: |
-          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
-          KEYCHAIN_PASSWORD=$(uuidgen)
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          printf '%s' "$CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
-          security list-keychains -d user -s "$KEYCHAIN"
-          rm -f "$RUNNER_TEMP/cert.p12"
-
-      - name: Build, sign and notarize
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          FIL_NOTARY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          FIL_NOTARY_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
-        run: |
-          export FIL_NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8"
-          printf '%s' "$ASC_KEY_P8" > "$FIL_NOTARY_KEY"
-          scripts/release.sh "$VERSION"
-
-      - name: Checksum
-        id: sum
-        run: echo "sha256=$(cut -d' ' -f1 "dist/fil-$VERSION-arm64.tar.gz.sha256")" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@<sha> # v4.x.y
-        with:
-          name: release
-          path: |
-            dist/fil-${{ env.VERSION }}-arm64.tar.gz
-            dist/fil-${{ env.VERSION }}-arm64.tar.gz.sha256
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Remove signing material
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
-          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/AuthKey.p8"
-
-  publish:
-    needs: [test, build]
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.test.outputs.version }}
-      SHA256: ${{ needs.build.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@<sha> # v4.x.y
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@<sha> # v4.x.y
-        with:
-          name: release
-          path: dist
-
-      - name: Verify the checksum
-        run: (cd dist && sha256sum -c "fil-$VERSION-arm64.tar.gz.sha256")
-
-      - name: Release notes
-        run: |
-          awk -v h="## [$VERSION] " 'index($0, h) == 1 { f = 1; next } /^## \[/ { f = 0 } f' CHANGELOG.md \
-            > "$RUNNER_TEMP/notes.md"
-          [[ -n "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.md")" ]] || { echo "::error::empty changelog section"; exit 1; }
-          cat >> "$RUNNER_TEMP/notes.md" <<EOF
-
-          Signed with a Developer ID and notarized by Apple.
-
-          \`\`\`sh
-          brew install --cask productdevbook/tap/fil
-          \`\`\`
-
-          SHA-256 (fil-$VERSION-arm64.tar.gz): \`$SHA256\`
-          EOF
-
-      - name: Publish the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          NAME="fil-$VERSION-arm64"
-          gh release create "$GITHUB_REF_NAME" "dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256" \
-            --title "fil $VERSION" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
-
-  tap:
-    needs: [test, build, publish]
-    if: github.ref_type == 'tag'
-    runs-on: xcode-27
-    timeout-minutes: 20
-    permissions: {}
-    env:
-      VERSION: ${{ needs.test.outputs.version }}
-      SHA256: ${{ needs.build.outputs.sha256 }}
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_FROM_API: "1"
-      HOMEBREW_NO_ANALYTICS: "1"
-    steps:
-      - uses: actions/checkout@<sha> # v4.x.y
-        with:
-          persist-credentials: false
-
-      - name: Tap
-        env:
-          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
-        run: |
-          printf '%s\n' "$TAP_DEPLOY_KEY" > "$RUNNER_TEMP/tap_key" && chmod 600 "$RUNNER_TEMP/tap_key"
-          curl -fsSL https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
-          echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/tap_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
-          brew tap productdevbook/tap git@github.com:productdevbook/homebrew-tap.git
-          echo "TAP=$(brew --repository productdevbook/tap)" >> "$GITHUB_ENV"
-
-      - name: Write the cask
-        run: |
-          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$SHA256/" packaging/homebrew/fil.rb.in > "$TAP/Casks/fil.rb"
-          grep -qxF "  version \"$VERSION\"" "$TAP/Casks/fil.rb" || { echo "::error::version not written"; exit 1; }
-          grep -qxF "  sha256 \"$SHA256\"" "$TAP/Casks/fil.rb" || { echo "::error::sha256 not written"; exit 1; }
-          ! grep -q '@[A-Z0-9]*@' "$TAP/Casks/fil.rb" || { echo "::error::placeholder left in cask"; exit 1; }
-          git -C "$TAP" diff --stat
-
-      - name: Audit the cask
-        run: brew audit --cask --strict --online productdevbook/tap/fil
-
-      - name: Install smoke test
-        run: |
-          brew install --cask productdevbook/tap/fil
-          [[ "$(fil --version)" == "fil $VERSION" ]]
-          fil scan "$RUNNER_TEMP" --porcelain | grep -q '^mode=full '
-          P=$(brew --prefix)
-          test -f "$P/etc/bash_completion.d/fil"
-          test -f "$P/share/zsh/site-functions/_fil"
-          test -f "$P/share/fish/vendor_completions.d/fil.fish"
-          test -f "$P/share/man/man1/fil.1"
-          brew uninstall --cask fil
-
-      - name: Push the cask
-        run: |
-          git -C "$TAP" -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "fil $VERSION" -- Casks/fil.rb
-          git -C "$TAP" push origin HEAD:main
-
-      - name: Remove the tap key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/tap_key" "$RUNNER_TEMP/known_hosts"
-```
-
-Behaviour notes:
-
-- **[Change]** (#22) Nothing is signed unless, on the tagged commit: the tag equals `v` + `main.swift` version,
-  `CHANGELOG.md` has a section for it, the commit is on `main`, the format lint passes, `swift build -c release`
-  and `swift test` pass and the completions match the CLI. Chosen over "check that CI succeeded for the SHA"
-  because it does not depend on CI timing or on the CI run of a branch push.
-- **[Change]** (#23) Top-level `permissions: {}`; only `publish` gets `contents: write`. `checkout` uses
-  `persist-credentials: false` so no token is left in `.git/config` for later steps.
-- **[Change]** (#24) The cask is rendered from a template in this repository instead of edited with `sed` on
-  `version`/`sha256` lines; every replacement is checked with `grep -qxF`; `brew audit --cask --strict --online`
-  and an install of the new cask (which also exercises Gatekeeper on a quarantined download for the first time)
-  run before the push. If audit or install fail, the GitHub release already exists and the old cask stays
-  live: re-run the `tap` job after fixing. Key and `known_hosts` live in `$RUNNER_TEMP` and are removed in an
-  `if: always()` step; GitHub's SSH host keys come from `https://api.github.com/meta` with
-  `StrictHostKeyChecking=yes` instead of trust-on-first-use (`accept-new`).
-- **[Change]** (#24) `cert.p12` and `AuthKey.p8` are removed in the `if: always()` step too (today a failure in
-  `scripts/release.sh` skips `rm "$FIL_NOTARY_KEY"`).
-- **[Change]** (#28) Release notes come from the `CHANGELOG.md` section, not `--generate-notes`.
-- `workflow_dispatch`: `test` and `build` run (an artifact `release` is uploaded for inspection); `publish` and
-  `tap` are skipped.
+- (#22) Tests, lints and the version, changelog and branch checks run before a secret is in reach.
+- (#23) Actions are pinned by SHA, the top level has no permissions, only `publish` can write, and `checkout` leaves no token
+  in `.git/config`.
+- (#24) The cask is rendered from a template instead of edited in place, audited and installed before the push. Host keys come
+  from GitHub's API, never from trust on first use. Key files are removed in `always()` steps.
+- (#28) Release notes come from `CHANGELOG.md`, not from `--generate-notes`.
 
 ## 13. Changes by issue
 
-### 13.1 #22 Tests before release **[Change]**
+### 13.1 #22 Tests before release **[Exists]**
 
-Specified in section 12 (job `test`). Reason: a tag on a red commit is signed, notarized, published and pushed to
-the cask today. Also **[New]** a manual release checklist in `CONTRIBUTING.md` under "Releasing (maintainer)":
+Section 7.1. The maintainer's checklist in `CONTRIBUTING.md` ("Releasing (maintainer)"):
 
 1. Update `let version` in `Sources/fil/main.swift` and move `## [Unreleased]` entries in `CHANGELOG.md` to
    `## [X.Y.Z] - YYYY-MM-DD`.
@@ -688,229 +338,92 @@ the cask today. Also **[New]** a manual release checklist in `CONTRIBUTING.md` u
 4. `git tag -a vX.Y.Z -m "fil X.Y.Z" && git push origin vX.Y.Z`.
 5. After the workflow: `brew update && brew upgrade --cask fil && fil --version`.
 
-### 13.2 #23 Pins, permissions, Dependabot **[Change]** / **[New]**
+### 13.2 #23 Pins, permissions, Dependabot **[Exists]**
 
-- Every `uses:` names a full 40-character commit SHA followed by the tag as a comment:
-  `uses: actions/checkout@<sha> # v4.2.2`. Resolve a tag with
+- Every `uses:` names a full 40-character commit SHA followed by the tag as a comment. Resolve a tag with
   `gh api repos/<owner>/<repo>/git/ref/tags/<tag> --jq '.object.type + " " + .object.sha'`; if the type is
-  `tag` (annotated), dereference with `gh api repos/<owner>/<repo>/git/tags/<sha> --jq .object.sha`. Pin the
-  latest release of each action at implementation time; never write a SHA from memory. Actions used:
-  `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact`, `contributor-assistant/github-action`.
-- `ci.yml`: `permissions: contents: read` (section 3). `release.yml`: section 12. `cla.yml`: section 13.7.
-- **[New]** `.github/dependabot.yml`:
+  `tag` (annotated), dereference with `gh api repos/<owner>/<repo>/git/tags/<sha> --jq .object.sha`. Never write a SHA from
+  memory. In use: `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2.
+- `.github/dependabot.yml`: weekly updates for `github-actions` (one group) and `swift`. Dependabot updates the SHA and the
+  `# vX.Y.Z` comment together. A swift update changes `Package.swift` (`exact:`) and `Package.resolved`; CI must pass before
+  merge.
 
-```yaml
-version: 2
-updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-    groups:
-      actions:
-        patterns: ["*"]
-  - package-ecosystem: swift
-    directory: /
-    schedule:
-      interval: weekly
-```
+### 13.3 #24 Cask template **[Exists]**
 
-  Dependabot updates the SHA and the `# vX.Y.Z` comment together. A swift update changes `Package.swift`
-  (`exact:`) and `Package.resolved`; CI must pass before merge.
+`packaging/homebrew/fil.rb.in` is the source of truth for the cask; the tap's `Casks/fil.rb` is generated output, never
+edited by hand. Placeholders `@VERSION@` and `@SHA256@` (of the app zip). It installs `Fil.app`, links
+`Contents/Helpers/fil` as `fil`, installs the man page and the bash, zsh and fish completions from the bundle, and
+`zap` removes the snapshot folder, the app's preferences and its saved state (chapter 09 §14.3).
 
-### 13.3 #24 Cask verification and key cleanup **[Change]** / **[New]**
+### 13.4 #25 Script quoting **[Exists]**
 
-Specified in section 12 (job `tap`). **[New]** `packaging/homebrew/fil.rb.in`, the source of truth for the cask
-(the tap's `Casks/fil.rb` becomes generated output; never edit it by hand):
+Section 11.1, and the comment above `set -uo pipefail` in the verify scripts (section 4). The comment at
+`scripts/verify.sh:350` names the real default, `~/Library/Caches/com.vucod.Fil/snapshots` (chapter 03 §6.1).
 
-```ruby
-cask "fil" do
-  version "@VERSION@"
-  sha256 "@SHA256@"
+### 13.5 #27 Completions and man page **[Exists]**
 
-  url "https://github.com/productdevbook/fil/releases/download/v#{version}/fil-#{version}-arm64.tar.gz"
-  name "Fil"
-  desc "Fast disk scanner and cleaner"
-  homepage "https://github.com/productdevbook/fil"
+`fil completion bash|zsh|fish` prints the script (chapter 05); `man/fil.1` is mdoc source. `CompletionTests` and
+`ReadmeParityTests` in `Tests/FilTests` keep them in step with the commands and options.
 
-  livecheck do
-    url :url
-    strategy :github_latest
-  end
+### 13.6 #28 Changelog, templates, formatter, branch protection
 
-  depends_on arch: :arm64
-  depends_on macos: :golden_gate
+- **[Exists]** `CHANGELOG.md`, format "Keep a Changelog 1.1.0", header lines `## [X.Y.Z] - YYYY-MM-DD` exactly (the release
+  gate looks for it), `## [Unreleased]` on top.
+- **[Exists]** Issue forms `bug.yml`, `feature_request.yml` (F-106; Problem, Proposed behaviour, Alternatives; label
+  `enhancement`) and `rule-pack-request.yml`. Blank issues are off (`config.yml`), which also links to the private
+  advisories.
+- **[Exists]** `.github/PULL_REQUEST_TEMPLATE.md` (what and why, checklist) and `PULL_REQUEST_TEMPLATE/rule-pack.md`.
+  `.github/CODEOWNERS`: `* @productdevbook`.
+- **[Exists]** `.swift-format`: 4 spaces, 120 columns, existing line breaks respected, five rules off. The reformatting commit
+  is in `.git-blame-ignore-revs`. CI and the release lint `Package.swift`, `Sources` and `Tests`.
+- **[Exists]** Branch protection (a GitHub setting, as the M12 review found it): one ruleset, on the default branch. The
+  only status check it requires is `build-and-test`. There is no ruleset for tags.
+- **[Change]** (owner, F-108, section 14) The ruleset should also block deletion and force pushes and require a pull
+  request (whether it does was not recorded); bypass for the role "Repository admin", because the agent workflow of
+  CLAUDE.md commits to `main` directly. The CLA status is not required (section 13.7).
 
-  binary "fil"
-  bash_completion "completions/fil"
-  zsh_completion "completions/_fil"
-  fish_completion "completions/fil.fish"
-  manpage "man/fil.1"
+### 13.7 #29 CLA check
 
-  zap trash: "~/Library/Caches/com.vucod.Fil/snapshots"
-end
-```
+- **[Exists]** The hosted CLA Assistant (cla-assistant.io, a repository webhook) comments on a pull request and sets the
+  status `license/cla`. `CONTRIBUTING.md` and `CLA.md` section 6 describe it. The status is not a required check: it
+  stays pending on Dependabot's pull requests until bots are on its allowlist.
+- Decided 2026-12-22 (F-108): the workflow `.github/workflows/cla.yml` was removed. GitHub blocks its event
+  (`pull_request_target`) in public repositories by default, so every run ended in `startup_failure`, and the action it
+  used is archived. No signature was ever recorded on the branch `cla-signatures`.
 
-The four new stanzas and the new tarball layout (section 11.5) ship in the same release, so the cask never points
-at a tarball without those files.
+### 13.8 #30 Agent settings and CLAUDE.md **[Exists]**
 
-### 13.4 #25 Script quoting **[Change]**
+`.claude/settings.json` allows only this project's build, test and check commands; personal entries go to
+`.claude/settings.local.json`, which is gitignored. The four agent files have no list of unrelated tools, only
+`disallowedTools: Agent` (chapter 08).
 
-Section 11.5 (full text), the `verify*.sh` comment in section 4.2, and the comment fix in section 4.1.
+### 13.9 M12: checks before signing (F-106) **[Exists]**
 
-### 13.5 #27 Completions and man page **[New]**
+Designed earlier and missing at 0.7.1; now built:
 
-Decision: static files in the repository, not a `fil completion <shell>` command. Reason: no CLI code change,
-the cask stanzas need files in the tarball anyway, and a check script keeps them in step with the help text.
+| Check | Where |
+|---|---|
+| tag = `main.swift`, changelog section, tag on `main`, format and pack lint before signing | section 7.1 |
+| recovery run refuses a lower version and skips an unchanged cask | section 7.3, steps 3 and 7 |
+| a rejected notarization stops with Apple's log | sections 6 (step 8) and 11.2 |
+| `push` only on `main`; `DEVELOPER_DIR` check; lint covers `Package.swift`; pack load time | sections 2 and 3 |
+| feature request form; `SECURITY.md` covers Fil.app and AppCore | sections 13.6 and 9 |
 
-- `completions/fil`: bash function `_fil` registered with `complete -F _fil fil`. Completes commands
-  `scan doctor list clean help`; after `help`, the four command names; per command the options of its help
-  text: `scan`: `-j --private --full --top --naive --porcelain --tolerant-hardlinks -q --quiet -v --verbose --no-color`
-  and directories for `DIR`; `doctor`: `--no-open --no-color`; `list`: `--home --json --no-color`;
-  `clean`: `--home --yes --no-color`; top level: `--help -h --version -V`. `--home` completes directories;
-  `-j` and `--top` take a number (no completion). `clean` ids are not completed (they depend on the disk).
-- `completions/_fil`: zsh `#compdef fil` with `_arguments` and per-command descriptions taken from
-  `fil --help`, same option sets.
-- `completions/fil.fish`: `complete -c fil ...` lines, same sets, with `-d` descriptions from the help text.
-- `man/fil.1`: mdoc source. Sections: NAME (`fil - fast disk scanner and cleaner`), SYNOPSIS (one line per
-  command), DESCRIPTION, COMMANDS (`scan`, `doctor`, `list`, `clean`, `help`, each with its options from the help
-  text, hyphens written `\-`), ENVIRONMENT (`NO_COLOR`; `FIL_SNAPSHOT_DIR`: snapshot directory override),
-  FILES (`~/Library/Caches/com.vucod.Fil/snapshots`), EXIT STATUS (0 success; 1 error, and for `doctor` "Full Disk
-  Access missing"; 2 usage error, and for `clean` "an item could not be moved"), EXAMPLES (the README usage
-  lines), SEE ALSO `du(1)`.
-- `scripts/check-completions.sh` (bash, `set -uo pipefail`, no `-e`, counts failures like `verify*.sh`):
-  builds if `.build/release/fil` is missing; for each command in `scan doctor list clean` collects every token
-  matching `--[a-z][a-z-]*` and `-[a-zA-Z]` from `fil help <cmd>`; each must appear in `completions/fil`,
-  `completions/_fil`, `completions/fil.fish`, and (as `\-\-name` / `\-x`, `grep -F`) in `man/fil.1`;
-  each command name must appear in all four files; `mandoc -T lint -W warning man/fil.1` must be silent.
-  Prints `PASS`/`FAIL <file>: missing <option>` lines and exits 1 on any failure.
-- Tarball and cask: sections 11.5 and 13.3. README "Install" gains one line: the cask installs completions
-  for bash, zsh and fish and the man page (`man fil`).
-
-### 13.6 #28 Changelog, templates, formatter, branch protection **[New]**
-
-- `CHANGELOG.md`, format "Keep a Changelog 1.1.0": title, one line about Semantic Versioning,
-  `## [Unreleased]`, then `## [0.1.1] - 2026-10-18` and `## [0.1.0] - <tag date>` written from
-  `git log v0.1.0..v0.1.1` and `git log v0.1.0`, subsections `Added`, `Changed`, `Fixed`, `Removed`. Header line
-  format `## [X.Y.Z] - YYYY-MM-DD` exactly (the release workflow greps for it). Link references at the bottom
-  (`[0.1.1]: https://github.com/productdevbook/fil/compare/v0.1.0...v0.1.1`).
-- `.github/ISSUE_TEMPLATE/bug_report.yml` (issue form, label `bug`): required fields "fil --version", "macOS version
-  (`sw_vers`)", "`fil doctor --no-open` output", "Command you ran", "What happened", "What you expected"; optional
-  "`du -skx <dir>` output, if sizes are wrong". A markdown note at the top: security problems go to
-  `https://github.com/productdevbook/fil/security/advisories/new`, not to an issue.
-- `.github/ISSUE_TEMPLATE/feature_request.yml` (label `enhancement`): "Problem", "Proposed behaviour", "Alternatives".
-- `.github/ISSUE_TEMPLATE/config.yml`: `blank_issues_enabled: false`; `contact_links`: "Report a vulnerability" ->
-  the advisories URL.
-- `.github/PULL_REQUEST_TEMPLATE.md`: "What and why"; checklist: `swift test` passes; `scripts/verify.sh` passes
-  (engine changes); `scripts/verify-clean.sh` passes (cleanup changes); before/after benchmark and `du`
-  comparison (engine changes); `CHANGELOG.md` `Unreleased` updated; CLA signed.
-- `.github/CODEOWNERS`: `* @productdevbook`.
-- `.swift-format` (JSON): `{"version": 1, "indentation": {"spaces": 4}, "lineLength": 120,
-  "maximumBlankLines": 1, "respectsExistingLineBreaks": true}`; all other options default. Today 81 lines
-  in `Sources/` and `Tests/` exceed 120 characters (longest 222). Introduce in two commits: (1) add the config
-  and run `swift format format --in-place --recursive Package.swift Sources Tests`, nothing else in the commit;
-  run `swift test`, `scripts/verify.sh`, `scripts/verify-clean.sh`; (2) add that commit's SHA to
-  `.git-blame-ignore-revs` and the `Format` steps to `ci.yml` and `release.yml`. Because commit (1) touches engine
-  files, it is reviewed like an engine change (CLAUDE.md), looking only for non-formatting differences.
-- Topics and homepage (owner): `gh repo edit productdevbook/fil --add-topic macos,apple-silicon,disk-usage,disk-cleaner,cli,swift,apfs`.
-  Homepage: only if a project site exists; none exists in this repository today.
-- Branch protection (owner): a repository ruleset "main" targeting the default branch: block deletion; block
-  force pushes; require status checks `build-and-test` and `cla` (`cla` applies to pull requests); require a
-  pull request before merging; bypass list: role "Repository admin", mode "always". Reason for the bypass:
-  CLAUDE.md's agent workflow commits directly to `main`; without the bypass those pushes are rejected.
-
-### 13.7 #29 CLA workflow **[New]** / **[Change]**
-
-Decision: a workflow in the repository (`contributor-assistant/github-action`), not the hosted CLA Assistant
-app, so the check is visible and versioned. `.github/workflows/cla.yml`:
-
-```yaml
-name: CLA
-
-on:
-  issue_comment:
-    types: [created]
-  pull_request_target:
-    types: [opened, synchronize, reopened, closed]
-
-permissions:
-  actions: write
-  contents: write        # commits signatures to the cla-signatures branch
-  pull-requests: write
-  statuses: write
-
-jobs:
-  cla:
-    if: >-
-      github.event_name == 'pull_request_target' ||
-      (github.event.issue.pull_request &&
-       (github.event.comment.body == 'recheck' ||
-        github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: contributor-assistant/github-action@<sha> # v2.x.y
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          path-to-signatures: signatures/version1/cla.json
-          path-to-document: https://github.com/productdevbook/fil/blob/main/CLA.md
-          branch: cla-signatures
-          allowlist: productdevbook,dependabot[bot],github-actions[bot]
-```
-
-Rule: this workflow never checks out or runs pull request code (`pull_request_target` runs with a write
-token). Signatures live on branch `cla-signatures`, not on `main`, so the ruleset on `main` does not block them.
-
-**[Change]** Wording, `CONTRIBUTING.md` "Contributor License Agreement": "The CLA check (`.github/workflows/cla.yml`)
-comments on your first pull request. To sign, reply with exactly: `I have read the CLA Document and I hereby sign
-the CLA`. Your signature is recorded on the `cla-signatures` branch and covers later contributions." `CLA.md`
-section 6: replace "through the CLA Assistant bot on Your first pull request" with "by posting the sentence given by
-the CLA check on Your first pull request".
-
-### 13.8 #30 Agent settings and CLAUDE.md **[Change]**
-
-- `.claude/settings.json` today lists 12 `permissions.deny` entries for MCP servers that belong to one machine's
-  setup and have nothing to do with this project. Target content:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Bash(swift build:*)",
-      "Bash(swift test:*)",
-      "Bash(scripts/verify.sh)",
-      "Bash(scripts/verify-clean.sh)",
-      "Bash(scripts/check-completions.sh)",
-      "Bash(.build/release/fil:*)",
-      "Bash(du -skx:*)"
-    ]
-  }
-}
-```
-
-  Personal entries move to each developer's `.claude/settings.local.json`. Add `.claude/settings.local.json` to
-  `.gitignore` (it is not listed there today, although #30 says it is gitignored).
-- The two agent files (`.claude/agents/macos-engineer.md`, `scan-tester.md`) carry the same personal server names
-  in `disallowedTools`. Replace each `disallowedTools:` line with an allow list: `tools: Read, Write, Edit, Bash, Grep, Glob`.
-  In `macos-engineer.md` the `description` becomes "Swift engineer for Fil's scan engine, libraries and `fil` CLI
-  (Sources/: ScanCore on Darwin syscalls, getattrlistbulk, FSEvents; CleanCore; MapCore). Use for every change to
-  Sources/ and Package.swift." (the current description does not match what this repository contains).
-- `CLAUDE.md`: "`Sources/fil` (the `fil` CLI: `scan`, `list`, `clean`)" becomes
-  "`Sources/fil` (the `fil` CLI: `scan`, `doctor`, `list`, `clean`)". Add one line under the Build bullet:
-  "Release: `docs/design/07-build-and-release.md`; never run `scripts/release.sh` or push tags unless asked."
+What they do not cover: section 7.4. The CLA decision is in section 13.7.
 
 ## 14. Steps only the repository owner can do
 
-1. Create the ruleset on `main` (section 13.6).
-2. Create the branch `cla-signatures` (`git push origin main:cla-signatures`) before merging `cla.yml`.
-   Settings -> Actions -> General -> "Workflow permissions" can be set to "Read repository contents", because
-   every workflow declares its own `permissions:`.
-3. Enable Dependabot version updates (it reads `.github/dependabot.yml` once merged) and Dependabot alerts.
-4. Set topics (and a homepage if one exists).
-5. Keep the six secrets of section 8 valid (certificate and API key expiry); the deploy key on
-   `productdevbook/homebrew-tap` must keep write access.
-6. Hand-check the first release after these changes: `tar -tzf` the published tarball, `shasum -c` the
-   published `.sha256`, `brew install --cask productdevbook/tap/fil`, `man fil`, tab completion in zsh.
+Tracked in F-108. Nothing in the repository can check them.
+
+1. Complete the ruleset on `main` (section 13.6), and create one for tags `v*`, so that only the owner can create them.
+2. Allowlist bots in CLA Assistant and check that it shows the current `CLA.md`; then `license/cla` can be required.
+3. Private vulnerability reporting: on since 2026-12-22; `SECURITY.md` and the issue forms send reporters there.
+4. Settings, Actions, "Workflow permissions" can be "Read repository contents": every workflow declares its own.
+5. Dependabot alerts; topics.
+6. Keep the six secrets of section 8 valid (certificate and API key expiry; write access of the deploy key). Moving them to
+   a protected environment would put an approval before signing.
+7. Hand-check the first release after F-106: the run passes every gate, `shasum -c` of both published files,
+   `brew install --cask productdevbook/tap/fil`, `man fil`, tab completion in zsh.
 
 ## As built
 
@@ -936,7 +449,7 @@ the CLA check on Your first pull request".
     `known_hosts`, which `GIT_SSH_COMMAND` carries to plain git.
 - #45: the tarball is `fil`, `completions/_fil`, `completions/fil.bash`, `completions/fil.fish`, `man/fil.1`.
   `scripts/release.sh` writes the three completions with the signed binary (`fil completion zsh|bash|fish`, from
-  #27, not static files as sections 11.3 and 13.5 planned) and copies `man/fil.1`, after the version check and
+  #27, not static files as first planned) and copies `man/fil.1`, after the version check and
   before the archive; the checksum still covers the tarball.
   - Names: zsh is `_fil`, not the issue's `fil.zsh`. zsh finds a completion by the file name `_fil` on `fpath`, so
     a user unpacking the tarball by hand can use it as is. Checked in Homebrew's cask source
@@ -963,22 +476,29 @@ the CLA check on Your first pull request".
     `fish_completion`), which `brew style` requires, not the order printed in 09 §14.3; the content is the same.
   - Checked locally without signing: `zsh -n`, the workflow's `run` blocks with `bash -n`, `ruby -c` and `brew style` on
     the rendered cask, an ad-hoc `build-app.sh`. Signing, notarization, `brew audit --online` and the smoke test run only in
-    CI.
+  CI.
+- F-106 (8950111, 3858f73, 0fb235e, 2bee89a, b803e98): sections 3, 6, 7 and 13.9 as described. Readings: the pack lint of the
+  release writes plain output, only CI makes annotations; the changelog check is a script of its own
+  (`scripts/changelog-section.sh`), used by the gate and the release notes; "unchanged cask" is decided after audit and
+  smoke test, so a repeated recovery run still proves that the cask installs. The shell of the version, changelog,
+  downgrade and unchanged-cask checks was tried on local fixtures; see section 7.4 for what was not run.
 
 ## Glossary additions
 
-- **Developer ID**: Apple's certificate for signing software distributed outside the App Store; `fil` is signed
+- **Developer ID**: Apple's certificate for signing software distributed outside the App Store; Fil.app and `fil` are signed
   with a "Developer ID Application" identity and the hardened runtime (`--options runtime`).
 - **Notarization**: Apple's automated malware check of a signed binary (`xcrun notarytool submit`); the result is a
   ticket that Gatekeeper looks up.
-- **Stapling**: attaching the notarization ticket to a file so Gatekeeper need not look it up online. Not possible
-  for a bare Mach-O like `fil`; hence the wait until the ticket is visible online.
+- **Stapling**: attaching the notarization ticket to a file so Gatekeeper need not look it up online. Done for Fil.app; not
+  possible for a bare Mach-O like `fil`, hence the wait until the ticket is visible online.
 - **Gatekeeper wait**: the loop in `scripts/release.sh` that polls `codesign -v --check-notarization -R=notarized`
   up to 20 minutes before a release is published.
 - **Tap / cask**: a Homebrew third-party repository (`productdevbook/homebrew-tap`, used as `productdevbook/tap`) and
-  the Ruby file in it (`Casks/fil.rb`) that installs a prebuilt binary.
+  the Ruby file in it (`Casks/fil.rb`) that installs Fil.app and links `fil`.
 - **Cask template**: `packaging/homebrew/fil.rb.in`, rendered by the release workflow into the tap's `Casks/fil.rb`.
 - **Runner image `xcode-27`**: the GitHub-hosted preview macOS image with the macOS 27 SDK used by both workflows.
 - **SHA pin**: referencing a GitHub Action by full commit SHA instead of a movable tag.
-- **CLA check**: the `cla` job of `.github/workflows/cla.yml` that blocks a pull request until its author has signed `CLA.md`.
-- **Release gate**: the `test` job of the release workflow; nothing is signed or published unless it passes.
+- **CLA check**: what tells whether a pull request's author has signed `CLA.md` (section 13.7: the hosted CLA Assistant
+  today).
+- **Release gate**: a check of the `test` job of the release workflow; nothing is signed or published unless all pass.
+- **Recovery run**: a manual run with `tap_version` that updates only the cask, for a release already published.

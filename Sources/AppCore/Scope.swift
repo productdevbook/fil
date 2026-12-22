@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ScanCore
 
 /// What the app scans (09 §4).
 public enum Scope: Sendable, Equatable {
@@ -43,7 +44,7 @@ public enum Scope: Sendable, Equatable {
     /// The path with `home` written as `~`.
     public static func tilde(_ path: String, home: String) -> String {
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathBytes.relative(path, to: home).map { "~/" + $0 } ?? path
     }
 
     /// `realpath` of an existing directory; nil for anything else.
@@ -97,10 +98,12 @@ public enum StatusLine: Sendable, Equatable {
     case idle
     /// `Results from 12:05 · updating…`
     case lastKnownUpdating(time: String)
+    /// `Results from 12:05 · updating after cleanup…`
+    case lastKnownUpdatingAfterCleanup(time: String)
     /// `Results from 12:05 · scanning again: <reason> · 1,234 files · 412 GB so far`
-    case lastKnownScanning(time: String, reason: String?, files: Int64, bytes: Int64)
+    case lastKnownScanning(time: String, reason: ScanReason?, files: Int64, bytes: Int64)
     /// `Scanning… 1,234 files · 48 folders · 412 GB so far`
-    case scanning(files: Int64, dirs: Int64, bytes: Int64, reason: String?)
+    case scanning(files: Int64, dirs: Int64, bytes: Int64, reason: ScanReason?)
     /// `Results from 12:05 · could not scan again: <message>`
     case lastKnownFailed(time: String, message: String)
     /// No result at all.
@@ -125,6 +128,8 @@ public enum StatusLine: Sendable, Equatable {
             return .idle
         case .updating:
             return .lastKnownUpdating(time: time())
+        case .updatingAfterCleanup:
+            return .lastKnownUpdatingAfterCleanup(time: time())
         case .scanning(let reason):
             if state.view != nil {
                 return .lastKnownScanning(time: time(), reason: reason, files: progress.files, bytes: progress.bytes)

@@ -1,6 +1,6 @@
-"NSDesktopFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
-"NSDocumentsFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
-"NSDownloadsFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
-"NSRemovableVolumesUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
-"NSNetworkVolumesUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Dosya içeriklerini asla okumaz.";
+"NSDesktopFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Büyük dosyaların içeriğini yalnızca Yinelenenleri Bul’u seçtiğinizde okur; içerikler bu Mac’ten asla çıkmaz.";
+"NSDocumentsFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Büyük dosyaların içeriğini yalnızca Yinelenenleri Bul’u seçtiğinizde okur; içerikler bu Mac’ten asla çıkmaz.";
+"NSDownloadsFolderUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Büyük dosyaların içeriğini yalnızca Yinelenenleri Bul’u seçtiğinizde okur; içerikler bu Mac’ten asla çıkmaz.";
+"NSRemovableVolumesUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Büyük dosyaların içeriğini yalnızca Yinelenenleri Bul’u seçtiğinizde okur; içerikler bu Mac’ten asla çıkmaz.";
+"NSNetworkVolumesUsageDescription" = "Fil diskinizin nereye gittiğini göstermek için klasör boyutlarını okur. Büyük dosyaların içeriğini yalnızca Yinelenenleri Bul’u seçtiğinizde okur; içerikler bu Mac’ten asla çıkmaz.";
 "NSAppleEventsUsageDescription" = "Fil, Çöp Sepetini Boşalt’ı seçtiğinizde Finder’dan Çöp Sepeti’ni boşaltmasını ister. Fil, Finder’dan başka hiçbir şey istemez.";

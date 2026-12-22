@@ -42,7 +42,7 @@ Packs only ever move folders to the Trash.
 
 ## Contributor License Agreement (CLA)
 
-Every contributor must sign the [CLA](CLA.md) before a PR can be merged. The CLA check (`.github/workflows/cla.yml`) comments on your first pull request. To sign, reply with exactly: `I have read the CLA Document and I hereby sign the CLA`. Your signature is recorded on the `cla-signatures` branch and covers later contributions. Comment `recheck` to run the check again.
+Every contributor must sign the [CLA](CLA.md) before a PR can be merged. [CLA Assistant](https://cla-assistant.io/productdevbook/fil) comments on your first pull request and sets the status `license/cla`. To sign, open its link and accept the agreement with your GitHub account. Your signature covers later contributions.
 
 Why: this repository is GPL-3.0, and the CLA lets the author also offer Fil (the CLI, the engine and Fil.app) under other licenses. You keep the copyright in your work.
 

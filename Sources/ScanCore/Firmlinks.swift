@@ -94,27 +94,28 @@ public struct FirmlinkTable: Sendable, Equatable {
     public func dataVolumePath(_ path: String) -> String? {
         guard !dataRoot.isEmpty else { return nil }
         var best: Link?
-        for l in links where Self.isInside(path, l.source, orEqual: true) && l.source.count > (best?.source.count ?? 0)
-        {
+        var rest: Substring = ""
+        for l in links where l.source.utf8.count > (best?.source.utf8.count ?? 0) {
+            guard let below = PathBytes.rest(of: Substring(path), after: Substring(l.source)) else { continue }
             best = l
+            rest = below
         }
         guard let l = best else { return nil }
-        return dataRoot + "/" + l.target + path.dropFirst(l.source.count)
+        return dataRoot + "/" + l.target + rest
     }
 
     /// The firmlink spelling of a data-volume path (`/System/Volumes/Data/private/tmp/x` → `/private/tmp/x`), the
     /// reverse of `dataVolumePath`; nil when `path` is under no firmlink's target. The longest target wins.
     public func firmlinkPath(_ path: String) -> String? {
         guard !dataRoot.isEmpty else { return nil }
-        var best: (link: Link, dataPath: String)?
-        for l in links {
-            let dataPath = dataRoot + "/" + l.target
-            if Self.isInside(path, dataPath, orEqual: true) && dataPath.count > (best?.dataPath.count ?? 0) {
-                best = (l, dataPath)
+        var best: (link: Link, rest: Substring)?
+        for l in links where l.target.utf8.count > (best?.link.target.utf8.count ?? 0) {
+            if let rest = PathBytes.rest(of: Substring(path), after: Substring(dataRoot + "/" + l.target)) {
+                best = (l, rest)
             }
         }
         guard let best else { return nil }
-        return best.link.source + path.dropFirst(best.dataPath.count)
+        return best.link.source + best.rest
     }
 
     /// `root` lies on the data volume (or is its mount point) and holds a firmlink's target below it, e.g.
@@ -129,13 +130,11 @@ public struct FirmlinkTable: Sendable, Equatable {
 
     static func isInside(_ path: String, _ root: String, orEqual: Bool) -> Bool {
         if path == root { return orEqual }
-        return root == "/" || path.hasPrefix(root + "/")
+        return root == "/" || PathBytes.isInside(path, root)
     }
 
     static func normalize(_ p: String) -> String {
-        var s = Substring(p)
-        while s.count > 1 && s.hasSuffix("/") { s = s.dropLast() }
-        return String(s)
+        String(PathBytes.trimmed(Substring(p)))
     }
 }
 
@@ -144,7 +143,7 @@ extension [FirmlinkTable.Alias] {
     var exclusions: [String: Set<String>] {
         var out: [String: Set<String>] = [:]
         for a in self {
-            let slash = a.dataPath.lastIndex(of: "/")!
+            let slash = a.dataPath.utf8.lastIndex(of: UInt8(ascii: "/"))!
             let parent = slash == a.dataPath.startIndex ? "/" : String(a.dataPath[..<slash])
             out[parent, default: []].insert(String(a.dataPath[a.dataPath.index(after: slash)...]))
         }
@@ -153,9 +152,8 @@ extension [FirmlinkTable.Alias] {
 
     /// Rewrites a data-volume path that is skipped by this scan to the firmlink path it is scanned under.
     func translate(_ path: Substring) -> Substring {
-        for a in self where path.hasPrefix(a.dataPath) {
-            let rest = path.dropFirst(a.dataPath.count)
-            if rest.isEmpty || rest.hasPrefix("/") { return Substring(a.source + rest) }
+        for a in self {
+            if let rest = PathBytes.rest(of: path, after: Substring(a.dataPath)) { return Substring(a.source + rest) }
         }
         return path
     }

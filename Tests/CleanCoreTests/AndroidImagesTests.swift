@@ -23,11 +23,15 @@ private func avd(_ f: Fixture, _ name: String, under dir: String = ".android/avd
     if let config { try write(f, "\(dir)/\(name).avd/config.ini", config) }
 }
 
-private func unused(_ f: Fixture) async throws -> [Candidate] {
+private func unused(_ f: Fixture, variables: [String: String] = [:]) async throws -> [Candidate] {
     let tree = try Scanner.scan(f.root, options: ScanOptions(strictHardlinks: false))
     let ctx = RuleContext(
         home: f.root, tree: tree, runningBundleIds: [], isRealHome: false,
-        tools: Cleanup.startToolQueries(home: f.root), isInUse: { _ in false })
+        tools: Cleanup.startToolQueries(
+            home: f.root,
+            environment: ToolEnvironment(
+                home: f.root, runner: FakeRunner([:]), locate: { _ in nil }, variables: variables)),
+        isInUse: { _ in false })
     return Rules.androidSystemImages(ctx)
 }
 
@@ -85,6 +89,47 @@ struct AndroidImagesTests {
                 try avd(f, "B", config: config)
                 #expect(try await unused(f).isEmpty)
             }
+        }
+    }
+
+    @Test(
+        "an AVD below a folder named by an environment variable keeps its image",
+        arguments: [
+            ("ANDROID_AVD_HOME", "moved"), ("ANDROID_USER_HOME", "moved/avd"), ("ANDROID_EMULATOR_HOME", "moved/avd"),
+            ("ANDROID_SDK_HOME", "moved/.android/avd"),
+        ])
+    func movedAVDFolder(variable: String, folder: String) async throws {
+        try await Fixture.withAsync("home") { f in
+            try image(f, "android-37.0/play/arm64-v8a")
+            try image(f, "android-37.0/wear/arm64-v8a")
+            try avd(f, "A", under: folder, config: "image.sysdir.1=system-images/android-37.0/play/arm64-v8a/\n")
+            #expect(try await unused(f).count == 2)
+            for value in [f.path("moved"), f.path("moved") + "/"] {
+                let list = try await unused(f, variables: [variable: value])
+                #expect(list.map(\.id) == ["android-system-images:\(sdk)/android-37.0/wear/arm64-v8a"])
+            }
+        }
+    }
+
+    @Test("a moved AVD folder that cannot be read or is missing reports nothing; an empty one changes nothing")
+    func movedAVDFolderFailSafe() async throws {
+        try await Fixture.withAsync("home") { f in
+            try image(f, "android-37.0/play/arm64-v8a")
+            let set = ["ANDROID_AVD_HOME": f.path("moved")]
+            #expect(try await unused(f, variables: set).isEmpty)  // missing: a disk that is not connected
+            #expect(try await unused(f, variables: ["ANDROID_AVD_HOME": "moved"]).isEmpty)  // relative
+            #expect(try await unused(f, variables: ["ANDROID_AVD_HOME": ""]).count == 1)
+            try f.mkdir("moved")
+            #expect(try await unused(f, variables: set).count == 1)
+            #expect(try await unused(f, variables: ["ANDROID_USER_HOME": f.path("moved")]).count == 1)
+            try f.chmod("moved", 0o000)
+            #expect(try await unused(f, variables: set).isEmpty)
+            try f.chmod("moved", 0o755)
+            try write(f, "moved/X.ini", "path=\(f.root)/gone/X.avd\n")  // names an emulator without config.ini
+            #expect(try await unused(f, variables: set).isEmpty)
+            try f.chmod("moved/X.ini", 0o000)
+            #expect(try await unused(f, variables: set).isEmpty)
+            try f.chmod("moved/X.ini", 0o644)
         }
     }
 

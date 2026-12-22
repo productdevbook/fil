@@ -1,5 +1,5 @@
 import Foundation
-import ScanCore
+@testable import ScanCore
 import Testing
 import TestSupport
 
@@ -190,7 +190,7 @@ struct FullScanTests {
         }
     }
 
-    @Test("format: version 5 is rejected; unknown sections are skipped unless marked must-understand")
+    @Test("format: versions 5 and 6 are rejected; unknown sections are skipped unless marked must-understand")
     func snapshotFormatVersion() throws {
         try withSnapshotDir { dir in
             try Fixture.with { f in
@@ -198,12 +198,14 @@ struct FullScanTests {
                 try Snapshot.save(try Scanner.scan(f.root), in: dir)
                 let url = Snapshot.url(for: f.root, in: dir)
                 let good = try Data(contentsOf: url)
-                #expect(good[4] == 6 && good[8] == 12)
+                #expect(good[4] == 7 && good[8] == 12)
 
-                var old = good
-                old[4] = 5
-                try old.write(to: url)
-                #expect(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree == nil)
+                for version: UInt8 in [5, 6] {
+                    var old = good
+                    old[4] = version
+                    try old.write(to: url)
+                    #expect(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree == nil)
+                }
 
                 // The end marker is the last 12 bytes: insert a section before it.
                 func withSection(tag: UInt32) -> Data {
@@ -322,6 +324,85 @@ struct FullScanTests {
                 defer { chmod(url.path, 0o644) }
                 #expect(load() == .unreadable(errno: EACCES))
                 #expect(Snapshot.LoadFailure.unreadable(errno: EACCES).description == "unreadable (Permission denied)")
+            }
+        }
+    }
+
+    @Test("a snapshot with damaged sizes is corrupt; it does not trap when they are added up")
+    func corruptSizes() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("a/b", bytes: 100)
+                try f.mk("c/d", bytes: 100)
+                let large = LargeFile(
+                    dir: 1, name: "x", alloc: .max, logical: 1, fileID: 9, cloneID: 0, sharesAllBlocks: false, links: 1,
+                    modified: 0, accessed: 0, added: 0)
+                let damage: [(String, (DiskTree) -> Void)] = [
+                    ("alloc overflow", { for i in 1...2 { $0.nodes[i].ownAlloc = .max } }),
+                    ("logical overflow", { for i in 1...2 { $0.nodes[i].ownLogical = .max / 2 } }),
+                    ("files overflow", { for i in 1...2 { $0.nodes[i].ownFiles = .max } }),
+                    ("clone-aware overflow", { for i in 1...2 { $0.nodes[i].ownCloneAware = .max } }),
+                    ("negative", { $0.nodes[1].ownAlloc = -1 }),
+                    ("hard link", { _ = $0.hardlinks.claim(1, by: 1, alloc: .max, logical: 0, cloneAware: 0) }),
+                    ("clone", { _ = $0.clones.claim([CloneMember(cloneID: 1, alloc: .max, isOriginal: true)], by: 1) }),
+                    ("large file", { $0.largeFiles.append(large) }),
+                    ("uncertain bytes", { $0.uncertainBytes = .max }),
+                ]
+                for (label, spoil) in damage {
+                    let tree = try Scanner.scan(f.root)
+                    try Snapshot.save(tree, in: dir)
+                    #expect(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree != nil)
+                    spoil(tree)
+                    try Snapshot.save(tree, in: dir)
+                    guard case .failure(.corrupt) = Snapshot.load(rootPath: f.root, privateSize: false, in: dir) else {
+                        Issue.record("\(label): loaded")
+                        continue
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("advance never moves the event id of a file another process replaced")
+    func advanceAfterReplacement() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("a/b", bytes: 100)
+                let slow = try Scanner.scan(f.root)
+                #expect(!Snapshot.advance(slow, in: dir))
+                try f.mk("a/c", bytes: 100_000)
+                let quick = try Scanner.scan(f.root)
+                #expect(!Snapshot.advance(quick, in: dir), "never saved")
+                quick.eventId = slow.eventId + 10
+                try Snapshot.save(quick, in: dir)
+                let loaded = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
+                // The older scan is saved last; the reader saw no change since the newer one.
+                try Snapshot.save(slow, in: dir)
+                loaded.eventId += 5
+                #expect(!Snapshot.advance(loaded, in: dir))
+                let kept = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
+                #expect(kept.eventId == slow.eventId && kept.root.totalFiles == 1)
+
+                // The file's own tree moves it, more than once.
+                for _ in 0..<2 {
+                    slow.eventId += 1
+                    #expect(Snapshot.advance(slow, in: dir))
+                }
+                #expect(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree?.eventId == slow.eventId)
+            }
+        }
+    }
+
+    @Test("the thread count stays within 1...64, also when it is set later")
+    func threadCount() throws {
+        #expect(ScanOptions(threads: 0).threads == 1 && ScanOptions(threads: 1000).threads == 64)
+        try Fixture.with { f in
+            try f.mk("a/b", bytes: 5000)
+            for (set, used) in [(0, 1), (-1, 1), (1000, 64), (3, 3)] {
+                var options = ScanOptions()
+                options.threads = set
+                #expect(options.threads == used)
+                #expect(try Scanner.scan(f.root, options: options).root.totalAlloc == f.duBytes())
             }
         }
     }

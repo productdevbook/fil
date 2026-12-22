@@ -21,13 +21,17 @@ public struct ToolEnvironment: Sendable {
     public var userCacheRoot: String?
     /// Bundle ids of the apps running processes come from; a location E item of such an id is not reported.
     public var processBundleIds: @Sendable () -> Set<String>
+    /// The variables that move the emulator (AVD) folder are read from this environment (chapter 04 §12.8). Empty
+    /// unless `system(home:)` made it, so tests and `--home` never see the user's shell.
+    public var variables: [String: String]
 
     public init(
         home: String, runner: any CommandRunner, locate: @escaping @Sendable (String) -> String?,
         timeout: Duration = .seconds(3), pathCache: ToolPathCache? = nil,
         dockerMayAutostart: @escaping @Sendable () -> Bool = { false }, userCacheRoot: String? = nil,
-        processBundleIds: @escaping @Sendable () -> Set<String> = { [] }
+        processBundleIds: @escaping @Sendable () -> Set<String> = { [] }, variables: [String: String] = [:]
     ) {
+        self.variables = variables
         self.processBundleIds = processBundleIds
         self.userCacheRoot = userCacheRoot
         self.home = home
@@ -44,7 +48,7 @@ public struct ToolEnvironment: Sendable {
             home: home, runner: SystemCommandRunner(workingDirectory: home),
             locate: { ToolLocator.find($0, home: home) }, pathCache: .standard,
             dockerMayAutostart: { DockerQuery.engineAppStopped() }, userCacheRoot: Cleanup.userCacheDirectory(),
-            processBundleIds: { UserCaches.processBundleIds() })
+            processBundleIds: { UserCaches.processBundleIds() }, variables: ProcessInfo.processInfo.environment)
     }
 
     func describe(_ argv: [String]) -> String {
@@ -113,6 +117,8 @@ public struct ToolQueries: Sendable {
     let userCaches: Task<ToolAnswer<[UserCacheItem]>, Never>
     /// `git`, for the project-artifacts rule (chapter 04 §12.6); nil when no tool runs.
     let git: GitTool?
+    /// AVD folders named by environment variables, besides `~/.android/avd` (chapter 04 §12.8).
+    let avdFolders: [Rules.AVDFolder]
     /// Set when no tool runs at all (e.g. `--home` is not the real home).
     let skippedReason: String?
 
@@ -132,7 +138,8 @@ public struct ToolQueries: Sendable {
                     value: answer.value.filter { !running.contains(String($0.relative.prefix { $0 != "/" })) },
                     notes: answer.notes)
             },
-            git: GitTool(path: env.locate("git"), runner: env.runner, timeout: env.timeout), skippedReason: nil)
+            git: GitTool(path: env.locate("git"), runner: env.runner, timeout: env.timeout),
+            avdFolders: Rules.avdFolders(env.variables), skippedReason: nil)
     }
 
     /// No tool runs.
@@ -141,7 +148,8 @@ public struct ToolQueries: Sendable {
             cachePaths: Task { ToolAnswer(value: CachePathReport(), notes: []) },
             simulators: Task { ToolAnswer(value: SimulatorReport(), notes: []) },
             docker: Task { ToolAnswer(value: nil, notes: []) },
-            userCaches: Task { ToolAnswer(value: [], notes: []) }, git: nil, skippedReason: reason)
+            userCaches: Task { ToolAnswer(value: [], notes: []) }, git: nil, avdFolders: [],
+            skippedReason: reason)
     }
 }
 
@@ -223,7 +231,7 @@ enum CacheTools {
     static func parse(_ output: String, for tool: CacheTool) -> [String]? {
         let lines = output.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        guard lines.count == tool.defaults.count, lines.allSatisfy({ $0.hasPrefix("/") }) else { return nil }
+        guard lines.count == tool.defaults.count, lines.allSatisfy(PathBytes.isAbsolute) else { return nil }
         return lines.map { URL(fileURLWithPath: $0).standardized.path }
     }
 
@@ -243,7 +251,7 @@ enum CacheTools {
                     if let e = stored[tool.name], e.key == key, e.isFresh(now: now) {
                         if let paths = e.paths {
                             // A damaged file must not shape the answer: wrong count or relative paths mean defaults.
-                            guard paths.count == tool.defaults.count, paths.allSatisfy({ $0.hasPrefix("/") }) else {
+                            guard paths.count == tool.defaults.count, paths.allSatisfy(PathBytes.isAbsolute) else {
                                 return (tool.name, fallback, nil, nil, nil)
                             }
                             return (tool.name, paths.map { apply(tool, $0) }, exe, nil, e)

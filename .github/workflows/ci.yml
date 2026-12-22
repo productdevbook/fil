@@ -1,7 +1,9 @@
 name: CI
 
+# Branch pushes other than main are built by their pull request; a tag is built by the release workflow.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -29,11 +31,12 @@ jobs:
 
       - name: Toolchain
         run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::$DEVELOPER_DIR missing on this image"; ls -d /Applications/Xcode*; exit 1; }
           xcrun --show-sdk-version
           swift --version
 
       - name: Format (swift-format lint)
-        run: swift format lint --strict --recursive Sources Tests
+        run: swift format lint --strict --recursive Package.swift Sources Tests
 
       - name: Build (release)
         run: swift build -c release
@@ -74,6 +77,26 @@ jobs:
           ' lintfile="$lint" "$lint" > "$report"
           cat "$report"
           if (( status != 0 )); then exit "$status"; fi
+
+      - name: Time the bundled rule packs
+        # Docs 11 section 5.3 budgets 20 ms for loading the packs, but the test that asserts it only does so in
+        # a release test build, which does not compile. So the release binary is timed: the best of 10 runs of
+        # `fil rules list`, process start included, stays under 100 ms. This catches a load time that grew
+        # several times, not the exact budget.
+        shell: bash
+        run: |
+          export LC_ALL=C
+          .build/release/fil rules list > /dev/null
+          TIMEFORMAT=%3R
+          times=$RUNNER_TEMP/rules-list-times.txt
+          : > "$times"
+          for _ in {1..10}; do
+            { time .build/release/fil rules list > /dev/null 2>&1; } 2>> "$times"
+          done
+          best=$(sort -n "$times" | sed -n 1p)
+          echo "fil rules list, best of 10: ${best} s"
+          awk -v t="$best" 'BEGIN { exit !(t != "" && t < 0.100) }' \
+            || { echo "::error::fil rules list took ${best} s at best; the limit is 0.100 s"; exit 1; }
 
       - name: Test
         # The incremental-update tests replay real FSEvents history (suite "Incremental update vs full scan

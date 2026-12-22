@@ -74,6 +74,50 @@ import TestSupport
         #expect(m.cleanupPhase == .ready && cacheBytes(m) >= 2_000_000)
     }
 
+    @Test func choicesOutliveAStoppedRefreshButNotACleaning() async throws {
+        let dir = try snapshotDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let f = try Fixture(label: "tab-choices")
+        let trash = try Fixture(label: "tab-choices-trash")
+        defer {
+            f.remove()
+            trash.remove()
+        }
+        for name in ["com.example.a", "com.example.b"] {
+            try f.mk("Library/Caches/\(name)/f", bytes: 2_000_000)
+        }
+        try f.mk("web/package.json", bytes: 10)
+        try f.mk("web/node_modules/f", bytes: 2_000_000)
+        let m = model(scope: .folder(f.root), home: f.root, dir, trash: trash.root)
+        m.tab = .cleanup
+        m.open(.folder(f.root))
+        await m.finished()
+        let (a, b) = ("app-caches:Library/Caches/com.example.a", "app-caches:Library/Caches/com.example.b")
+        let modules = "project-artifacts:web/node_modules"
+        let first = try #require(m.candidates.first { $0.id == a })
+        let review = try #require(m.candidates.first { $0.id == modules })
+        #expect(m.cleanupSelection.ids == [a, b])
+        m.cleanupSelection.set(first, to: false)
+        m.cleanupSelection.set(review, to: true)
+        m.refresh()
+        m.stop()
+        await m.finished()
+        m.refresh()
+        await m.finished()
+        #expect(m.cleanupSelection.ids == [b, modules])
+
+        // Cleaned, then made again by the tool: a review item starts unchecked.
+        m.removalRequest = RemovalRequest(origin: .cleanup, plan: RemovalPlan(selected: [review]))
+        m.confirmRemoval()
+        while m.removalRun?.isFinished != true { await Task.yield() }
+        await m.finished()
+        try f.mk("web/node_modules/f", bytes: 2_000_000)
+        m.refresh()
+        await m.finished()
+        #expect(m.candidates.contains { $0.id == modules })
+        #expect(m.cleanupSelection.ids == [b])
+    }
+
     @Test func aCommandOutcomeIsNotMarkedAsMovedToTheTrash() async throws {
         let dir = try snapshotDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }

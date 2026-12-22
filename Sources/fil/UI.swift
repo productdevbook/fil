@@ -59,7 +59,7 @@ enum UI {
     static func tilde(_ path: String) -> String {
         let home = NSHomeDirectory()
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~/" + path.dropFirst(home.count + 1) : path
+        return PathBytes.relative(path, to: home).map { "~/" + $0 } ?? path
     }
 
     /// Proportional bar of `width` cells using block eighths.
@@ -81,6 +81,13 @@ func human(_ bytes: Int64) -> String {
         v /= 1000
     }
     return "\(bytes) B"
+}
+
+/// "1.2 of 3.3 GB": `part` in the unit `human` gives `total`.
+func humanPart(_ part: Int64, of total: Int64) -> String {
+    let whole = human(total)
+    guard let power = ["KB", "MB", "GB", "TB"].firstIndex(where: whole.hasSuffix) else { return "\(part) of \(whole)" }
+    return String(format: "%.1f of %@", locale: nil, Double(part) / pow(1000, Double(power + 1)), whole)
 }
 
 func ms(_ d: Duration) -> String {
@@ -119,18 +126,27 @@ func count(_ n: Int64) -> String {
 }
 
 /// One redrawn status line on stderr (TTY only), refreshed ~10x/s by its own thread.
-/// It only reads the scanner's relaxed atomic counters; nothing is added to the scan's hot path.
+/// It only reads relaxed atomic counters; nothing is added to the scan's hot path.
 final class Progress: @unchecked Sendable {
-    private let progress: ScanProgress
-    private let label: String
+    /// The label with the counts so far.
+    private let text: @Sendable () -> String
     private let stop = Atomic<Bool>(false)
     private let done = DispatchSemaphore(value: 0)
     private let enabled: Bool
     private var started = false
 
-    init(label: String, progress: ScanProgress) {
-        self.label = label
-        self.progress = progress
+    convenience init(label: String, progress: ScanProgress) {
+        self.init {
+            let dirs = progress.dirs.load(ordering: .relaxed)
+            let files = progress.files.load(ordering: .relaxed)
+            let bytes = progress.bytes.load(ordering: .relaxed)
+            return label
+                + (dirs > 0 ? UI.dim("  \(count(dirs)) folders · \(count(files)) files · \(human(bytes))") : "")
+        }
+    }
+
+    init(_ text: @escaping @Sendable () -> String) {
+        self.text = text
         enabled = isatty(2) != 0 && (ProcessInfo.processInfo.environment["TERM"] ?? "") != "dumb"
     }
 
@@ -142,14 +158,9 @@ final class Progress: @unchecked Sendable {
             let begin = ContinuousClock.now
             var i = 0
             while !stop.load(ordering: .relaxed) {
-                let dirs = progress.dirs.load(ordering: .relaxed)
-                let files = progress.files.load(ordering: .relaxed)
-                let bytes = progress.bytes.load(ordering: .relaxed)
-                var line = "\(UI.paint(String(frames[i % frames.count]), "36")) \(label)"
-                if dirs > 0 {
-                    line += UI.dim("  \(count(dirs)) folders · \(count(files)) files · \(human(bytes))")
-                }
-                line += UI.dim("  \(humanDuration(ContinuousClock.now - begin))")
+                let line =
+                    "\(UI.paint(String(frames[i % frames.count]), "36")) \(text())"
+                    + UI.dim("  \(humanDuration(ContinuousClock.now - begin))")
                 FileHandle.standardError.write(Data(("\r\u{1b}[K" + line).utf8))
                 i += 1
                 Thread.sleep(forTimeInterval: 0.1)

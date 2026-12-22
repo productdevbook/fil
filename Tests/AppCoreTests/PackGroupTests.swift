@@ -51,6 +51,19 @@ import Testing
         #expect(PackWords.entryTitle(unknown, language: "tr") == "Old entry")
     }
 
+    /// The cautions authors write for users reach the row's help (chapter 11 §2.4).
+    @Test func theEntrysDescriptionIsShownInTheAppsLanguage() throws {
+        let pack = try #require(Rules.all.first { $0.id == "maven" }?.pack)
+        let entry = try #require(pack.entries.first { $0.description != nil })
+        let c = Candidate(
+            id: "maven:x", ruleId: "maven", path: "/h/.m2/repository", bytes: 5 << 20, safety: .review,
+            pack: PackSource(id: "maven", entry: entry.id, name: pack.name, kind: entry.kind, title: entry.title.en))
+        #expect(PackWords.entryDescription(c, language: "en")?.contains("mvn install") == true)
+        #expect(PackWords.entryDescription(c, language: "tr") == entry.description?.tr)
+        let plain = Candidate(id: "logs:x", ruleId: "logs", path: "/h/x", bytes: 1, safety: .safe)
+        #expect(PackWords.entryDescription(plain, language: "en") == nil)
+    }
+
     @Test func englishIsTheFallbackWithoutTurkish() {
         #expect(PackWords.text(PackText(en: "Cache"), language: "tr") == "Cache")
         #expect(PackWords.text(PackText(en: "Cache", tr: "Önbellek"), language: "tr") == "Önbellek")

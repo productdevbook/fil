@@ -99,7 +99,11 @@ struct EmptyTrashAlerts: ViewModifier {
                 localized:
                     "Finder removes everything in the Trash for good, at least \(Format.bytes(n)), including items you put there yourself. This cannot be undone.",
                 bundle: .module)
-        default:
+        case .empty, nil:
+            // Not offered then; the Trash may have been emptied elsewhere while this shows.
+            first = String(
+                localized: "Finder removes everything in the Trash for good. This cannot be undone.", bundle: .module)
+        case .unknown:
             first = String(
                 localized:
                     "Fil cannot see inside the Trash without Full Disk Access; Finder removes everything in it for good. This cannot be undone.",
@@ -107,7 +111,7 @@ struct EmptyTrashAlerts: ViewModifier {
         }
         let second = String(
             localized:
-                "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil.",
+                "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil, but it moves and cleans nothing until Finder is done.",
             bundle: .module)
         return first + "\n\n" + second
     }

@@ -89,6 +89,12 @@ public enum PackWords {
         return entry(of: c).map { text($0.title, language: language) } ?? source.title
     }
 
+    /// The entry's description, for the row's help (chapter 11 §2.4): what to know before cleaning it. Nil when the
+    /// entry has none and for a built-in rule's candidate.
+    public static func entryDescription(_ c: Candidate, language: String) -> String? {
+        entry(of: c)?.description.map { text($0, language: language) }
+    }
+
     /// The first caption line of a pack candidate's row: the note when one applies (`app is running` replaces the
     /// title), else the entry title. Nil for a built-in rule's candidate, whose note is shown as before.
     public static func rowLabel(_ c: Candidate, note: (CandidateNote) -> String, language: String) -> String? {

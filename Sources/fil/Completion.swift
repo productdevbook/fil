@@ -1,3 +1,4 @@
+import CleanCore
 import Foundation
 
 // fil completion <zsh|bash|fish>
@@ -36,7 +37,7 @@ private let helpOption = OptionSpec("-h", "--help", "show help")
 private let versionOption = OptionSpec("-V", "--version", "print the version")
 
 /// `'text'` for a POSIX-style shell (zsh, bash).
-private func shQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+func shQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
 // MARK: zsh
 
@@ -65,6 +66,7 @@ private func zshScript(_ commands: [CommandSpec], _ rules: [String]) -> String {
         case .none: return nil
         case .directory: return shQuote("1:DIR:_files -/")
         case .ruleIDs: return shQuote("*:rule id:(\(rules.joined(separator: " ")))")
+        case .duplicates: return shQuote("*:id:(\(Duplicates.ruleId))")
         case .shells: return shQuote("1:shell:(\(completionShells.joined(separator: " ")))")
         case .commands: return shQuote("1:command:(\(commands.map(\.name).joined(separator: " ")))")
         case .packFiles: return shQuote("*:pack file:_files -g \"*.json\"")
@@ -186,6 +188,9 @@ private func bashScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
         case .ruleIDs:
             out.append("\(indent)else")
             out.append("\(indent)  COMPREPLY=($(compgen -W \(shQuote(rules.joined(separator: " "))) -- \"$cur\"))")
+        case .duplicates:
+            out.append("\(indent)else")
+            out.append("\(indent)  COMPREPLY=($(compgen -W \(shQuote(Duplicates.ruleId)) -- \"$cur\"))")
         case .shells:
             out.append("\(indent)elif [[ $COMP_CWORD -eq \(position) ]]; then")
             out.append(
@@ -314,6 +319,7 @@ private func fishScript(_ commands: [CommandSpec], _ rules: [String]) -> String 
         case .directory: out.append(line(condition, "-a '(__fish_complete_directories)'"))
         case .packFiles: out.append(line(condition, "-F"))
         case .ruleIDs: out.append(line(condition, "-a \(q(rules.joined(separator: " ")))"))
+        case .duplicates: out.append(line(condition, "-a \(q(Duplicates.ruleId))"))
         case .shells: out.append(line(condition, "-a \(q(completionShells.joined(separator: " ")))"))
         case .commands: out.append(line(condition, "-a \(q(commands.map(\.name).joined(separator: " ")))"))
         }

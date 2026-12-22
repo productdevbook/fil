@@ -145,13 +145,84 @@ private final class Measurer: Sendable {
 }
 
 @MainActor @Suite(.serialized) struct TrashModelTests {
-    private func model(_ engine: any ScanEngine, _ f: Fixture, _ m: Measurer, free: Int64 = 1_000) -> AppModel {
+    private func model(
+        _ engine: any ScanEngine, _ f: Fixture, _ m: Measurer, free: Int64 = 1_000,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) -> AppModel {
         let defaults = UserDefaults(suiteName: "fil-test-\(UUID().uuidString)")!
         return AppModel(
             scope: .folder(f.root), engine: engine, defaults: defaults, home: f.path("home"),
             trasher: FixtureTrasher(folder: f.path("home/.Trash")),
             space: { _ in VolumeSpace(bytes: free, volumeName: "Fixture") },
-            trashRoots: { _ in [f.path("home/.Trash")] }, trashMeasurer: { m.measure($0) }, arguments: ["fil"])
+            trashRoots: { _ in [f.path("home/.Trash")] }, trashMeasurer: { m.measure($0) }, now: now,
+            arguments: ["fil"])
+    }
+
+    /// 10 §11: an activation measures again after 60 s, or when a Trash folder changed or cannot be looked at.
+    @Test func activationMeasuresOnlyWhenTheTrashMayHaveChanged() async throws {
+        let f = try Fixture(label: "trash-active")
+        defer { f.remove() }
+        try f.mk("home/.Trash/old.bin", bytes: 40_000)
+        let clock = Mutex(Date(timeIntervalSince1970: 1_000_000))
+        let measurer = Measurer()
+        let m = model(
+            SystemEngine(snapshotDirectory: try snapshotDirectory()), f, measurer, now: { clock.withLock { $0 } })
+        func activate(after seconds: TimeInterval) async -> Int {
+            clock.withLock { $0 += seconds }
+            m.appBecameActive()
+            await m.finished()
+            return measurer.calls
+        }
+        #expect(await activate(after: 0) == 1)
+        // Again and again within 60 s, nothing changed.
+        #expect(await activate(after: 30) == 1)
+        #expect(await activate(after: 30) == 1)
+        #expect(await activate(after: 1) == 2)
+        // Emptied in Finder: the folder's own time changed.
+        try f.remove("home/.Trash/old.bin")
+        #expect(await activate(after: 1) == 3)
+        #expect(m.trashSize?.display(allocated: false) == .empty)
+        #expect(await activate(after: 1) == 3)
+        // The folder cannot be looked at: measured every time.
+        try f.remove("home/.Trash")
+        #expect(await activate(after: 1) == 4)
+        #expect(await activate(after: 1) == 5)
+        // The other requests are never limited.
+        try f.mkdir("home/.Trash")
+        #expect(await activate(after: 1) == 6)
+        m.requestTrashMeasure()
+        await m.finished()
+        #expect(measurer.calls == 7)
+    }
+
+    /// 10 §11: the confirmation names the size, so there is none while the size is being found out.
+    @Test func emptyTrashWaitsForTheMeasurement() async throws {
+        let f = try Fixture(label: "trash-wait")
+        defer { f.remove() }
+        try f.mk("home/.Trash/old.bin", bytes: 40_000)
+        let measurer = Measurer()
+        let m = model(SystemEngine(snapshotDirectory: try snapshotDirectory()), f, measurer)
+        // Never measured: nothing is known, which is not the same as `.unknown`.
+        #expect(m.trashSize == nil && !m.canEmptyTrash)
+        for expected in [Int64(40_000), 90_000] {
+            measurer.block(true)
+            let calls = measurer.calls
+            m.requestTrashMeasure()
+            for _ in 0..<500 where measurer.calls == calls { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(m.isMeasuringTrash && !m.canEmptyTrash)
+            m.requestEmptyTrash()
+            #expect(!m.emptyTrashRequested)
+            measurer.block(false)
+            await m.finished()
+            #expect(m.canEmptyTrash)
+            guard case .size(let n) = m.trashSize?.display(allocated: false) else {
+                Issue.record("not measured")
+                return
+            }
+            #expect(n >= expected)
+            // More goes to the Trash: the old size stays on screen, but the button waits for the new one.
+            try f.mk("home/.Trash/new.bin", bytes: 50_000)
+        }
     }
 
     @Test func aRunEndsWithFreeSpaceAndOneTrashMeasurement() async throws {

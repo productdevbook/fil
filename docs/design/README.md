@@ -11,7 +11,7 @@ The design is the source of every issue: to change a rule, change the chapter fi
 | [01 · Scan engine](01-scan-engine.md) | `getattrlistbulk` reader, workers, `DiskTree`, hard links, dataless files, devices, stats, performance budget |
 | [02 · Size accounting](02-size-accounting.md) | `alloc`, `cloneaware`, `shared`, private mode, firmlinks, APFS clone families (supersedes `docs/specs/accounting.md`) |
 | [03 · Incremental updates and snapshots](03-incremental-and-snapshots.md) | FSEvents replay, `UpdateFailure`, snapshot file format, last-known results |
-| [04 · Cleanup](04-cleanup.md) | Rules, safety levels, tool queries, selection, removal (supersedes `docs/specs/cleanup-rules.md`); M10: generic detection by layout and markers, large and old files (§12) |
+| [04 · Cleanup](04-cleanup.md) | Rules, safety levels, tool queries, selection, removal (supersedes `docs/specs/cleanup-rules.md`); M10: generic detection by layout and markers, large and old files (§12); M12: duplicate large files (§12.10), safer cleaning (§13) |
 | [05 · Command line](05-cli.md) | Every command, option, output line, porcelain/JSON format, exit status, state files |
 | [06 · Map layout](06-map-layout.md) | MapCore: squarified treemap and two-level layout |
 | [07 · Build and release](07-build-and-release.md) | Package, CI, verify scripts, signing, notarization, GitHub release, Homebrew cask, repository files |
@@ -19,7 +19,7 @@ The design is the source of every issue: to change a rule, change the chapter fi
 | [09 · App](09-app.md) | Fil.app: targets, scan flow and last-known labels, Disk Map, Cleanup tab, Move to Trash, Full Disk Access, light mode, localization, bundle, release and cask |
 | [10 · Space back](10-space-back.md) | M9: stopping a scan or update, free space, the Trash size, Empty Trash through Finder, freed-space feedback |
 | [11 · Rule packs](11-rule-packs.md) | M11: declarative cleanup knowledge per app in `rules/packs/*.json`, safety model, loading, `fil rules`, contributor flow, the catalog |
-| [Backlog](backlog.md) | Every work item, `F-001`…`F-097` |
+| [Backlog](backlog.md) | Every work item, `F-001`…`F-108` |
 
 ## Status tags
 
@@ -64,6 +64,7 @@ Approved by the owner with this design (2026-10-18):
   items start at `F-032` and are created in ID order, so the rule F-N = #N holds for every item.
 - `docs/design/` replaces `docs/specs/`; the two old spec files become one-line pointers (F-037).
 - Snapshot format 6 is introduced once, in v0.2.0, and carries every M1 format change (F-005, F-015, F-033).
+  Format 7 (v0.8.0, F-100) follows it.
 - Exit status: 0 success, 1 error, 2 usage error, 3 partial `clean` failure (F-012). Doctor keeps 0/1.
 - A dry-run `fil clean` writes nothing at all: no snapshot, no `tool-paths.json` (F-013).
 - Command removals time out after 600 s; SIGTERM, then SIGKILL 5 s later (F-014).
@@ -87,9 +88,10 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 
 ### Commands and options
 
-`scan`, `doctor`, `list`, `clean`, `help`, `completion` (new, F-027), `rules` (`list`, `lint`, `test`, `schema`; F-086). Options keep their CLI spelling
-(`--full`, `--top`, `-j`, `--private`, `--porcelain`, `--tolerant-hardlinks`, `--naive`, `-q`, `-v`, `--no-color`,
-`--home`, `--json`, `--yes`, `--no-open`, `--timings`).
+`scan`, `doctor`, `list`, `clean`, `help`, `completion` (F-027), `rules` (`list`, `lint`, `test`, `schema`; F-086),
+`dupes` (F-104). Options keep their CLI spelling (`--full`, `--top`, `-j`, `--private`, `--porcelain`,
+`--tolerant-hardlinks`, `--naive`, `-q`, `-v`, `--no-color`, `--home`, `--json`, `--expand`, `--long`, `--yes`,
+`--no-open`, `--timings`).
 
 ### Sizes and scan results
 
@@ -101,7 +103,7 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 | private mode | `--private`: sizes from `ATTR_CMNEXT_PRIVATESIZE`. |
 | own / total | A directory's own files vs. its whole subtree. |
 | unreadable | A folder that could not be opened (permission). Porcelain `unreadable=`. |
-| incomplete directory | Opened, but the read stopped early or entries were dropped (new, F-007). Counted in `unreadable=`. |
+| incomplete directory | Opened, but the read stopped early or entries were dropped (F-007). Counted in `unreadable=`. |
 | uncertain bytes | Tolerant mode: bytes of hard links that may be counted twice. Porcelain `uncertain=`. |
 | strict / tolerant hard links | `scan` default / `--tolerant-hardlinks`, `list`, `clean`. |
 | dataless | `SF_DATALESS` cloud placeholder; never entered or downloaded. |
@@ -109,28 +111,31 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 ### Engine
 
 `DiskTree`, node, dead node, `DirReader`, `ScanOptions`, `ScanStats`, `HardlinkRegistry`, `CloneRegistry`, clone
-family, original, full / partial clone, firmlink, alias, data root, `FirmlinkTable`, `rawNames` (F-006),
+family, original, lone clone, full / partial clone, firmlink, alias, data root, `FirmlinkTable`, `rawNames` (F-006),
 `checkOwnDevice` (F-004), allocation unit (F-048), `DirNode.fileID` / folder identity (F-049), cancel token
 (`CancelToken`), check point, cancelled outcome (`CancellationError` from a scan) (F-061, chapter 01 §4.5).
 
 ### Incremental updates and snapshots
 
-snapshot, snapshot format (5 today, 6 from v0.2.0), mode byte, event id, barrier, pre-marker (F-051), history /
+snapshot, snapshot format (7), mode byte, event id, barrier, pre-marker (F-051), history /
 live / finished phase, lost-history flags, shallow re-read, full rescan, drift, orphan, last-known result.
 `UpdateFailure` cases: `rootUnreadable`, `volumeChanged`, `historyUntrusted`, `historyTimeout`, `barrierTimeout`,
-`streamFailed`, `unattributedHardLink`, `firmlinksChanged`, `historyGap` (F-051), `cancelled` (F-061; the one case
-not followed by a full scan). `Snapshot.LoadFailure` cases
-(F-035): `missing`, `notSnapshot`, `otherVersion`, `otherMode`, `otherRoot`, `corrupt`.
+`streamFailed`, `unattributedHardLink`, `unresolvedClone` (F-100), `firmlinksChanged`, `dataVolumeRoot`, `historyGap`
+(F-051), `cancelled` (F-061; the one case not followed by a full scan), `rootReplaced` (F-101). Changes without an event
+(F-100, chapter 03 §5.8): link folder (`LinkFolder`, `DiskTree.linkDirs`), watched link folder (`LinkFolder.watched`),
+listing end (`DiskTree.listedUntil`), last-holder pass, file facts (`FileFacts`). `Snapshot.LoadFailure` cases (F-035):
+`missing`, `unreadable`, `notSnapshot`, `otherVersion`, `otherMode`, `otherRoot`, `corrupt`.
 
 ### Cleanup
 
 Rule ids: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`, `simulator-runtimes`,
-`xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`, `logs`, `docker`, `trash`.
-Safety: `safe`, `review`, `careful`. Removal: `trash`, `command`, `none`. Candidate id
-`<rule id>:<path relative to home>`; selector (a rule id or candidate id); left-out item; info-only candidate;
+`xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`, `logs`, `docker`, `trash`; those of
+M10 below. Safety: `safe`, `review`, `careful`. Removal: `trash`, `command`, `none`. Candidate id
+`<rule id>:<path relative to home>`; selector (a candidate, group, rule, pack or
+`<pack>/<entry>` id); left-out item; info-only candidate;
 command removal; custom cache location; claim; `skippedCommands`; tool path cache (`tool-paths.json`).
 M10 (chapter 04 §12): rule ids `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`,
-`large-old-files` (later: `duplicates`); folder facts (`DirMarker` marker bits, `newestModified`); large-file table
+`large-old-files`; folder facts (`DirMarker` marker bits, `newestModified`); large-file table
 (`LargeFile`, `largeFileMin`); file candidate (`Candidate.isFile`); in-use check (`isInUse`); excluded subtrees
 (virtual machines, emulators, packages); owner label (`appData(app:)`); Chromium data folder; per-user cache folder
 `C` (`DARWIN_USER_CACHE_DIR`, `userCacheRoot`); CACHEDIR.TAG signature; project staleness (days since the sources
@@ -145,11 +150,19 @@ owner part, allowed root, minimum depth, pack exclusions (`Rules.packExcludedSub
 built-in claims (`Rules.builtinClaims`), conditions (`when`), `keepNewest`, product name, `regenerates`, evidence,
 examples, maintainers, bundled packs (`RulePacks.bundled`, `RulePacksPlugin`), `PackValidator`, `PackSource`
 (`Candidate.pack`), schema file `rules/rule-pack.schema.json`.
+M12 (chapter 04 §12.10, §13): `duplicates` (an id for selectors and JSON, not in `Rules.all`); duplicate group
+(`DuplicateGroup`, id `duplicates#<hash>`), kept copy, copy that stays (`DuplicateFile.Stays`: `sharesData`, `hardLink`,
+`inRepository`, `inUse`), freed bytes, file stamp (`FileStamp`), write counter (`ATTR_CMN_GEN_COUNT`), duplicate proof
+(`DuplicateProof`), plan and compare (`Duplicates.plan`, `Duplicates.compare`); explicit choice
+(`CleanupSelection.choices`); outcome callback (`onResult` of `executeReporting`). `Cleanup.Failure` cases: `pathChanged`,
+`movedOtherItem`, `movedUnverified`, `timedOut`, `commandFailed`, `interrupted`, `keptCopyChanged`, `sharesData`, `mixedRun`,
+`duplicatesBusy`, `system`.
 
 ### CLI
 
 porcelain line, dry run, usage error, partial failure, responsible app (the terminal app `doctor` checks), interrupt
-(Ctrl-C, exit 130; F-062).
+(Ctrl-C, exit 130; F-062; `ScanInterrupt`, `Sigint`), command table (`commandTable`), shown command (`shownCommand`: quoted
+for people, never run).
 
 ### Map
 
@@ -157,14 +170,16 @@ porcelain line, dry run, usage error, partial failure, responsible app (the term
 
 ### App
 
-`Fil.app`, `FilApp` (executable target), `AppCore` (UI-free library target), scope (Home, Macintosh HD = `/`,
-chosen folder), scan session (`ScanSession`), tree view (`TreeView`), shown folder, last-known label, hover bar,
-protected folder (`TrashGuard`), removal plan (`RemovalPlan`), light mode (`ScanOptions.workerQoS`,
-`IOPOL_THROTTLE`), Full Disk Access banner (`FullDiskAccess`, moved to ScanCore by F-055), app zip
-(`Fil-X.Y.Z-arm64.zip`). Chapter 09.
-Stop, stopped (`SessionPhase.stopped`, label "Results from 12:05 · stopped"), free space (`VolumeSpace`), Trash roots
+`Fil.app`, `FilApp` (executable target), `AppCore` (UI-free library target), scope (Home, Macintosh HD = `/`, chosen
+folder), scan session (`ScanSession`), tree view (`TreeView`), shown folder, last-known label, hover bar, protected
+folder (`TrashGuard`), removal plan (`RemovalPlan`), light mode (`ScanOptions.workerQoS`, `IOPOL_THROTTLE`), Full Disk
+Access banner (`FullDiskAccess`, in ScanCore since F-055), app zip (`Fil-X.Y.Z-arm64.zip`). Chapter 09. Stop, stopped
+(`SessionPhase.stopped`, label "Results from 12:05 · stopped"), free space (`VolumeSpace`), Trash roots
 (`TrashLocations`), Trash size (`TrashSize`, `TrashMeasure`), Empty Trash (Finder Apple Event `fndr`/`empt`, seam
-`TrashEmptier`), Automation permission, removal summary (`RemovalRun.summary`). Chapter 10.
+`TrashEmptier`), Automation permission, removal summary (`RemovalRun.summary`). Chapter 10. Duplicate files section
+(`DuplicatesPhase`, `DuplicateSet`, seam `DuplicateFinder`), chapter 09 §9.6 (F-105); reason for a full scan
+(`ScanReason`); notice (`TrashNotice`, `AppModel.busyNotice`: `waitForScan`, `waitForStop`, `waitForCompare`,
+`waitForCompareStop`, `waitForEmptying`), chapter 09 §9.7.
 
 ### Build and release
 
@@ -176,6 +191,6 @@ Developer ID, notarization, stapling, Gatekeeper wait, tap (`productdevbook/tap`
 | ID | Meaning |
 |---|---|
 | `F-NNN` | Backlog item; F-N is GitHub issue #N. Never reused; withdrawn items stay listed. A number GitHub gives to something else first (e.g. a Dependabot PR) is listed as **not used** and skipped. |
-| `M1`…`M11` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
+| `M1`…`M12` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
 | `P0`…`P3` | Milestone fails without it / expected / welcome / later. |
-| Areas | `scan`, `clean`, `cli`, `map`, `app` (new with M8: `AppCore`, `FilApp`), `ops`, `design`. |
+| Areas | `scan`, `clean`, `cli`, `map`, `app` (`AppCore`, `FilApp`; since M8), `ops`, `design`. |

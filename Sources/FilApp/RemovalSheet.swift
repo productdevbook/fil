@@ -26,11 +26,13 @@ struct ConfirmSheet: View {
                                 } else {
                                     ItemLine(
                                         path: Format.tilde(entry.members[0].path), bytes: entry.members[0].bytes,
-                                        detail: nil)
+                                        detail: entry.members[0].duplicate.map {
+                                            String(localized: "Stays: \(Format.tilde($0.keptPath))", bundle: .module)
+                                        })
                                 }
                             }
                             Text(
-                                request.origin == .map
+                                request.origin != .cleanup
                                     ? "The space comes back when you empty the Trash. You can put them back until then."
                                     : "The space comes back when you empty the Trash.", bundle: .module
                             )
@@ -67,10 +69,10 @@ struct ConfirmSheet: View {
                 }
                 .keyboardShortcut(.cancelAction)
                 .keyboardShortcut(.defaultAction)
-                Button(role: request.origin == .map ? nil : .destructive) {
+                Button(role: request.origin == .cleanup ? .destructive : nil) {
                     model.confirmRemoval()
                 } label: {
-                    request.origin == .map ? Text("Move to Trash", bundle: .module) : Text("Clean", bundle: .module)
+                    request.origin == .cleanup ? Text("Clean", bundle: .module) : Text("Move to Trash", bundle: .module)
                 }
             }
         }
@@ -79,10 +81,11 @@ struct ConfirmSheet: View {
     }
 
     private func title(_ plan: RemovalPlan) -> String {
-        if request.origin == .map {
-            return String(localized: "Move \(plan.trash.count) folders to the Trash?", bundle: .module)
+        switch request.origin {
+        case .map: String(localized: "Move \(plan.trash.count) folders to the Trash?", bundle: .module)
+        case .duplicates: String(localized: "Move \(plan.trash.count) copies to the Trash?", bundle: .module)
+        case .cleanup: String(localized: "Clean \(plan.items.count) items?", bundle: .module)
         }
-        return String(localized: "Clean \(plan.items.count) items?", bundle: .module)
     }
 }
 
@@ -278,6 +281,8 @@ private struct OutcomeLine: View {
         case .nothingToDo: ""
         case .failed(let why):
             switch why {
+            case .pathChanged where candidate.isFile:
+                String(localized: "Skipped: the file changed since the scan", bundle: .module)
             case .pathChanged: String(localized: "Skipped: the folder changed since the scan", bundle: .module)
             case .movedOtherItem(let url):
                 String(
@@ -287,6 +292,21 @@ private struct OutcomeLine: View {
                 String(
                     localized: "Moved to the Trash, but macOS did not say where; check the Trash", bundle: .module)
             case .timedOut(let seconds): String(localized: "Stopped after \(seconds) s", bundle: .module)
+            case .commandFailed(let tool, let reason):
+                String(localized: "\(tool) failed: \(reason)", bundle: .module)
+            case .interrupted: String(localized: "Interrupted; the command was stopped", bundle: .module)
+            case .keptCopyChanged:
+                String(localized: "Skipped: the copy that would stay changed or is gone", bundle: .module)
+            case .sharesData:
+                String(
+                    localized: "Skipped: it now shares its data with another file, so moving it frees nothing",
+                    bundle: .module)
+            case .mixedRun:
+                String(
+                    localized: "Not touched: duplicates are not removed together with other items", bundle: .module)
+            case .duplicatesBusy:
+                String(
+                    localized: "Skipped: another run is moving duplicates in your home folder", bundle: .module)
             case .system(let text): text
             }
         }

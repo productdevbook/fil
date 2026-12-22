@@ -54,7 +54,7 @@ struct ContentView: View {
                     }
                 }
                 .help(Text("Look for changes since the last scan", bundle: .module))
-                .disabled(model.isRunning)
+                .disabled(!model.canScan)
                 Button {
                     model.rescan()
                 } label: {
@@ -65,7 +65,7 @@ struct ContentView: View {
                     }
                 }
                 .help(Text("Scan everything again", bundle: .module))
-                .disabled(model.isRunning)
+                .disabled(!model.canScan)
                 Picker(selection: sizeMode) {
                     Text("On Disk", bundle: .module).tag(SizeChoice.onDisk)
                     Text("Allocated", bundle: .module).tag(SizeChoice.allocated)
@@ -121,7 +121,7 @@ struct ContentView: View {
                         Text("Choose Folder…", bundle: .module)
                     }
                 }
-                .disabled(model.isRunning)
+                .disabled(!model.canScan)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if case .failed(let message) = model.state.phase {
@@ -251,7 +251,7 @@ extension AppModel {
     }
 }
 
-/// Stop for a running scan or update (10 §2.4), ⌘. as everywhere on macOS. Shown only while one runs, so it is
+/// Stop for a running scan, update or compare of files (10 §2.4, 09 §9.6), ⌘. as everywhere on macOS. Shown only while one runs, so it is
 /// never offered during a removal or while only the cleanup rules run.
 private struct StopButton: View {
     let model: AppModel
@@ -269,7 +269,10 @@ private struct StopButton: View {
         .controlSize(.small)
         .keyboardShortcut(".", modifiers: .command)
         .disabled(model.isStopping)
-        .help(Text("Stop the scan. Nothing is saved; the last results stay, marked.", bundle: .module))
+        .help(
+            model.duplicatesPhase == .comparing
+                ? Text("Stop comparing. No result is shown.", bundle: .module)
+                : Text("Stop the scan. Nothing is saved; the last results stay, marked.", bundle: .module))
     }
 }
 
@@ -298,7 +301,7 @@ struct ScopeMenu: View {
         } label: {
             Label(model.scopeTitle, systemImage: "internaldrive")
         }
-        .disabled(model.isRunning)
+        .disabled(!model.canScan)
         .help(model.scope.root)
     }
 }

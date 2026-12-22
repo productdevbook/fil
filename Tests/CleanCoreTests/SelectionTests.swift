@@ -51,8 +51,64 @@ struct SelectionTests {
     func reappearingSafeCandidateStaysUnchecked() {
         var s = fresh()
         s.set(safeA, to: false)
-        s.update(candidates: [safeA, safeB, review, careful, infoOnly])
-        #expect(!s.isSelected("safeA"))
+        s.set(review, to: true)
+        s.update(candidates: [])  // a stopped or failed refresh
+        #expect(s.ids.isEmpty)
+        s.update(candidates: all)
+        #expect(s.ids == ["safeB", "review"])  // untouched safe items are checked again, choices are kept
+        s.update(candidates: [safeB])  // missing from one list only
+        s.update(candidates: all)
+        #expect(s.ids == ["safeB", "review"])
+    }
+
+    @Test("an auto-checked item is unchecked when it becomes review, and an explicit choice stays")
+    func safetyRises() {
+        let running = candidate("safeA", .review), runningB = candidate("safeB", .review)
+        var s = fresh()
+        s.set(safeB, to: false)
+        s.set(safeB, to: true)
+        s.update(candidates: [running, runningB])
+        #expect(s.ids == ["safeB"])
+        s.update(candidates: all)  // the app is closed again
+        #expect(s.ids == ["safeA", "safeB"])
+    }
+
+    @Test("a choice made below careful ends when the item becomes careful; a confirmed one stays")
+    func risesToCareful() {
+        var s = fresh()
+        s.set(review, to: true)
+        s.set(careful, to: true, confirmed: true)
+        let raised = candidate("review", .careful)
+        s.update(candidates: [raised, careful])
+        #expect(s.ids == ["careful"])
+        #expect(s.set(raised, to: true) == .needsConfirmation)
+        // Careful, then review, then careful again: the first confirmation is not reused.
+        s.update(candidates: [candidate("careful", .review)])
+        #expect(s.ids == ["careful"])
+        s.update(candidates: [careful])
+        #expect(s.ids.isEmpty)
+    }
+
+    @Test("a cleaned item that comes back is new data: only a safe one is checked")
+    func forgottenChoice() {
+        var s = fresh()
+        s.set(review, to: true)
+        s.set(careful, to: true, confirmed: true)
+        for c in all { s.forgetChoice(c.id) }
+        #expect(s.ids == ["safeA", "safeB", "review", "careful"])
+        s.update(candidates: [])
+        s.update(candidates: all)
+        #expect(s.ids == ["safeA", "safeB"])
+    }
+
+    @Test("a group cleared or completed with its checkbox is a choice too")
+    func groupChoiceIsRemembered() {
+        var s = fresh()
+        s.toggleGroup([safeA, safeB])
+        s.toggleGroup([review])
+        s.update(candidates: [])
+        s.update(candidates: all)
+        #expect(s.ids == ["review"])
     }
 
     @Test("toggling a row off and on changes the total")
@@ -133,11 +189,19 @@ struct SelectionTests {
         #expect(s.ids == ["safeA", "safeB"])
     }
 
-    @Test("group of only a careful item: the checkbox does nothing")
+    @Test("group of only careful items: the checkbox can clear it but never check it")
     func groupOfOnlyCareful() {
+        let second = candidate("careful2", .careful)
         var s = fresh()
-        s.toggleGroup([careful])
+        #expect(s.state(of: [careful, second]) == .unavailable)
+        s.toggleGroup([careful, second])
         #expect(!s.isSelected("careful"))
+        s.set(careful, to: true, confirmed: true)
+        #expect(s.state(of: [careful, second]) == .mixed)
+        #expect(s.state(of: [careful]) == .on)
+        s.toggleGroup([careful, second])
+        #expect(s.ids == ["safeA", "safeB"])
+        #expect(s.state(of: [careful, second]) == .unavailable)
     }
 
     @Test("totals only count candidates of the given list")
