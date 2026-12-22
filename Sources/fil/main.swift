@@ -46,6 +46,9 @@ let scanHelp = """
     could not be read (permission denied). If some were privacy-protected, scan points to `fil doctor` (Full Disk
     Access for the terminal app).
 
+    A scan updates the last one from the changes macOS reports. A file under 50 MiB that grows while a program holds
+    it open can be counted at its old size until the program closes it; --full reads every size again.
+
     Exit status: 0 success, 1 error (DIR missing or not a directory), 2 usage error, 130 interrupted.
     """
 

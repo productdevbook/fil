@@ -98,6 +98,15 @@ Output is styled (colour, live progress on standard error) only on a terminal.
 .It Nm Cm scan Op Ar DIR
 Scan a directory and print its size.
 The default is the home folder.
+.Pp
+After the first scan of a directory, a scan updates the last one from the
+changes macOS reports.
+macOS reports the growth of a file only when the program that writes it closes
+it, so a file that was under 50 MiB when it was last read and grows while it is
+held open can be counted at its old size until then.
+Larger files are checked on every scan, and
+.Fl -full
+reads every size again.
 .Bl -tag -width Ds
 .It Fl j Ar N
 Worker threads, a whole number from 1 to 64.
