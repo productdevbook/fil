@@ -173,6 +173,12 @@ import Testing
             #expect(late.status == 130 && late.stdout.isEmpty, "\(late.status) \(late.stdout)")
             #expect(late.stderr == "fil: interrupted while comparing; nothing was moved\n")
         }
+        // One right before the first move: nothing is tried either.
+        let first = try cli.run(
+            ["dupes", "duplicates", "--yes", "--home", home], snapshotDir: snap,
+            env: ["FIL_TEST_FAULTS": "sigint-removing"])
+        #expect(first.status == 130)
+        #expect(first.stdout == "Nothing was cleaned.\nInterrupted; the remaining items were not touched.\n")
         let r = try cli.run(["dupes", "duplicates", "--yes", "--home", home], snapshotDir: snap)
         #expect(r.status == 3, "\(r.stdout)\(r.stderr)")
         #expect(r.stdout.contains("duplicates:Desktop/a.mov  failed: "), "\(r.stdout)")

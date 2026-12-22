@@ -79,7 +79,7 @@ func runDupes(_ arguments: [String]) async throws {
     }
     spinner.finish()
     #if DEBUG
-        interrupt.sendTestSignal("sigint-compared")
+        Sigint.sendTest("sigint-compared")
     #endif
     // A Ctrl-C after the last read still ends the run here: nothing may move after it.
     interrupt.finish()

@@ -108,6 +108,10 @@ func cleanChosen(_ chosen: [Candidate], leftOut: [Candidate], home: String, yes:
     interrupt.setEventHandler { canceller.cancel() }
     interrupt.resume()
     signal(SIGINT, SIG_IGN)
+    #if DEBUG
+        Sigint.sendTest("sigint-removing")
+    #endif
+    if Sigint.arrived() { canceller.cancel() }
     let work = Task { await Cleanup.executeReporting(chosen, home: home) }
     canceller.attach(work)
     let (executed, interrupted) = await work.value
@@ -211,7 +215,7 @@ func loadHome(_ home: String, timings: Bool, writes: Bool) async throws -> Loade
     t = clock.now
     let scanned = try tree ?? withPath(home) { try scanOrExit(home, options: options, cancel: scanInterrupt.token) }
     #if DEBUG
-        scanInterrupt.sendTestSignal("sigint-loaded")
+        Sigint.sendTest("sigint-loaded")
     #endif
     scanInterrupt.finish()
     // A Ctrl-C after the engine's last check point stops the run too: nothing may be saved or moved after it.

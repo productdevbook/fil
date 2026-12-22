@@ -216,6 +216,7 @@ func unknownOption(_ option: String, _ command: String) -> Never {
     usageError("unknown option \(option) for 'fil \(command)'")
 }
 
+_ = Sigint.arrived()
 var arguments = Array(CommandLine.arguments.dropFirst())
 guard !arguments.isEmpty else { usageError("missing command") }
 let command = arguments.removeFirst()
