@@ -165,7 +165,6 @@ public final class AppModel {
     public var unreadableBannerDismissed = false
     private var removedPaths: Set<String> = []
     private var removalBusy = false
-    private var cleanupBusy = false
     /// A scan or update runs in some session (the shown scope's or the home session's): Stop is offered (10 §2.4).
     public private(set) var canStop = false
     /// Stop was pressed and the run has not ended yet: the button reads "Stopping…" and is disabled.
@@ -190,8 +189,9 @@ public final class AppModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     /// A measurement younger than this is not repeated on activation while the Trash folders are unchanged (10 §11).
     private static let trashMaxAge: TimeInterval = 60
-    /// Scan and update jobs (and what follows them) that have not ended: no Trash measurement starts meanwhile.
-    @ObservationIgnored private var activeChains = 0
+    /// Scans, updates and compares, each with the work that follows it, that have not ended. Until then the app counts as
+    /// running, also between two steps: the Cleanup tab may still list what an older tree said.
+    private var activeChains = 0
 
     // Empty Trash through Finder (10 §5)
     /// Empty Trash… was pressed and Fil's confirmation is showing; nothing has been sent.
@@ -214,7 +214,8 @@ public final class AppModel {
     /// Runs the tools' removal commands; nil means CleanCore's own runner.
     @ObservationIgnored private let runner: (any CommandRunner)?
     @ObservationIgnored private let probe: @Sendable () -> FullDiskAccess.Status
-    @ObservationIgnored private var tools: ToolQueries?
+    /// Answers of the external tools; nil when they have to be asked again before the next cleanup scan.
+    @ObservationIgnored private(set) var tools: ToolQueries?
     @ObservationIgnored private var removalTask: Task<Void, Never>?
     @ObservationIgnored private var cleanupTask: Task<Void, Never>?
     @ObservationIgnored private var duplicatesTask: Task<Void, Never>?
@@ -425,13 +426,6 @@ public final class AppModel {
         root == "/" || path == root || path.hasPrefix(root + "/")
     }
 
-    /// Runs `body` as one scan chain: the Trash is measured and the free space read when the last chain ends.
-    private func chain(_ body: () async -> Void) async {
-        activeChains += 1
-        await body()
-        chainEnded()
-    }
-
     public var showsAccessBanner: Bool { fullDiskAccess == .denied && !accessBannerDismissed }
     public var showsUnreadableBanner: Bool { !unreadable.isEmpty && !unreadableBannerDismissed && !isRunning }
 
@@ -439,7 +433,7 @@ public final class AppModel {
 
     public var view: TreeView? { state.view }
     /// A scan, an update, a cleanup scan, a compare or a removal is in progress: scopes, Refresh and removal are off.
-    public var isRunning: Bool { state.isRunning || cleanupBusy || removalBusy || duplicatesPhase == .comparing }
+    public var isRunning: Bool { activeChains > 0 || removalBusy }
     /// Refresh, Rescan and another scope are offered. Not while a removal waits for its confirmation: what it would
     /// remove is what the current numbers say (09 §9.7).
     public var canScan: Bool { !isRunning && removalRequest == nil }
@@ -589,12 +583,12 @@ public final class AppModel {
             await worker.value
             self?.progress = ProgressSnapshot(live)
             self?.endJob(token)
-            await self?.finishJob(job, session: session)
+            await self?.finishJob(job, session: session, stopped: token.isCancelled)
             self?.chainEnded()
         }
     }
 
-    /// The end of a chain that `run` counted.
+    /// The end of a chain that `run` or `startCleanup` counted. After the last one the free space and the Trash are read.
     private func chainEnded() {
         activeChains -= 1
         if activeChains == 0 {
@@ -606,8 +600,9 @@ public final class AppModel {
 
     /// After a scan or an update: forget the removed marks once the run is over, then bring the Cleanup tab up to
     /// date, in whatever scope the run was (09 §9.5). The tab never keeps old candidates as current. A stopped run
-    /// (`.stopped`) has no current result, like a failed one.
-    private func finishJob(_ job: Job, session: ScanSession) async {
+    /// (`.stopped`) has no current result, like a failed one. `stopped` is also true for a Stop that came when the
+    /// result was complete and only had to be saved: the result counts, but nothing more is started.
+    private func finishJob(_ job: Job, session: ScanSession, stopped: Bool) async {
         guard case .current = state.phase else {
             // No new view: the removed folders are still in the last-known one, but the marks were for the update.
             if job == .afterRemoval { removedPaths = [] }
@@ -620,9 +615,11 @@ public final class AppModel {
         removedPaths = []
         unreadable = await session.unreadableFolders(home: home)
         unreadableBannerDismissed = false
-        if job == .afterRemoval { restartTools() }
+        if job == .afterRemoval { tools = Cleanup.startToolQueries(home: home) }
         if session.rootPath == home {
             await refreshCleanup(homeJob: nil)
+        } else if stopped {
+            if job == .afterRemoval || cleanupPhase == .scanning { invalidateCleanup() }
         } else if cleanupPhase != .scanning || tab == .cleanup {
             // Another scope: the home session is brought up to date as well.
             switch job {
@@ -646,11 +643,9 @@ public final class AppModel {
         guard canScan, cleanupPhase == .failed else { return }
         cleanupPhase = .scanning
         if scope.root != home {
-            cleanupTask = Task { [weak self] in
-                await self?.chain { await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
-            }
+            startCleanup(homeJob: .open(forceFull: false))
         } else if case .current = state.phase {
-            cleanupTask = Task { [weak self] in await self?.chain { await self?.refreshCleanup(homeJob: nil) } }
+            startCleanup(homeJob: nil)
         } else {
             restartTools()
             open(scope)
@@ -658,19 +653,22 @@ public final class AppModel {
     }
 
     private func loadCleanupIfNeeded() {
-        guard scope.root != home, cleanupPhase == .scanning, !cleanupBusy, !state.isRunning, view != nil else {
-            return
-        }
+        guard scope.root != home, cleanupPhase == .scanning, activeChains == 0, view != nil else { return }
+        startCleanup(homeJob: .open(forceFull: false))
+    }
+
+    /// `refreshCleanup` as a chain of its own, counted before the task starts so that nothing else starts first.
+    private func startCleanup(homeJob: Job?) {
+        activeChains += 1
         cleanupTask = Task { [weak self] in
-            await self?.chain { await self?.refreshCleanup(homeJob: .open(forceFull: false)) }
+            await self?.refreshCleanup(homeJob: homeJob)
+            self?.chainEnded()
         }
     }
 
     /// Runs `Cleanup.scan` on the home session, which has to hold a current tree: the map's own session in the
     /// Home scope, a second one otherwise (09 §9.1, D3). `homeJob` first brings that second session up to date.
     private func refreshCleanup(homeJob: Job?) async {
-        cleanupBusy = true
-        defer { cleanupBusy = false }
         let home = home
         let light = lightMode
         let hs = session(for: home)
@@ -930,6 +928,8 @@ extension AppModel {
         selection = []
         // The update comes next; until it publishes a new view the removed folders are drawn as removed.
         if changed {
+            // What the tools said is old now, also when the update does not finish and the user tries again later.
+            tools = nil
             run(session(for: scope.root), job: .afterRemoval, keepsDuplicates: ofDuplicates)
         } else {
             updateEmptiedTrash()

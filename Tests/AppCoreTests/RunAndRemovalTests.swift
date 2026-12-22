@@ -1,4 +1,3 @@
-import CleanCore
 import Foundation
 import MapCore
 import Synchronization
@@ -6,6 +5,7 @@ import Testing
 import TestSupport
 
 @testable import AppCore
+@testable import CleanCore
 
 /// Holds a command whose argv is `hold` until `release`; every command succeeds and none runs.
 private final class HoldingRunner: CommandRunner {
@@ -72,6 +72,7 @@ private final class HoldingRunner: CommandRunner {
         await s.openWithCleanupTab()
         let m = s.model
         let scans = s.gate.count(.scan)
+        let answers = try #require(m.tools).simulators
         s.gate.hold(update: true)
         m.requestCleanup()
         m.confirmRemoval()
@@ -91,6 +92,58 @@ private final class HoldingRunner: CommandRunner {
         m.retryCleanup()
         await m.finished()
         #expect(m.cleanupPhase == .ready && !m.candidates.contains { $0.ruleId == "app-caches" })
+        // The tools were asked again: what they said before the cleaning is old.
+        #expect(try #require(m.tools).simulators != answers)
+    }
+
+    @Test func itCountsAsRunningUntilTheCleanupListIsNewToo() async throws {
+        let s = try Setup("run-chain")
+        defer { s.remove() }
+        let m = s.model
+        for root in [s.home.root, s.other.root] {
+            m.open(.folder(root))
+            await m.finished()
+            m.tab = .cleanup
+            await m.finished()
+            #expect(m.cleanupPhase == .ready)
+            let name = "com.example.new\(root == s.home.root ? 1 : 2)"
+            try s.home.mk("Library/Caches/\(name)/f", bytes: 2_000_000)
+            m.rescan()
+            // The first moment at which something could be cleaned or scanned again.
+            while m.isRunning { await Task.yield() }
+            #expect(m.candidates.contains { $0.path.hasSuffix(name) }, "\(name)")
+            #expect(m.view?.isCurrent == true)
+            await m.finished()
+        }
+    }
+
+    @Test func aStopWhileTheResultIsSavedStartsNoScanOfTheHomeFolder() async throws {
+        let s = try Setup("run-late-stop")
+        defer { s.remove() }
+        await s.openWithCleanupTab()
+        let m = s.model
+        func calls() -> Int { s.gate.count(.load) + s.gate.count(.update) + s.gate.count(.scan) }
+        s.gate.hold(save: true)
+        m.rescan()
+        await s.gate.waitUntilHeld()
+        var before = calls()
+        m.stop()
+        s.gate.hold()
+        await m.finished()
+        // The result was complete: it is shown. The list of the home folder stays as it was.
+        #expect(m.view?.isCurrent == true && !m.isRunning && !m.canStop)
+        #expect(calls() == before && m.cleanupPhase == .ready && m.canClean)
+
+        // After a cleaning the list is old, so nothing is listed.
+        s.gate.hold(save: true)
+        m.requestCleanup()
+        m.confirmRemoval()
+        await s.gate.waitUntilHeld()
+        before = calls()
+        m.stop()
+        s.gate.hold()
+        await m.finished()
+        #expect(calls() == before && m.cleanupPhase == .failed && m.candidates.isEmpty)
     }
 
     @Test func aFailedUpdateAfterACleaningInAnotherScopeEmptiesTheTab() async throws {

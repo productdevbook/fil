@@ -70,6 +70,7 @@ final class GateEngine: ScanEngine {
     private struct State {
         var holdScan = false
         var holdUpdate = false
+        var holdSave = false
         var held = false
         var policyInside: Int32?
         var counts: [Call: Int] = [:]
@@ -93,10 +94,12 @@ final class GateEngine: ScanEngine {
 
     var system: SystemEngine { SystemEngine(snapshotDirectory: directory) }
 
-    func hold(scan: Bool = false, update: Bool = false) {
+    /// `save` holds the write of the snapshot, whole or advanced, until the next call: it has no token to wait for.
+    func hold(scan: Bool = false, update: Bool = false, save: Bool = false) {
         state.withLock {
             $0.holdScan = scan
             $0.holdUpdate = update
+            $0.holdSave = save
         }
     }
     func count(_ call: Call) -> Int { state.withLock { $0.counts[call, default: 0] } }
@@ -127,6 +130,14 @@ final class GateEngine: ScanEngine {
         return cancel.isCancelled
     }
 
+    private func waitWhileSaveIsHeld() {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while state.withLock({
+            $0.held = $0.holdSave
+            return $0.holdSave
+        }), ContinuousClock.now < deadline { usleep(1_000) }
+    }
+
     func load(rootPath: String, options: ScanOptions) -> Result<DiskTree, Snapshot.LoadFailure> {
         bump(.load)
         return system.load(rootPath: rootPath, options: adjusted(options))
@@ -143,10 +154,12 @@ final class GateEngine: ScanEngine {
     }
     func advance(_ tree: DiskTree) -> Bool {
         bump(.advance)
+        waitWhileSaveIsHeld()
         return system.advance(tree)
     }
     func save(_ tree: DiskTree) throws {
         bump(.save)
+        waitWhileSaveIsHeld()
         try system.save(tree)
     }
 }
