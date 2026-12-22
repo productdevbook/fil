@@ -347,7 +347,7 @@ run_mount_scenario() {
 
 # ---------------------------------------------------------------- main
 
-# Snapshots go to a private temp dir, never to ~/Library/Caches/Fil.
+# Snapshots go to a private temp dir, never to ~/Library/Caches/com.vucod.Fil/snapshots.
 SNAP_DIR=$(mktemp -d "${SNAP_PREFIX}XXXXXX") || exit 1
 SNAP_BAK=$(mktemp -d "${SNAP_PREFIX}bak.XXXXXX") || exit 1
 export FIL_SNAPSHOT_DIR="$SNAP_DIR"

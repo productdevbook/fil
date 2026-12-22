@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CLI checks for fil: candidate list vs du, dry run, careful protection, Trash moves, bad ids.
+# CLI checks for fil: candidate list vs du, dry run, careful protection, Trash moves, bad ids, duplicates.
 # Every fixture is a fresh mktemp dir under /private/tmp; every fil call gets --home FIXTURE.
 # Clean --yes really moves items to ~/.Trash; the script removes only the exact Trash path
 # that fil reported for a fixture item, after checking it lies under ~/.Trash.
@@ -150,6 +150,37 @@ for cid, c in sorted(by_id.items()):
 rep("1 bytes equal du -sk x 1024 for each candidate", probs)
 PY
 
+# ---------------------------------------------------------------- check 7 (dupes) in python
+
+read -r -d '' CHECK7_PY <<'PY'
+import json, subprocess, sys
+
+KEPT, COPY = "duplicates:Movies/a.mov", "duplicates:Downloads/a copy.mov"
+
+def rep(name, problems):
+    print("%s\t%s\t%s" % ("FAIL" if problems else "PASS", name, "; ".join(problems)))
+
+try:
+    doc = json.load(sys.stdin)
+    groups = doc["groups"]
+except Exception as e:
+    rep("7 dupes --json parses", [str(e)])
+    sys.exit(0)
+rep("7 dupes --json parses", [])
+
+ids = [[f["id"] for f in g["files"]] for g in groups]
+rep("7 one group: the copy in Downloads, the file in Movies is kept",
+    [] if ids == [[KEPT, COPY]] and groups[0]["kept"] == KEPT and not doc["skipped"]
+    else ["groups=%s skipped=%s" % (ids, doc["skipped"])])
+
+probs = []
+for f in (f for g in groups for f in g["files"]):
+    du = subprocess.run(["du", "-sk", f["path"]], capture_output=True, text=True).stdout.split()
+    if not du or f["bytes"] != int(du[0]) * 1024 or f["stays"] is not None:
+        probs.append("%s: bytes=%s du=%s stays=%s" % (f["id"], f["bytes"], du[:1], f["stays"]))
+rep("7 bytes equal du -sk x 1024 for each copy", probs)
+PY
+
 # ---------------------------------------------------------------- main
 
 SNAP_DIR=$(mktemp -d "${SNAP_PREFIX}XXXXXX") || exit 1
@@ -237,6 +268,31 @@ check "5 archive gone from the fixture" $? "x.xcarchive still in fixture"
 rc6=$?
 [[ $rc6 -ne 0 ]]
 check "6 nonexistent id makes clean exit non-zero" $? "rc=$rc6"
+
+# Check 7: duplicates of 50 MiB or more are listed, and nothing moves without --yes. No duplicate is moved here.
+mk "$F/Movies/a.mov" 53000000
+mk "$F/Downloads/a copy.mov" 53000000
+mk "$F/Movies/other.mov" 52999999
+printf 'x' >> "$F/Movies/other.mov" # same size, different end
+sync # the sizes on disk are known once the files are written out
+before=$(snapshot "$F")
+out7=$("$FIL" dupes --home "$F" --json 2>/dev/null)
+rc7=$?
+out=$(printf '%s' "$out7" | python3 -I -c "$CHECK7_PY")
+relay <<<"$out"
+check "7 dupes listing exits 0" $rc7 "rc=$rc7"
+out7=$("$FIL" dupes duplicates --home "$F" 2>&1)
+rc7=$?
+[[ $rc7 -eq 0 && $out7 == *"duplicates:Downloads/a copy.mov  -> Trash"* && $out7 != *"duplicates:Movies/"* \
+  && $out7 == *"Dry run, nothing changed"* ]]
+check "7 dupes dry run names only the copy" $? "rc=$rc7 out=$(one_line "$out7")"
+"$FIL" dupes "duplicates:Movies/a.mov" "duplicates:Downloads/a copy.mov" --home "$F" >/dev/null 2>&1
+rc7=$?
+[[ $rc7 -eq 1 ]]
+check "7 dupes refuses to take every copy" $? "rc=$rc7"
+after=$(snapshot "$F")
+[[ $before == "$after" ]]
+check "7 dupes listing and dry run change nothing on disk" $? "file list, sizes or mtimes changed"
 
 echo
 echo "$PASSES/$((PASSES + FAILS)) checks passed"
