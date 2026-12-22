@@ -343,8 +343,7 @@ Section 7.1. The maintainer's checklist in `CONTRIBUTING.md` ("Releasing (mainta
 - Every `uses:` names a full 40-character commit SHA followed by the tag as a comment. Resolve a tag with
   `gh api repos/<owner>/<repo>/git/ref/tags/<tag> --jq '.object.type + " " + .object.sha'`; if the type is
   `tag` (annotated), dereference with `gh api repos/<owner>/<repo>/git/tags/<sha> --jq .object.sha`. Never write a SHA from
-  memory. In use: `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2,
-  `contributor-assistant/github-action` v2.6.1.
+  memory. In use: `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2.
 - `.github/dependabot.yml`: weekly updates for `github-actions` (one group) and `swift`. Dependabot updates the SHA and the
   `# vX.Y.Z` comment together. A swift update changes `Package.swift` (`exact:`) and `Package.resolved`; CI must pass before
   merge.
@@ -385,9 +384,9 @@ Section 11.1, and the comment above `set -uo pipefail` in the verify scripts (se
 
 ### 13.7 #29 CLA check
 
-- **[Exists]** The hosted CLA Assistant (cla-assistant.io, a repository webhook) comments on a pull request and sets the status
-  `license/cla`. `CONTRIBUTING.md` and `CLA.md` section 6 describe it. The status is not a required check: it stays pending on
-  Dependabot's pull requests until bots are on its allowlist.
+- **[Exists]** The hosted CLA Assistant (cla-assistant.io, a repository webhook) comments on a pull request and sets the
+  status `license/cla`. `CONTRIBUTING.md` and `CLA.md` section 6 describe it. The status is not a required check: it
+  stays pending on Dependabot's pull requests until bots are on its allowlist.
 - Decided 2026-12-22 (F-108): the workflow `.github/workflows/cla.yml` was removed. GitHub blocks its event
   (`pull_request_target`) in public repositories by default, so every run ended in `startup_failure`, and the action it
   used is archived. No signature was ever recorded on the branch `cla-signatures`.
@@ -426,6 +425,8 @@ Tracked in F-108. Nothing in the repository can check them.
    a protected environment would put an approval before signing.
 7. Hand-check the first release after F-106: the run passes every gate, `shasum -c` of both published files,
    `brew install --cask productdevbook/tap/fil`, `man fil`, tab completion in zsh.
+8. Remove `scripts/check-completions.sh` from `.claude/settings.json` (section 13.8): it is a permission setting, which
+   an agent does not change.
 
 ## As built
 
@@ -500,6 +501,7 @@ Tracked in F-108. Nothing in the repository can check them.
 - **Cask template**: `packaging/homebrew/fil.rb.in`, rendered by the release workflow into the tap's `Casks/fil.rb`.
 - **Runner image `xcode-27`**: the GitHub-hosted preview macOS image with the macOS 27 SDK used by both workflows.
 - **SHA pin**: referencing a GitHub Action by full commit SHA instead of a movable tag.
-- **CLA check**: what tells whether a pull request's author has signed `CLA.md` (section 13.7: the hosted CLA Assistant today).
+- **CLA check**: what tells whether a pull request's author has signed `CLA.md` (section 13.7: the hosted CLA Assistant
+  today).
 - **Release gate**: a check of the `test` job of the release workflow; nothing is signed or published unless all pass.
 - **Recovery run**: a manual run with `tap_version` that updates only the cask, for a release already published.

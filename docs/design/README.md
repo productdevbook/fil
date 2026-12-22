@@ -88,9 +88,10 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 
 ### Commands and options
 
-`scan`, `doctor`, `list`, `clean`, `help`, `completion` (new, F-027), `rules` (`list`, `lint`, `test`, `schema`; F-086), `dupes` (new, F-104). Options keep their CLI spelling
-(`--full`, `--top`, `-j`, `--private`, `--porcelain`, `--tolerant-hardlinks`, `--naive`, `-q`, `-v`, `--no-color`,
-`--home`, `--json`, `--expand`, `--long`, `--yes`, `--no-open`, `--timings`).
+`scan`, `doctor`, `list`, `clean`, `help`, `completion` (F-027), `rules` (`list`, `lint`, `test`, `schema`; F-086),
+`dupes` (F-104). Options keep their CLI spelling (`--full`, `--top`, `-j`, `--private`, `--porcelain`,
+`--tolerant-hardlinks`, `--naive`, `-q`, `-v`, `--no-color`, `--home`, `--json`, `--expand`, `--long`, `--yes`,
+`--no-open`, `--timings`).
 
 ### Sizes and scan results
 
@@ -102,7 +103,7 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 | private mode | `--private`: sizes from `ATTR_CMNEXT_PRIVATESIZE`. |
 | own / total | A directory's own files vs. its whole subtree. |
 | unreadable | A folder that could not be opened (permission). Porcelain `unreadable=`. |
-| incomplete directory | Opened, but the read stopped early or entries were dropped (new, F-007). Counted in `unreadable=`. |
+| incomplete directory | Opened, but the read stopped early or entries were dropped (F-007). Counted in `unreadable=`. |
 | uncertain bytes | Tolerant mode: bytes of hard links that may be counted twice. Porcelain `uncertain=`. |
 | strict / tolerant hard links | `scan` default / `--tolerant-hardlinks`, `list`, `clean`. |
 | dataless | `SF_DATALESS` cloud placeholder; never entered or downloaded. |
@@ -128,9 +129,10 @@ listing end (`DiskTree.listedUntil`), last-holder pass, file facts (`FileFacts`)
 ### Cleanup
 
 Rule ids: `xcode-derived`, `xcode-device-support`, `simulators-unavailable`, `simulator-runtimes`,
-`xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`, `logs`, `docker`, `trash`.
-Safety: `safe`, `review`, `careful`. Removal: `trash`, `command`, `none`. Candidate id
-`<rule id>:<path relative to home>`; selector (a rule id or candidate id); left-out item; info-only candidate;
+`xcode-archives`, `homebrew-cache`, `pkg-caches`, `project-artifacts`, `app-caches`, `logs`, `docker`, `trash`; those of
+M10 below. Safety: `safe`, `review`, `careful`. Removal: `trash`, `command`, `none`. Candidate id
+`<rule id>:<path relative to home>`; selector (a candidate, group, rule, pack or
+`<pack>/<entry>` id); left-out item; info-only candidate;
 command removal; custom cache location; claim; `skippedCommands`; tool path cache (`tool-paths.json`).
 M10 (chapter 04 §12): rule ids `android-system-images`, `tagged-caches`, `app-data-caches`, `old-installers`,
 `large-old-files`; folder facts (`DirMarker` marker bits, `newestModified`); large-file table
@@ -150,14 +152,17 @@ examples, maintainers, bundled packs (`RulePacks.bundled`, `RulePacksPlugin`), `
 (`Candidate.pack`), schema file `rules/rule-pack.schema.json`.
 M12 (chapter 04 §12.10, §13): `duplicates` (an id for selectors and JSON, not in `Rules.all`); duplicate group
 (`DuplicateGroup`, id `duplicates#<hash>`), kept copy, copy that stays (`DuplicateFile.Stays`: `sharesData`, `hardLink`,
-`inRepository`, `inUse`), file stamp (`FileStamp`), write counter (`ATTR_CMN_GEN_COUNT`), duplicate proof
+`inRepository`, `inUse`), freed bytes, file stamp (`FileStamp`), write counter (`ATTR_CMN_GEN_COUNT`), duplicate proof
 (`DuplicateProof`), plan and compare (`Duplicates.plan`, `Duplicates.compare`); explicit choice
-(`CleanupSelection.choices`).
+(`CleanupSelection.choices`); outcome callback (`onResult` of `executeReporting`). `Cleanup.Failure` cases: `pathChanged`,
+`movedOtherItem`, `movedUnverified`, `timedOut`, `commandFailed`, `interrupted`, `keptCopyChanged`, `sharesData`, `mixedRun`,
+`duplicatesBusy`, `system`.
 
 ### CLI
 
 porcelain line, dry run, usage error, partial failure, responsible app (the terminal app `doctor` checks), interrupt
-(Ctrl-C, exit 130; F-062).
+(Ctrl-C, exit 130; F-062; `ScanInterrupt`, `Sigint`), command table (`commandTable`), shown command (`shownCommand`: quoted
+for people, never run).
 
 ### Map
 
@@ -165,15 +170,16 @@ porcelain line, dry run, usage error, partial failure, responsible app (the term
 
 ### App
 
-`Fil.app`, `FilApp` (executable target), `AppCore` (UI-free library target), scope (Home, Macintosh HD = `/`,
-chosen folder), scan session (`ScanSession`), tree view (`TreeView`), shown folder, last-known label, hover bar,
-protected folder (`TrashGuard`), removal plan (`RemovalPlan`), light mode (`ScanOptions.workerQoS`,
-`IOPOL_THROTTLE`), Full Disk Access banner (`FullDiskAccess`, moved to ScanCore by F-055), app zip
-(`Fil-X.Y.Z-arm64.zip`). Chapter 09.
-Stop, stopped (`SessionPhase.stopped`, label "Results from 12:05 · stopped"), free space (`VolumeSpace`), Trash roots
+`Fil.app`, `FilApp` (executable target), `AppCore` (UI-free library target), scope (Home, Macintosh HD = `/`, chosen
+folder), scan session (`ScanSession`), tree view (`TreeView`), shown folder, last-known label, hover bar, protected
+folder (`TrashGuard`), removal plan (`RemovalPlan`), light mode (`ScanOptions.workerQoS`, `IOPOL_THROTTLE`), Full Disk
+Access banner (`FullDiskAccess`, in ScanCore since F-055), app zip (`Fil-X.Y.Z-arm64.zip`). Chapter 09. Stop, stopped
+(`SessionPhase.stopped`, label "Results from 12:05 · stopped"), free space (`VolumeSpace`), Trash roots
 (`TrashLocations`), Trash size (`TrashSize`, `TrashMeasure`), Empty Trash (Finder Apple Event `fndr`/`empt`, seam
-`TrashEmptier`), Automation permission, removal summary (`RemovalRun.summary`). Chapter 10.
-Duplicate files section (`DuplicatesPhase`), chapter 09 §9.6 (F-105).
+`TrashEmptier`), Automation permission, removal summary (`RemovalRun.summary`). Chapter 10. Duplicate files section
+(`DuplicatesPhase`, `DuplicateSet`, seam `DuplicateFinder`), chapter 09 §9.6 (F-105); reason for a full scan
+(`ScanReason`); notice (`TrashNotice`, `AppModel.busyNotice`: `waitForScan`, `waitForStop`, `waitForCompare`,
+`waitForCompareStop`, `waitForEmptying`), chapter 09 §9.7.
 
 ### Build and release
 
@@ -187,4 +193,4 @@ Developer ID, notarization, stapling, Gatekeeper wait, tap (`productdevbook/tap`
 | `F-NNN` | Backlog item; F-N is GitHub issue #N. Never reused; withdrawn items stay listed. A number GitHub gives to something else first (e.g. a Dependabot PR) is listed as **not used** and skipped. |
 | `M1`…`M12` | Roadmap milestones; inserted ones get fractional numbers (M2.5). |
 | `P0`…`P3` | Milestone fails without it / expected / welcome / later. |
-| Areas | `scan`, `clean`, `cli`, `map`, `app` (new with M8: `AppCore`, `FilApp`), `ops`, `design`. |
+| Areas | `scan`, `clean`, `cli`, `map`, `app` (`AppCore`, `FilApp`; since M8), `ops`, `design`. |

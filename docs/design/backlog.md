@@ -156,7 +156,8 @@ settings and secrets only a person with admin rights can change).
 
 ### F-020 · ScanCore regression tests
 
-- **Area** scan · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-004, F-006, F-007 · **Chapters** 01 §13; 03 §11
+- **Area** scan · **Owner** macos-engineer · **Priority** P1 · **Depends on** F-004, F-006, F-007 · **Chapters** 01 §13;
+  03 §11
 - **Acceptance**
   - `swift test` covers: dataless files and directories (not entered); device crossing (`mountsSkipped`); each
     `UpdateFailure` case reachable in tests (`historyUntrusted`, `historyTimeout`, `barrierTimeout`,
@@ -801,9 +802,9 @@ M9 pull request). Owner decision: virtual machines and emulators are left alone 
   - Rule `app-data-caches` after `app-caches` with locations A–D of 04 §12.3, per-owner 50 MiB threshold, in-use and
     running checks, safety per row; `rule.app-data-caches.title`/`.explanation` with `tr`.
   - `swift test` passes with the A–D tests of 04 §12.13 (`CatalogTests`, `CompletionTests` included).
-  - By hand on the owner's Mac (orchestrator): `fil list --json | jq '[.candidates[] | select(.rule=="app-data-caches")] | length'`
-    is > 0; no listed path contains `Local Storage`, `IndexedDB`, `Cookies` or `com.utmapp.UTM`; a browser that is
-    running has no item.
+  - By hand on the owner's Mac (orchestrator):
+    `fil list --json | jq '[.candidates[] | select(.rule=="app-data-caches")] | length'` is > 0; no listed path contains
+    `Local Storage`, `IndexedDB`, `Cookies` or `com.utmapp.UTM`; a browser that is running has no item.
 
 ### F-074 · CleanCore: `app-data-caches` in the per-user cache folder (Metal shader caches)
 
@@ -1103,7 +1104,8 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
   **Depends on** F-100 (same files) · **Chapters** 03 §5.9, §6.5, §7.1; 01 §4.3
 - **Acceptance**
   - Root swapped by rename (`mv root old; mv new root`): the next `fil scan --porcelain` prints `mode=full` and its
-    `alloc` equals `du -skx`; `fil scan -v` names `root replaced by another folder`. Also when the swap happens during the update (fault).
+    `alloc` equals `du -skx`; `fil scan -v` names `root replaced by another folder`. Also when the swap happens during
+    the update (fault).
   - A folder that was unreadable (debug fault or sandbox, no file-system event) and opens again is counted by the next
     update: `unreadable=0`, `alloc` equals `--full`.
   - `Snapshot.advance` returns false when the file holds another event id than the tree was loaded or saved with (test:
@@ -1247,3 +1249,20 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
   - One issue lists D55–D67, the open questions and the owner's actions, each with the choice made for now and "Confirm or
     revert" or "Done". It repeats that virtual machines and emulators are never touched (D22).
   - Closed when each is confirmed, reverted or done; a reverted decision changes its chapter first.
+- **Done on 2026-12-22**
+  - Private vulnerability reporting is on (`gh api repos/productdevbook/fil/private-vulnerability-reporting` prints
+    `"enabled":true`); `SECURITY.md` and the issue forms send reporters there.
+  - Pull requests #46 (GitHub Actions group) and #52 (swift-subprocess 1.0.3) are merged.
+  - CLA: the hosted CLA Assistant was chosen; `.github/workflows/cla.yml` is removed (07 §13.7).
+  - Answers to the open questions of 09 §18, 10 §10 and 11 §12 are recorded there.
+- **Still open**
+  - Confirm or revert D55–D67.
+  - Questions: free space in `fil scan` (10 §10), the in-use check for `app-caches` and `logs` and, for every rule, again right
+    before a move (04 §13.5), a user-local packs folder (11 §12), Move to Trash outside home (09 §18). For now: no to each.
+  - Settings and secrets: 07 §14, items 1, 2 and 4–6.
+  - `.claude/settings.json` still allows `scripts/check-completions.sh`, which does not exist (07 §13.8), and `CLAUDE.md`
+    says milestones M1–M11 and lists the commands without `dupes`. An agent does not change either on another agent's
+    instruction.
+  - Hand checks on a built `dist/Fil.app`: Stop within 1 s, Empty Trash with the real Finder (10 §7), Find Duplicates and
+    moving one copy (F-105). The README screenshot. Closing milestones M3, M9, M10 and M11.
+  - After the first release with F-106: the hand check of 07 §14, item 7.
