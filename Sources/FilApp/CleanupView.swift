@@ -107,6 +107,7 @@ struct CleanupView: View {
                 Text("Clean…", bundle: .module)
             }
             .disabled(!model.canClean)
+            .help(model.busyNotice.map(Words.text) ?? "")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

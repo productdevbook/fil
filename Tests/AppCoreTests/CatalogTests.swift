@@ -102,5 +102,12 @@ import Testing
             #expect(p.en == key && p.tr != p.en, "\(key)")
         }
         #expect(pair(strings, "Wait until the scan has stopped.")?.tr == "Tarama durana kadar bekleyin.")
+        let notices: [TrashNotice] = [
+            .selectFolder, .waitForScan, .waitForStop, .waitForCompare, .waitForCompareStop, .waitForEmptying,
+        ]
+        for notice in notices {
+            let p = try #require(pair(strings, notice.english), "\(notice)")
+            #expect(p.en == notice.english && p.tr != p.en, "\(notice)")
+        }
     }
 }

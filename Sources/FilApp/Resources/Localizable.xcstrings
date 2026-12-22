@@ -945,18 +945,18 @@
         }
       }
     },
-    "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil." : {
+    "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil, but it moves and cleans nothing until Finder is done." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil."
+            "value" : "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil, but it moves and cleans nothing until Finder is done."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boşaltma, dosya sisteminin gerektirdiği kadar sürer; milyon dosya başına yaklaşık yarım dakika. Finder bunu arka planda yapar; Fil'i kullanmaya devam edebilirsiniz."
+            "value" : "Boşaltma, dosya sisteminin gerektirdiği kadar sürer; milyon dosya başına yaklaşık yarım dakika. Finder bunu arka planda yapar; Fil'i kullanmaya devam edebilirsiniz, ancak Finder bitirene kadar hiçbir öğe taşınmaz veya temizlenmez."
           }
         }
       }
@@ -4477,6 +4477,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dokunulmadı: yinelenen dosyalar diğer öğelerle birlikte kaldırılmaz"
+          }
+        }
+      }
+    },
+    "Wait until the files have been compared." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait until the files have been compared."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosyalar karşılaştırılana kadar bekleyin."
+          }
+        }
+      }
+    },
+    "Wait until the comparison has stopped." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait until the comparison has stopped."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karşılaştırma durana kadar bekleyin."
+          }
+        }
+      }
+    },
+    "Wait until Finder has emptied the Trash; an item moved there now could be deleted for good." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait until Finder has emptied the Trash; an item moved there now could be deleted for good."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder Çöp Sepetini boşaltana kadar bekleyin; şimdi oraya taşınan bir öğe kalıcı olarak silinebilir."
           }
         }
       }

@@ -76,6 +76,7 @@ struct DuplicatesSection: View {
                     Text("Move to Trash…", bundle: .module)
                 }
                 .disabled(!model.canMoveDuplicates)
+                .help(model.busyNotice.map(Words.text) ?? "")
             }
         }
     }

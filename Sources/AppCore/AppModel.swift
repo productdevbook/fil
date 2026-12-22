@@ -95,6 +95,12 @@ public enum TrashNotice: Sendable, Equatable {
     case waitForScan
     /// Stop was pressed and the run has not ended yet (10 §11).
     case waitForStop
+    /// Files are being compared (09 §9.6).
+    case waitForCompare
+    /// Stop was pressed and the compare has not ended yet.
+    case waitForCompareStop
+    /// Finder empties the Trash (10 §5): what is moved there now could be deleted for good.
+    case waitForEmptying
     /// `path` (with `~`) is set when several folders were selected, to name the one that was refused.
     case refused(TrashGuard.Refusal, path: String?)
 
@@ -104,6 +110,10 @@ public enum TrashNotice: Sendable, Equatable {
         case .waitForScan:
             "Wait until the scan has finished; Fil never moves items on numbers that may be out of date."
         case .waitForStop: "Wait until the scan has stopped."
+        case .waitForCompare: "Wait until the files have been compared."
+        case .waitForCompareStop: "Wait until the comparison has stopped."
+        case .waitForEmptying:
+            "Wait until Finder has emptied the Trash; an item moved there now could be deleted for good."
         case .refused(let why, let path): path.map { "\($0): \(why.reason)" } ?? why.reason
         }
     }
@@ -365,10 +375,11 @@ public final class AppModel {
     public func cancelEmptyTrash() { emptyTrashRequested = false }
 
     /// The confirmation was accepted: check the permission, send the event, handle the reply. Fil removes nothing
-    /// itself; Finder does (10 §5.1).
+    /// itself; Finder does (10 §5.1). Not while a removal runs: what it is moving could be deleted for good.
     public func confirmEmptyTrash() {
         guard emptyTrashRequested, !isEmptyingTrash else { return }
         emptyTrashRequested = false
+        guard !removalBusy else { return }
         isEmptyingTrash = true
         let emptier = emptier
         emptyTask = Task { [weak self] in
@@ -821,8 +832,11 @@ extension AppModel {
         return .refused(why, path: ids.count > 1 ? Scope.tilde(path, home: home) : nil)
     }
 
-    /// Nothing is removed while a run is going or on last-known numbers; nil when neither is so.
-    private var busyNotice: TrashNotice? {
+    /// Nothing is removed while Finder empties the Trash (from the confirmation on, as the event may be sent at any
+    /// moment), while a run is going or on last-known numbers; nil when none is so.
+    public var busyNotice: TrashNotice? {
+        if isEmptyingTrash { return .waitForEmptying }
+        if duplicatesPhase == .comparing { return isStopping ? .waitForCompareStop : .waitForCompare }
         if isStopping { return .waitForStop }
         return isRunning || isLastKnown ? .waitForScan : nil
     }
@@ -842,7 +856,8 @@ extension AppModel {
         removalRequest = RemovalRequest(origin: .map, plan: RemovalPlan(selected: items))
     }
 
-    /// Clean… is offered: something is checked, nothing runs and the numbers are current (09 §5.3).
+    /// Clean… is offered: something is checked, nothing runs, the numbers are current (09 §5.3) and Finder is not
+    /// emptying the Trash.
     public var canClean: Bool { busyNotice == nil && selectedCount > 0 }
 
     /// Clean… for the Cleanup tab's checked rows.
@@ -867,7 +882,7 @@ extension AppModel {
     }
 
     /// Clean or Move to Trash was pressed: only `Cleanup.executeReporting` removes anything (09 §9.4). Refused when a
-    /// run started under the confirmation, or left last-known numbers (09 §9.7).
+    /// run started under the confirmation or left last-known numbers (09 §9.7), and while Finder empties the Trash.
     public func confirmRemoval() {
         guard let request = removalRequest, !removalBusy else { return }
         removalRequest = nil

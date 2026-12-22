@@ -139,7 +139,11 @@ private final class SmallFinder: DuplicateFinder {
         m.refresh()
         m.requestCleanup()
         #expect(m.removalRequest == nil && s.gate.count(.update) == updates)
+        // The notice speaks of what runs.
+        let folder = try #require(m.view?.node(at: s.home.path("Movies")))
+        #expect(m.trashNotice(for: [folder]) == .waitForCompare)
         m.stop()
+        #expect(m.trashNotice(for: [folder]) == .waitForCompareStop)
         await m.finished()
         #expect(m.duplicatesPhase == .stopped && m.duplicateGroups.isEmpty)
         #expect(!m.isRunning && !m.canStop && !m.isStopping)

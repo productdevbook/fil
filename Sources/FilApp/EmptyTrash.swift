@@ -111,7 +111,7 @@ struct EmptyTrashAlerts: ViewModifier {
         }
         let second = String(
             localized:
-                "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil.",
+                "Emptying takes as long as the file system needs, about half a minute per million files. Finder does it in the background; you can keep using Fil, but it moves and cleans nothing until Finder is done.",
             bundle: .module)
         return first + "\n\n" + second
     }

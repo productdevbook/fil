@@ -14,6 +14,13 @@ enum Words {
                     "Wait until the scan has finished; Fil never moves items on numbers that may be out of date.",
                 bundle: .module)
         case .waitForStop: String(localized: "Wait until the scan has stopped.", bundle: .module)
+        case .waitForCompare: String(localized: "Wait until the files have been compared.", bundle: .module)
+        case .waitForCompareStop: String(localized: "Wait until the comparison has stopped.", bundle: .module)
+        case .waitForEmptying:
+            String(
+                localized:
+                    "Wait until Finder has emptied the Trash; an item moved there now could be deleted for good.",
+                bundle: .module)
         case .refused(let why, let path):
             path.map { String(localized: "\($0): \(text(why))", bundle: .module) } ?? text(why)
         }
