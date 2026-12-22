@@ -175,7 +175,7 @@ only from the large-file table (50 MiB or more), through `makeFile` (§12.2).
 
 ### 4.2 Claims
 
-- **[Exists]** Rules run in the order of §3.4. A path claimed by an earlier rule, or any path below it, is not
+- **[Exists]** Rules run in the order of §6. A path claimed by an earlier rule, or any path below it, is not
   reported again (`isClaimed`, `Model.swift:244`). Example: `~/Library/Caches/Homebrew` is reported by
   `homebrew-cache`, not again by `app-caches`.
 - **[Exists]** A folder that contains a claimed candidate is not reported as a removable candidate itself
@@ -423,8 +423,8 @@ custom npm cache folder outside the hidden tool homes of §12.6.3.
 #### 6.7.3 Custom locations are careful
 
 - **[Exists]** (`Rules.swift:369-385`) A tool-reported candidate is **custom** when its resolved path is neither equal
-  to nor below the default candidate path of the same tool and line (§6.7.1), or when that default is itself a
-  symlink. Below counts as default because Yarn and pnpm report a versioned subfolder (`Library/Caches/Yarn/v6`,
+  to nor below the default candidate path of the same tool and line (§6.7.1), or when a component of that default
+  is a symlink. Below counts as default because Yarn and pnpm report a versioned subfolder (`Library/Caches/Yarn/v6`,
   `Library/pnpm/store/v10`). A custom candidate gets safety `careful` and note `customCacheLocation(tool:)`, in both
   `homebrew-cache` and `pkg-caches`, for trash and command removals. The fixed Cargo, Gradle and CocoaPods paths are
   never custom. The code cannot tell an env var from a config file; both move the cache and both are treated the same.
@@ -867,7 +867,7 @@ looked up on disk.
   200 paths, at most 4 queries at a time, 3 s each, through `CommandRunner`. Environment: `GIT_OPTIONAL_LOCKS=0`;
   `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the four `GIT_*_PATHSPECS` variables removed. Pathspecs match in
   any letter case (§13.1). A match with any tracked file below it is dropped. A match that is itself a repository, a
-  worktree or a submodule is dropped without a question.
+  worktree or a submodule is dropped whatever git answers.
 - Fail safe: git failing or timing out drops every match of that repository and adds
   `git ls-files in ~/<repo>: <reason>; its build folders are not listed`; git missing drops all matches inside
   repositories with one line, `git not found; build folders inside repositories are not listed`. `git` comes from
@@ -998,13 +998,14 @@ Android Studio downloads them again when needed."
 - SDK: `~/Library/Android/sdk` only. Images: tree nodes at exactly `system-images/<api>/<tag>/<abi>` whose folder
   has a `source.properties` or `package.xml` file (`lstat`).
 - In use: the union of `image.sysdir.<n>` values (any `n`) in `config.ini` of every AVD folder: each child `*.avd` of
-  an AVD root or of its `gradle-managed` folder, and each folder an `*.ini` file there names with `path=` or
-  `path.rel=`. AVD roots: `~/.android/avd` and the folders of the environment (§13.6). Values trimmed, trailing `/`
-  dropped; relative to the SDK; an absolute value counts only below the SDK. An image is in use when a value equals
+  an AVD root or of its `gradle-managed` folder, and each folder an `*.ini` file directly in the root names with
+  `path=` or, without it, `path.rel=`. AVD roots: `~/.android/avd` and the folders of the environment (§13.6). Values
+  trimmed, trailing `/` dropped; relative to the SDK; an absolute value counts only below the SDK. An image is in use when a value equals
   its path or lies below or above it. These small files are read directly, not through the scan tree; the emulator
   folders themselves are never candidates (D22).
-- Fail safe: an AVD folder without a readable `config.ini`, a `config.ini` without any `image.sysdir.<n>`, or an AVD
-  root that cannot be read (the default one too) → no image is reported.
+- Fail safe: an AVD folder without a readable `config.ini`, a `config.ini` that names no image inside the SDK, an
+  `*.ini` file that is unreadable or names no folder, or an AVD root that cannot be read (the default one too) → no
+  image is reported.
 - Note `androidSystemImage(name: "<api> <tag> <abi>")`, text `<name>, no emulator uses it`. Safety `review`.
   Removal Trash (not `sdkmanager --uninstall`: no Java, and it can be put back; the SDK manager finds packages by
   their folders). On the owner's Mac: `android-37.0 android-wear-signed arm64-v8a`, 2.3 GB.
@@ -1099,10 +1100,10 @@ other groups. `compare` blocks the calling thread until it ends.
 
 #### 12.10.3 Compare: content
 
-1. Largest files first. Four `Thread`s with quality of service `.utility` and one 4 MiB page-aligned buffer each. Each
-   thread sets for itself (`IOPOL_SCOPE_THREAD`, nothing for the process): disk policy `IOPOL_UTILITY`; access-time
-   updates off (else a compare would hide the files from `large-old-files`, which uses the access time, for 180 days);
-   materialization of cloud files off. When the last cannot be set, the thread reads nothing: `unreadable(ENOTSUP)`.
+1. Largest files first. Four `Thread`s with quality of service `.utility` and one page-aligned buffer each (64 KiB in
+   step 3, 4 MiB in step 4). Each thread sets for itself (`IOPOL_SCOPE_THREAD`, nothing for the process): disk
+   policy `IOPOL_UTILITY`; access-time updates off (else a compare would hide the files from `large-old-files`,
+   which uses the access time, for 180 days); materialization of cloud files off. When the last cannot be set, the thread reads nothing: `unreadable(ENOTSUP)`.
    `light`: one thread, `.background`, `IOPOL_THROTTLE`.
 2. Open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` (a path that became a FIFO must not block), then one
    `fgetattrlist`: a regular file that is no placeholder, whose stamp equals the plan's with a generation other than 0.
@@ -1177,20 +1178,20 @@ called between reads.
 
 | Case | Result |
 |---|---|
-| two and three plain copies | one group; the other copies offered |
+| three plain copies | one group; the other copies offered |
 | same size, one byte different in the middle; different first bytes | no group |
 | all files clones of each other; a hard-link pair alone | not read, no group |
 | clone pair or hard-link pair plus an independent copy | the pair stays, the independent copy is offered |
 | clone partly rewritten, contents equal | not offered (`sharesData`) |
 | sparse and dense, compressed and plain | found; the freed bytes are the allocated ones |
 | unreadable; written, truncated or mapped for writing during the read; placeholder flag set by the seam | skipped with the reason; the placeholder is never read |
-| replaced by a FIFO during the read | the move is refused; a new run ignores it |
+| replaced by a FIFO during the read | the move is refused; a new compare skips it as `changed` |
 | each row of the table in §12.10.5 | as stated; when refused, the fake `Trasher` is not called |
 | keep order of §12.10.4 with 1 and with 4 readers | the same result |
 | `candidates(moving:)` with every file | nil |
-| cancel during a read | `CancellationError` within one read, nothing moved |
-| access times of all compared files; `getiopolicy_np` at process scope | unchanged |
-| `Rules.all`; the files a rule run opens | no `duplicates`; none of the large files |
+| cancel during a read | `CancellationError` before the next read, no result |
+| access times of all compared files; `getiopolicy_np` at process and thread scope of the caller | unchanged |
+| `Rules.all`; `Rules.reservedPackIds` | no `duplicates`; it is reserved |
 
 ### 12.11 Rule order and ids after M10
 

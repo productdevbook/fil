@@ -36,7 +36,7 @@ reviewer reads in the pack file.
 
 ### 2.2 Example
 
-`rules/packs/discord.json`:
+`rules/packs/discord.json` (here with an example handle in `maintainers`):
 
 ```json
 {
@@ -261,7 +261,8 @@ settings or backups.
 
 1. **Inside:** no pattern and no matched path is at or below an excluded subtree, has a denied component or a
    component with a package suffix. At lint time a pattern with `*` is also refused when it *can* name a denied
-   folder; a component that ends in `*` is left to the run-time check for package names.
+   folder; a component that is only `*` is left to the run-time check, and so is one that ends in `*` for package
+   names.
 2. **Around:** no pattern and no matched folder is an ancestor of an excluded subtree. At lint time two components
    meet when some name matches both (`*` in either). At run time the descendants of the match are also walked in the
    scan tree: a `.git` folder or file, `.ssh`, `.gnupg` or a package below refuses every kind; another denied name
@@ -745,7 +746,7 @@ documentation or source; it may join its pack once that is done (evidence and ex
 
 | Path or pack | Why it is left out | Offered by another rule? |
 |---|---|---|
-| `App Support/Firefox/Crash Reports/submitted` (`firefox`) | unverified | no |
+| `App Support/Firefox/Crash Reports/submitted` (`firefox`), and the same folder for `zen`, `librewolf`, `floorp` | unverified | no |
 | `Logs/Microsoft/Teams` (`teams`) | unverified | `logs`, without attribution |
 | `Caches/com.google.SoftwareUpdate` (`chrome`) | unverified | `app-caches`, without attribution |
 | `pdm`, `hatch`, `google-drive`, `apple-system` | unverified or no source | `app-caches` for what is in `Library/Caches` |
@@ -755,6 +756,9 @@ documentation or source; it may join its pack once that is done (evidence and ex
 | `pre-commit`, cargo `git/checkouts`, pub `git` outside `git/cache` | they hold `.git` and are never listed (§12 question 11) | no |
 | `Library/Unity` | no allowed root (§12 question 9) | no |
 | Podcasts episodes | Apple group container, outside `Library/Caches` (§12 question 10) | no |
+| An update folder of Zoom (`zoom`) | unverified; the plan named no path | only if it is in `Library/Caches` (`app-caches`) |
+| `.ShipIt` folders of `kiro` and `vscodium` | unverified | `app-caches`, without attribution |
+| Caches in `App Support/Blackmagic Design/DaVinci Resolve` (`davinci-resolve`) | unverified; `CacheClip` is in `Movies` or where the user chose, out of reach | no |
 | `Library/Developer/Xcode/Products` | the Organizer's data | no |
 | Adobe Team Projects cache | may hold edits that were not shared | no |
 
