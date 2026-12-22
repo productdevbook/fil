@@ -109,7 +109,7 @@ Each entry:
 | --- | --- | --- |
 | `id` | yes | unique in the pack; `fil clean <pack>/<entry>` selects it |
 | `title` | yes | `{ "en", "tr"? }`, 2–60 characters, what the row says ("Web cache") |
-| `description` | no | `{ "en", "tr"? }`, up to 300 characters: more detail about the entry. Checked by lint; no command and no view of the app shows it yet |
+| `description` | no | `{ "en", "tr"? }`, up to 300 characters: more detail about the entry. `fil rules list --long` and `--json` show the English text; Fil.app shows it when the pointer rests on a row |
 | `kind` | yes | one of the kinds below |
 | `safety` | yes | `safe`, `review` or `careful`; not below the kind's floor |
 | `match` | no | `folder` (default) or `file` (a file of 50 MiB or more; kinds `installers`, `models`, `offline-media` only) |
