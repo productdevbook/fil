@@ -4448,6 +4448,38 @@
           }
         }
       }
+    },
+    "Skipped: another run is moving duplicates in your home folder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped: another run is moving duplicates in your home folder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atlandı: başka bir işlem ev klasörünüzdeki yinelenen dosyaları taşıyor"
+          }
+        }
+      }
+    },
+    "Not touched: duplicates are not removed together with other items" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not touched: duplicates are not removed together with other items"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokunulmadı: yinelenen dosyalar diğer öğelerle birlikte kaldırılmaz"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

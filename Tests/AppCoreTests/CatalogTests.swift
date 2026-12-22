@@ -95,6 +95,8 @@ import Testing
             "%@ failed: %@", "Interrupted; the command was stopped", "snapshot not used: %@",
             "snapshot has uncertain bytes", "Results from %@ · updating after cleanup…",
             "Skipped: the copy that would stay changed or is gone", "same content as %@",
+            "Skipped: another run is moving duplicates in your home folder",
+            "Not touched: duplicates are not removed together with other items",
         ] {
             let p = try #require(pair(strings, key), "\(key)")
             #expect(p.en == key && p.tr != p.en, "\(key)")

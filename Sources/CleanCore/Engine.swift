@@ -201,6 +201,10 @@ public enum Cleanup {
         case keptCopyChanged
         /// A duplicate: it became a clone of another file, so moving it frees nothing.
         case sharesData
+        /// A run that held duplicates and other items: nothing of it was touched.
+        case mixedRun
+        /// A duplicate: another run was moving duplicates in this home for too long; not touched.
+        case duplicatesBusy
         /// The system's own, already localized, description.
         case system(String)
 
@@ -214,6 +218,8 @@ public enum Cleanup {
             case .interrupted: "interrupted; the command was stopped"
             case .keptCopyChanged: "the copy that would stay changed or is gone; skipped"
             case .sharesData: "it now shares its data with another file; moving it frees nothing; skipped"
+            case .mixedRun: "duplicates are not removed together with other items; nothing was touched"
+            case .duplicatesBusy: "another run is moving duplicates in this home; skipped"
             case .system(let text): text
             }
         }
@@ -286,20 +292,14 @@ public enum Cleanup {
     /// A copy that `Duplicates` found, or one that claims to be.
     private static func isDuplicate(_ c: Candidate) -> Bool { c.duplicate != nil || c.ruleId == Duplicates.ruleId }
 
-    /// The outcome of every item of a run that mixes duplicates with other items.
-    static let mixedRun = Failure.system("duplicates are not removed together with other items; nothing was touched")
-
-    /// The outcome of a copy when another run held the lock of `lockDuplicates` too long.
-    static let otherRun = Failure.system("another run is moving duplicates in this home; skipped")
-
     /// Takes the lock (`flock` on the home folder, nothing is written) that every run, also of another process, holds
     /// from the check of a kept copy until its duplicate has moved. Without it two runs that keep each other's file
     /// could both pass the check and move the last two copies. Closing the descriptor releases it. Nil when the calling
-    /// task is cancelled or the lock is not free within 30 s.
-    private static func lockDuplicates(home: String) async -> Int32? {
+    /// task is cancelled or the lock is not free within `wait`.
+    private static func lockDuplicates(home: String, wait: Duration) async -> Int32? {
         let fd = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { return nil }
-        let deadline = ContinuousClock.now + .seconds(30)
+        let deadline = ContinuousClock.now + wait
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
             guard errno == EWOULDBLOCK || errno == EINTR, ContinuousClock.now < deadline,
                 (try? await Task.sleep(for: .milliseconds(10))) != nil
@@ -307,6 +307,11 @@ public enum Cleanup {
                 close(fd)
                 return nil
             }
+        }
+        // The lock may become free right when the task is cancelled.
+        if Task.isCancelled {
+            close(fd)
+            return nil
         }
         return fd
     }
@@ -316,11 +321,12 @@ public enum Cleanup {
     /// `onResult` is called once per item, in order, as soon as its outcome is known and before the next item starts;
     /// it runs on the task that calls this function, so it should only hand the outcome over.
     /// Duplicates run only by themselves: when `items` holds them and anything else, every item fails and nothing is
-    /// touched.
+    /// touched. A duplicate waits up to `lockTimeout` for another run that moves duplicates in the same home.
     public static func executeReporting(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
         removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory(),
+        lockTimeout: Duration = .seconds(30),
         onResult: (@Sendable (Candidate, Outcome) -> Void)? = nil
     )
         async -> (results: [(Candidate, Outcome)], stoppedEarly: Bool)
@@ -335,7 +341,7 @@ public enum Cleanup {
         // The folder that holds a kept copy could follow the moved copy into the Trash in the same run.
         let copies = items.filter(isDuplicate).count
         if copies > 0 && copies < items.count {
-            for c in items { report(c, .failed(mixedRun)) }
+            for c in items { report(c, .failed(.mixedRun)) }
             return (results, false)
         }
         var ran: [[String]: Outcome] = [:]
@@ -387,10 +393,10 @@ public enum Cleanup {
                 var lock: Int32 = -1
                 defer { if lock >= 0 { close(lock) } }
                 if isDuplicate(c) {
-                    guard let held = await lockDuplicates(home: home) else {
+                    guard let held = await lockDuplicates(home: home, wait: lockTimeout) else {
                         // Cancelled while waiting: untouched, like the items after it.
                         if Task.isCancelled { stoppedEarly = true; break items }
-                        report(c, .failed(otherRun))
+                        report(c, .failed(.duplicatesBusy))
                         continue
                     }
                     lock = held

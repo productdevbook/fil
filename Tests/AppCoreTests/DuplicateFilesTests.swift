@@ -252,6 +252,24 @@ private final class SmallFinder: DuplicateFinder {
         #expect(m.duplicateChoice.isEmpty)
     }
 
+    @Test func aFileThatAnotherRunKeptFromMovingStaysInItsGroup() async throws {
+        let s = try Setup("dup-busy")
+        defer { s.remove() }
+        let m = s.model
+        await s.open()
+        await s.find()
+        let group = try #require(m.duplicateGroups.first)
+        m.toggleDuplicate(group.files[1].id)
+        let copy = try #require(group.candidates(choice: m.duplicateChoice)?.first)
+        for why in [Cleanup.Failure.duplicatesBusy, .mixedRun, .system("x")] {
+            m.updateDuplicates(after: [(copy, .failed(why))])
+            #expect(m.duplicateGroups.first?.files.map(\.id) == group.files.map(\.id))
+            #expect(m.duplicateChoice == [copy.id])
+        }
+        m.updateDuplicates(after: [(copy, .failed(.sharesData))])
+        #expect(m.duplicateGroups.first?.files.contains { $0.id == copy.id } == false)
+    }
+
     @Test func aRefreshOrAnotherRemovalDropsTheResults() async throws {
         let s = try Setup("dup-refresh")
         defer { s.remove() }

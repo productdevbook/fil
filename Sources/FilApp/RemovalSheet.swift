@@ -301,6 +301,12 @@ private struct OutcomeLine: View {
                 String(
                     localized: "Skipped: it now shares its data with another file, so moving it frees nothing",
                     bundle: .module)
+            case .mixedRun:
+                String(
+                    localized: "Not touched: duplicates are not removed together with other items", bundle: .module)
+            case .duplicatesBusy:
+                String(
+                    localized: "Skipped: another run is moving duplicates in your home folder", bundle: .module)
             case .system(let text): text
             }
         }

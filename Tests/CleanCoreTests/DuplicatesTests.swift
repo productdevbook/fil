@@ -677,6 +677,27 @@ struct DuplicateRecheckTests {
         #expect(!f.exists("a") && f.exists("bb") && trash.movedItems.count == 1)
     }
 
+    @Test("a copy fails, untouched, when another run keeps the lock too long")
+    func busyLock() async throws {
+        let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
+        defer { f.remove(); trashDir.remove() }
+        let content = random(3 * mib)
+        for n in ["a", "bb"] { try f.put(n, content) }
+        let copy = try #require(try f.find().groups.first?.candidates(moving: ["duplicates:bb"]))
+        let trash = FakeTrasher(trashDir: trashDir.root)
+        // What another run holds: `flock` counts per open file, also inside one process.
+        let fd = open(f.root, O_RDONLY | O_DIRECTORY)
+        defer { close(fd) }
+        try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        let busy = await Cleanup.executeReporting(
+            copy, home: f.root, trasher: trash, lockTimeout: .milliseconds(50))
+        guard case .failed(.duplicatesBusy)? = busy.results.first?.1 else { Issue.record("\(busy)"); return }
+        #expect(!busy.stoppedEarly && f.exists("bb") && trash.movedItems.isEmpty)
+        try #require(flock(fd, LOCK_UN) == 0)
+        let free = await Cleanup.execute(copy, home: f.root, trasher: trash)
+        guard case .trashed? = free.first?.1 else { Issue.record("\(free)"); return }
+    }
+
     @Test("a run that holds duplicates and anything else touches nothing, whatever the order")
     func mixedRun() async throws {
         let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
@@ -702,7 +723,7 @@ struct DuplicateRecheckTests {
             #expect(!r.stoppedEarly && r.results.map(\.0.id) == items.map(\.id))
             #expect(seen.withLock { $0 } == items.map(\.id))
             for (_, outcome) in r.results {
-                guard case .failed(Cleanup.mixedRun) = outcome else { Issue.record("\(outcome)"); continue }
+                guard case .failed(.mixedRun) = outcome else { Issue.record("\(outcome)"); continue }
             }
         }
         #expect(trash.movedItems.isEmpty && f.exists("Files/a") && f.exists("kept/a"))

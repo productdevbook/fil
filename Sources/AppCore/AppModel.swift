@@ -1030,14 +1030,15 @@ extension AppModel {
 
     /// After the section's own removal: what moved leaves its group, and so does a file that is no longer known to be
     /// a copy, the kept one included. Files the system could not move stay.
-    private func updateDuplicates(after results: [(Candidate, Cleanup.Outcome)]) {
+    func updateDuplicates(after results: [(Candidate, Cleanup.Outcome)]) {
         var gone: Set<String> = []
         for (c, outcome) in results {
             switch outcome {
             case .failed(.keptCopyChanged):
                 let kept = duplicateGroups.lazy.flatMap(\.files).first { $0.path == c.duplicate?.keptPath }
                 if let kept { gone.insert(kept.id) }
-            case .failed(.system): break
+            // Nothing was found out about the file: it stays in its group.
+            case .failed(.system), .failed(.duplicatesBusy), .failed(.mixedRun): break
             default: gone.insert(c.id)
             }
         }
