@@ -7,14 +7,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-The first scan after upgrading is one full scan, because the snapshot records which folders held files with more than
-one link (snapshot mode bit 4).
+The first scan after upgrading is one full scan: snapshot format 7 records which folders hold files with more than one
+link, and an older snapshot is not read.
 
 ### Added
 
-- Duplicate large files: files of 50 MiB or more with the same content are found on request by reading them
-  completely. One copy of each always stays, clones and hard links are never offered as duplicates, and both files are
-  checked again right before a copy goes to the Trash (#80).
+- Duplicate large files: files of 50 MiB or more with the same content are found on request by reading them on this
+  Mac. One copy of each always stays, clones and hard links are never offered as duplicates, and both files are checked
+  again right before a copy goes to the Trash (#80).
 - `fil dupes [<id>...]` lists duplicate files and moves the named copies to the Trash, as a dry run unless you pass
   `--yes`; Ctrl-C stops the comparison, and two runs at the same time never move the last copy (#104).
 - Fil.app has a Duplicate files section in the Cleanup tab with its own button and confirmation (#105).
@@ -28,28 +28,39 @@ one link (snapshot mode bit 4).
   shown commands quote arguments that a shell would read differently (#104).
 - Fil.app shows each removal's outcome as it happens, has the rule and safety in the Disk Map's hover bar, shows
   "updating after cleanup…", and translates more of its own messages (#105).
+- When macOS asks for access to a folder or volume, Fil.app's text says that Find Duplicates, and only when you choose
+  it, reads the contents of large files (#105).
 - `fil rules list --long` shows each pack entry's description, and `--json` has it (#104).
-- An evidence URL in a rule pack may have up to 500 characters; the pack guide says "app names" for `appNames` and
-  gives the minimum depth of hidden folders (#103).
-- A release is refused before signing when the tag is not on `main` or does not match the version, or when the
-  changelog section is missing; a rejected notarization prints Apple's log; the tap is never moved back to an older
-  version (#106).
-- `SECURITY.md` covers Fil.app (#106).
+- An evidence URL in a rule pack may have up to 500 characters; the pack guide says that `appNames` are names of running
+  apps and gives the minimum depth of shared hidden folders (#103).
+- The manual page and `fil scan --help` say that the growth of a file under 50 MiB that is held open may be seen only
+  after it is closed (#100).
+- A release is refused before signing when the tag is not on `main` or does not match the version, when the changelog
+  section is missing, or when the format or rule pack lint fails; a rejected notarization prints Apple's log. A recovery
+  run of the Homebrew cask refuses a version older than the published one, and an unchanged cask is not pushed (#106).
+- Contributors sign the CLA through CLA Assistant instead of a comment (#108).
+- `SECURITY.md` covers Fil.app, the rule packs and the released archives (#106).
 
 ### Fixed
 
 - An incremental update kept counting a file whose last hard link was deleted, missed a large file that grew while it
-  stayed open, could count a hard-linked new file twice, left old clone and hard-link figures on the remaining copy,
+  stayed open, could count a new hard-linked file twice, left old clone and hard-link figures on the remaining copy,
   and missed changes in folders whose name starts with a combining character (#100).
 - A replaced root folder is now noticed and scanned in full; a folder that was unreadable is read again once it opens;
-  a damaged snapshot gives a full scan instead of a crash; an older scan no longer overwrites a newer snapshot; a
-  mounted volume inside the root no longer makes every update rewrite the snapshot (#101).
-- Cleanup no longer offers build folders that git tracks after a case-only rename or through another rule, package
-  caches that are in use, or Android system images used by an AVD in another folder, and the `docker` rule works only
-  with an engine on this Mac (#102).
+  a snapshot with damaged sizes gives a full scan instead of a crash; two runs at the same time no longer leave a
+  snapshot that skips changes; a mounted volume inside the root no longer makes every update rewrite the snapshot (#101).
+- Cleanup no longer offers build folders that hold files tracked by git after a case-only rename, through another rule
+  or below a folder whose name starts with a combining character, build folders that are a git worktree or repository of
+  their own, package caches that are in use, large files inside document packages, or Android system images used by an
+  AVD in another folder (#102, #80, #104).
+- The `docker` rule works only with an engine on this Mac, and prunes only that engine's builder (#102).
 - Checkboxes in Fil.app keep your choices across a refresh (#102).
+- Ctrl-C at the very end of the scan phase stops `fil list` and `fil clean`; it could be lost, and `--yes` went on
+  (#104).
 - Fil.app no longer lets a removal and a scan overlap, offers no cleaning on last-known sizes, keeps Empty Trash off
   while the Trash is measured, and measures it less often (#105).
+- Fil.app moves and cleans nothing while Finder empties the Trash, because an item moved there then could be deleted for
+  good (#105).
 
 ## [0.7.1] - 2026-12-17
 
