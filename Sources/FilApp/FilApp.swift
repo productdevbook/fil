@@ -44,14 +44,14 @@ struct FilCommands: Commands {
                 Text("Refresh", bundle: .module)
             }
             .keyboardShortcut("r")
-            .disabled(model.isRunning)
+            .disabled(!model.canScan)
             Button {
                 model.rescan()
             } label: {
                 Text("Rescan", bundle: .module)
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(model.isRunning)
+            .disabled(!model.canScan)
         }
         CommandGroup(after: .toolbar) {
             Button {

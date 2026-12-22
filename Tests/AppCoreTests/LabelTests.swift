@@ -43,6 +43,17 @@ import Testing
         #expect(
             StatusLine.make(state: running, progress: p, allocated: false)
                 == .scanning(files: 10, dirs: 0, bytes: 0, reason: nil))
+        let again = SessionState(view: nil, phase: .scanning(reason: .uncertainBytes))
+        #expect(
+            StatusLine.make(state: again, progress: p, allocated: false)
+                == .scanning(files: 10, dirs: 0, bytes: 0, reason: .uncertainBytes))
+        // The update after a removal says so, and counts as a run.
+        let after = SessionState(view: nil, phase: .updatingAfterCleanup)
+        guard case .lastKnownUpdatingAfterCleanup = StatusLine.make(state: after, progress: p, allocated: false) else {
+            Issue.record("not after cleanup")
+            return
+        }
+        #expect(after.isRunning)
         let failed = SessionState(view: nil, phase: .failed(message: "boom"))
         #expect(StatusLine.make(state: failed, progress: p, allocated: false) == .failed(message: "boom"))
     }

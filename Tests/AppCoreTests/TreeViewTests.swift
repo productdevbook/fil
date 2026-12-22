@@ -71,4 +71,24 @@ import TestSupport
         #expect(view.safety(of: 1) == .safe)
         #expect(view.safety(of: 0) == nil)
     }
+
+    /// The hover bar names the rule (09 §7.4): the folder's own, or that of the folder its colour comes from.
+    @Test func aColouredFolderKnowsItsRule() {
+        func node(_ parent: Int32, _ name: String) -> DirNode { DirNode(parent: parent, name: name) }
+        let nodes = [node(-1, "/r"), node(0, "a"), node(1, "b"), node(0, "c")]
+        func c(_ rule: String, _ path: String, _ safety: Safety, _ removal: Removal = .trash) -> Candidate {
+            Candidate(id: rule + path, ruleId: rule, path: path, bytes: 1, safety: safety, removal: removal)
+        }
+        let view = TreeView(
+            rootPath: "/r", rootDev: 1, scanStart: 0, fullScanStart: nil, nodes: nodes, currency: .current, safety: [:]
+        ).colouring([
+            c("app-caches", "/r/a", .safe), c("docker", "/r/a", .review), c("logs", "/r/a", .safe),
+            c("trash", "/r/c", .safe, .none),
+        ])
+        // The most careful candidate gives the colour and the title.
+        #expect(view.safety(of: 1) == .review && view.ruleId(covering: 1) == "docker")
+        #expect(view.safety(of: 2) == nil && view.ruleId(covering: 2) == "docker")
+        #expect(view.ruleId(covering: 0) == nil && view.ruleId(covering: 3) == nil)
+        #expect(view.with(currency: .lastKnown).ruleId(covering: 1) == "docker")
+    }
 }

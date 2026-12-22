@@ -19,8 +19,6 @@ enum Format {
         return f.string(fromByteCount: n)
     }
 
-    static func count(_ n: Int64) -> String { n.formatted(.number) }
-
     static func percent(_ share: Double) -> String { share.formatted(.percent.precision(.fractionLength(0))) }
 
     static func duration(_ d: Duration) -> String {

@@ -177,9 +177,8 @@ private struct HoverBar: View {
 
     private func fileText(_ view: TreeView) -> String? {
         switch tile.kind {
-        case .folder(let id): String(localized: "\(Format.count(view.totalFiles(of: id))) files", bundle: .module)
-        case .files:
-            String(localized: "\(Format.count(view.ownFiles(of: tile.owner))) files", bundle: .module)
+        case .folder(let id): String(localized: "\(view.totalFiles(of: id)) files", bundle: .module)
+        case .files: String(localized: "\(view.ownFiles(of: tile.owner)) files", bundle: .module)
         case .rest: nil
         }
     }
@@ -193,7 +192,12 @@ private struct HoverBar: View {
                 return (String(localized: "read in part: size too low", bundle: .module), .orange)
             }
         }
-        return tile.safety.map { ($0.phrase, $0.tint) }
+        guard let safety = tile.safety else { return nil }
+        // The colour of a tile is its own candidate's or that of the nearest folder above it, and so is the rule.
+        var id = tile.owner
+        if case .folder(let folder) = tile.kind { id = folder }
+        let rule = view.ruleId(covering: id).map { Words.ruleTitle(id: $0) + " · " } ?? ""
+        return (rule + safety.phrase, safety.tint)
     }
 }
 

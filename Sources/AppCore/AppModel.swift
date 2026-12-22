@@ -45,7 +45,7 @@ public struct RemovalRequest: Sendable, Identifiable {
     public let plan: RemovalPlan
 }
 
-/// A removal that runs or has run: one outcome per item, filled when `executeReporting` returns.
+/// A removal that runs or has run: one outcome per item, filled as `executeReporting` reports them.
 public struct RemovalRun: Sendable, Identifiable {
     public let id = UUID()
     public let origin: RemovalRequest.Origin
@@ -93,6 +93,8 @@ public struct RemovalRun: Sendable, Identifiable {
 public enum TrashNotice: Sendable, Equatable {
     case selectFolder
     case waitForScan
+    /// Stop was pressed and the run has not ended yet (10 §11).
+    case waitForStop
     /// `path` (with `~`) is set when several folders were selected, to name the one that was refused.
     case refused(TrashGuard.Refusal, path: String?)
 
@@ -101,6 +103,7 @@ public enum TrashNotice: Sendable, Equatable {
         case .selectFolder: "Select a folder first."
         case .waitForScan:
             "Wait until the scan has finished; Fil never moves items on numbers that may be out of date."
+        case .waitForStop: "Wait until the scan has stopped."
         case .refused(let why, let path): path.map { "\($0): \(why.reason)" } ?? why.reason
         }
     }
@@ -174,6 +177,11 @@ public final class AppModel {
     @ObservationIgnored private let trashMeasurer: @Sendable ([String]) -> TrashSize
     @ObservationIgnored private var trashTask: Task<Void, Never>?
     @ObservationIgnored private var trashRequested = false
+    /// Modification times of the Trash folders right before the last measurement started.
+    @ObservationIgnored private var trashTimes: [String: Int64] = [:]
+    @ObservationIgnored private let now: @Sendable () -> Date
+    /// A measurement younger than this is not repeated on activation while the Trash folders are unchanged (10 §11).
+    private static let trashMaxAge: TimeInterval = 60
     /// Scan and update jobs (and what follows them) that have not ended: no Trash measurement starts meanwhile.
     @ObservationIgnored private var activeChains = 0
 
@@ -193,6 +201,8 @@ public final class AppModel {
     /// `realpath` of the home folder: what removal is allowed inside.
     public let home: String
     @ObservationIgnored private let trasher: any Trasher
+    /// Runs the tools' removal commands; nil means CleanCore's own runner.
+    @ObservationIgnored private let runner: (any CommandRunner)?
     @ObservationIgnored private let probe: @Sendable () -> FullDiskAccess.Status
     @ObservationIgnored private var tools: ToolQueries?
     @ObservationIgnored private var removalTask: Task<Void, Never>?
@@ -215,13 +225,13 @@ public final class AppModel {
 
     public init(
         scope: Scope = .home, engine: any ScanEngine = SystemEngine(), defaults: UserDefaults = .standard,
-        home: String? = nil, trasher: any Trasher = SystemTrasher(),
+        home: String? = nil, trasher: any Trasher = SystemTrasher(), runner: (any CommandRunner)? = nil,
         probe: @escaping @Sendable () -> FullDiskAccess.Status = AppModel.systemProbe,
         space: @escaping @Sendable (String) -> VolumeSpace? = VolumeSpace.available(at:),
         trashRoots: (@Sendable (String) -> [String])? = nil,
         trashMeasurer: @escaping @Sendable ([String]) -> TrashSize = TrashMeasure.measure(roots:),
         emptier: any TrashEmptier = SystemTrashEmptier(), emptyingRefresh: Duration = .seconds(2),
-        arguments: [String] = CommandLine.arguments
+        now: @escaping @Sendable () -> Date = { Date() }, arguments: [String] = CommandLine.arguments
     ) {
         let homePath = home ?? Scope.homePath
         self.space = space
@@ -233,6 +243,8 @@ public final class AppModel {
         self.trashMeasurer = trashMeasurer
         self.emptier = emptier
         self.emptyingRefresh = emptyingRefresh
+        self.now = now
+        self.runner = runner
         self.probe = probe
         self.lightMode = defaults.bool(forKey: "lightMode")
         self.home = homePath
@@ -266,7 +278,21 @@ public final class AppModel {
     public func appBecameActive() {
         checkAccess()
         refreshSpace()
-        requestTrashMeasure()
+        if trashMayHaveChanged { requestTrashMeasure() }
+    }
+
+    /// Whether an activation measures the Trash (10 §11): the last measurement is older than 60 s, or a Trash folder
+    /// changed since it or cannot be looked at. A folder's time changes when something is moved in or out of it, so a
+    /// Trash emptied in Finder never keeps its old size.
+    private var trashMayHaveChanged: Bool {
+        if !isMeasuringTrash {
+            guard let last = trashMeasuredAt, (0...Self.trashMaxAge).contains(now().timeIntervalSince(last)) else {
+                return true
+            }
+        }
+        let roots = trashRoots(scope.root)
+        let times = TrashLocations.modificationTimes(roots)
+        return times.count < roots.count || times != trashTimes
     }
 
     // MARK: Free space and the Trash
@@ -292,12 +318,13 @@ public final class AppModel {
         trashRequested = false
         isMeasuringTrash = true
         let roots = trashRoots(scope.root)
+        trashTimes = TrashLocations.modificationTimes(roots)
         let measurer = trashMeasurer
         trashTask = Task { [weak self] in
             let size = await Task.detached { measurer(roots) }.value
             guard let self else { return }
             trashSize = size
-            trashMeasuredAt = Date()
+            trashMeasuredAt = now()
             isMeasuringTrash = false
             startTrashMeasure()
         }
@@ -305,10 +332,13 @@ public final class AppModel {
 
     // MARK: Empty Trash through Finder (10 §5)
 
-    /// Empty Trash… is offered: nothing runs and the Trash is not known to be empty.
+    /// Empty Trash… is offered: nothing runs, the Trash has been measured, no newer measurement is on its way (the
+    /// confirmation names the size, 10 §11) and the Trash is not known to be empty.
     public var canEmptyTrash: Bool {
-        guard !isRunning, !scanBusy, !isEmptyingTrash, !emptyTrashRequested else { return false }
-        return trashSize?.display(allocated: sizeMode == .allocated) != .empty
+        guard !isRunning, !scanBusy, !isMeasuringTrash, !trashRequested, !isEmptyingTrash, !emptyTrashRequested,
+            let size = trashSize
+        else { return false }
+        return size.display(allocated: sizeMode == .allocated) != .empty
     }
 
     /// The button: Fil's confirmation comes first and nothing is sent before it is confirmed.
@@ -388,6 +418,9 @@ public final class AppModel {
     public var view: TreeView? { state.view }
     /// A scan, an update, a cleanup scan or a removal is in progress: scopes, Refresh and removal are off.
     public var isRunning: Bool { state.isRunning || cleanupBusy || removalBusy }
+    /// Refresh, Rescan and another scope are offered. Not while a removal waits for its confirmation: what it would
+    /// remove is what the current numbers say (09 §9.7).
+    public var canScan: Bool { !isRunning && removalRequest == nil }
     public var scopeTitle: String { scope.title }
     public var statusLine: StatusLine {
         StatusLine.make(state: state, progress: progress, allocated: sizeMode == .allocated)
@@ -422,9 +455,10 @@ public final class AppModel {
         defaults.set(mode == .allocated ? "allocated" : "onDisk", forKey: "sizeMode")
     }
 
-    /// Opens a scope: load, update or scan (09 §5.1). Ignored while a scan runs (09 §5.4).
+    /// Opens a scope: load, update or scan (09 §5.1). Ignored while a scan runs (09 §5.4) or a removal waits for its
+    /// confirmation (09 §9.7).
     public func open(_ newScope: Scope, forceFull: Bool = false) {
-        guard !isRunning else { return }
+        guard canScan else { return }
         if newScope != scope || sessions[newScope.root] == nil {
             scope = newScope
             state = SessionState()
@@ -442,7 +476,7 @@ public final class AppModel {
 
     /// Tool queries start again on Refresh (09 §9.1).
     private func restartTools() {
-        guard !isRunning else { return }
+        guard canScan else { return }
         tools = Cleanup.startToolQueries(home: home)
     }
 
@@ -502,7 +536,7 @@ public final class AppModel {
         let (stream, continuation) = AsyncStream.makeStream(of: SessionState.self)
         // The first state is "running" at once, so Refresh and the scope menu are off before the session starts.
         state.phase = .scanning(reason: nil)
-        if state.view != nil { state.phase = .updating }
+        if state.view != nil { state.phase = job == .afterRemoval ? .updatingAfterCleanup : .updating }
         runTask = Task { [weak self] in
             let worker = Task.detached {
                 switch job {
@@ -549,8 +583,10 @@ public final class AppModel {
         guard case .current = state.phase else {
             // No new view: the removed folders are still in the last-known one, but the marks were for the update.
             if job == .afterRemoval { removedPaths = [] }
-            // The home folder has no current tree now, so the tab has nothing it may list.
-            if session.rootPath == home { invalidateCleanup() }
+            // The home folder has no current tree now, or the tab still lists what was just removed: it has nothing it
+            // may list. In another scope no scan of the home folder starts by itself; the user may just have pressed
+            // Stop (09 §9.7).
+            if job == .afterRemoval || session.rootPath == home { invalidateCleanup() }
             return
         }
         removedPaths = []
@@ -578,7 +614,7 @@ public final class AppModel {
 
     /// Cleanup tab, Try Again: the home folder's scan runs again, and then the rules.
     public func retryCleanup() {
-        guard !isRunning, cleanupPhase == .failed else { return }
+        guard canScan, cleanupPhase == .failed else { return }
         cleanupPhase = .scanning
         if scope.root != home {
             cleanupTask = Task { [weak self] in
@@ -752,9 +788,15 @@ extension AppModel {
     public func trashNotice(for ids: Set<Int32>) -> TrashNotice? {
         let ids = ids.filter { $0 >= 0 }
         guard let v = view, !ids.isEmpty else { return .selectFolder }
-        if isRunning || isLastKnown { return .waitForScan }
+        if let busy = busyNotice { return busy }
         guard let (path, why) = MapRemoval.refusal(of: ids, in: v, shown: shown, home: home) else { return nil }
         return .refused(why, path: ids.count > 1 ? Scope.tilde(path, home: home) : nil)
+    }
+
+    /// Nothing is removed while a run is going or on last-known numbers; nil when neither is so.
+    private var busyNotice: TrashNotice? {
+        if isStopping { return .waitForStop }
+        return isRunning || isLastKnown ? .waitForScan : nil
     }
 
     /// `trashNotice` in English.
@@ -772,9 +814,12 @@ extension AppModel {
         removalRequest = RemovalRequest(origin: .map, plan: RemovalPlan(selected: items))
     }
 
+    /// Clean… is offered: something is checked, nothing runs and the numbers are current (09 §5.3).
+    public var canClean: Bool { busyNotice == nil && selectedCount > 0 }
+
     /// Clean… for the Cleanup tab's checked rows.
     public func requestCleanup() {
-        guard !isRunning else { return }
+        guard busyNotice == nil else { return }
         let plan = RemovalPlan(selected: cleanupSelection.selected(in: candidates))
         guard !plan.isEmpty else { return }
         removalRequest = RemovalRequest(origin: .cleanup, plan: plan)
@@ -790,15 +835,29 @@ extension AppModel {
         cleanupPhase == .ready ? candidates.filter(\.isActionable).reduce(0) { $0 + $1.bytes } : nil
     }
 
-    /// Clean or Move to Trash was pressed: only `Cleanup.executeReporting` removes anything (09 §9.4).
+    /// Clean or Move to Trash was pressed: only `Cleanup.executeReporting` removes anything (09 §9.4). Refused when a
+    /// run started under the confirmation, or left last-known numbers (09 §9.7).
     public func confirmRemoval() {
         guard let request = removalRequest, !removalBusy else { return }
         removalRequest = nil
+        if let busy = busyNotice {
+            notice = busy
+            return
+        }
         removalRun = RemovalRun(origin: request.origin, plan: request.plan)
         removalBusy = true
-        let (items, home, trasher) = (request.plan.items, home, trasher)
+        let (items, home, trasher, runner) = (request.plan.items, home, trasher, runner)
         removalTask = Task { [weak self] in
-            let report = await Cleanup.executeReporting(items, home: home, trasher: trasher)
+            let (arrived, continuation) = AsyncStream.makeStream(of: (id: String, outcome: Cleanup.Outcome).self)
+            // A task of its own: Stop cancels the removal, not the rows of what was done until then.
+            let rows = Task { [weak self] in
+                for await item in arrived { self?.removalRun?.outcomes[item.id] = item.outcome }
+            }
+            let report = await Cleanup.executeReporting(items, home: home, trasher: trasher, runner: runner) {
+                continuation.yield(($0.id, $1))
+            }
+            continuation.finish()
+            await rows.value
             self?.finishRemoval(report.results, stoppedEarly: report.stoppedEarly)
         }
     }

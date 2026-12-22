@@ -54,7 +54,7 @@ struct ContentView: View {
                     }
                 }
                 .help(Text("Look for changes since the last scan", bundle: .module))
-                .disabled(model.isRunning)
+                .disabled(!model.canScan)
                 Button {
                     model.rescan()
                 } label: {
@@ -65,7 +65,7 @@ struct ContentView: View {
                     }
                 }
                 .help(Text("Scan everything again", bundle: .module))
-                .disabled(model.isRunning)
+                .disabled(!model.canScan)
                 Picker(selection: sizeMode) {
                     Text("On Disk", bundle: .module).tag(SizeChoice.onDisk)
                     Text("Allocated", bundle: .module).tag(SizeChoice.allocated)
@@ -121,7 +121,7 @@ struct ContentView: View {
                         Text("Choose Folder…", bundle: .module)
                     }
                 }
-                .disabled(model.isRunning)
+                .disabled(!model.canScan)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if case .failed(let message) = model.state.phase {
@@ -298,7 +298,7 @@ struct ScopeMenu: View {
         } label: {
             Label(model.scopeTitle, systemImage: "internaldrive")
         }
-        .disabled(model.isRunning)
+        .disabled(!model.canScan)
         .help(model.scope.root)
     }
 }

@@ -29,6 +29,17 @@ public enum TrashLocations {
         return roots
     }
 
+    /// `lstat`'s modification time of each root, in ns; a root that cannot be read has none (10 §11).
+    public static func modificationTimes(_ roots: [String]) -> [String: Int64] {
+        var times: [String: Int64] = [:]
+        for root in roots {
+            var st = stat()
+            guard lstat(root, &st) == 0 else { continue }
+            times[root] = Int64(st.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_mtimespec.tv_nsec)
+        }
+        return times
+    }
+
     /// The volume of a path: its mount folder (`volumeURLKey`) and `lstat`'s device.
     public static let systemVolumeOf: @Sendable (String) -> VolumeIdentity? = { path in
         var st = stat()

@@ -278,6 +278,8 @@ private struct OutcomeLine: View {
         case .nothingToDo: ""
         case .failed(let why):
             switch why {
+            case .pathChanged where candidate.isFile:
+                String(localized: "Skipped: the file changed since the scan", bundle: .module)
             case .pathChanged: String(localized: "Skipped: the folder changed since the scan", bundle: .module)
             case .movedOtherItem(let url):
                 String(
@@ -287,7 +289,15 @@ private struct OutcomeLine: View {
                 String(
                     localized: "Moved to the Trash, but macOS did not say where; check the Trash", bundle: .module)
             case .timedOut(let seconds): String(localized: "Stopped after \(seconds) s", bundle: .module)
-            case .commandFailed, .interrupted, .keptCopyChanged, .sharesData: why.description
+            case .commandFailed(let tool, let reason):
+                String(localized: "\(tool) failed: \(reason)", bundle: .module)
+            case .interrupted: String(localized: "Interrupted; the command was stopped", bundle: .module)
+            case .keptCopyChanged:
+                String(localized: "Skipped: the copy that would stay changed or is gone", bundle: .module)
+            case .sharesData:
+                String(
+                    localized: "Skipped: it now shares its data with another file, so moving it frees nothing",
+                    bundle: .module)
             case .system(let text): text
             }
         }

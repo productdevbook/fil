@@ -99,7 +99,11 @@ struct EmptyTrashAlerts: ViewModifier {
                 localized:
                     "Finder removes everything in the Trash for good, at least \(Format.bytes(n)), including items you put there yourself. This cannot be undone.",
                 bundle: .module)
-        default:
+        case .empty, nil:
+            // Not offered then; the Trash may have been emptied elsewhere while this shows.
+            first = String(
+                localized: "Finder removes everything in the Trash for good. This cannot be undone.", bundle: .module)
+        case .unknown:
             first = String(
                 localized:
                     "Fil cannot see inside the Trash without Full Disk Access; Finder removes everything in it for good. This cannot be undone.",
