@@ -39,7 +39,7 @@ public enum CleanupPhase: Sendable, Equatable {
 
 /// A removal waiting for the user's "Move to Trash" or "Clean" (09 §8.3, §9.3).
 public struct RemovalRequest: Sendable, Identifiable {
-    public enum Origin: Sendable { case map, cleanup }
+    public enum Origin: Sendable { case map, cleanup, duplicates }
     public let id = UUID()
     public let origin: Origin
     public let plan: RemovalPlan
@@ -138,6 +138,14 @@ public final class AppModel {
     public private(set) var skippedCommands: [String] = []
     public private(set) var cleanupPhase = CleanupPhase.scanning
     public var cleanupSelection = CleanupSelection()
+    // Duplicate files (09 §9.6)
+    public private(set) var duplicatesPhase = DuplicatesPhase.idle
+    public private(set) var duplicateGroups: [DuplicateSet] = []
+    /// Files the last compare could not take part of: changed, unreadable or only in the cloud.
+    public private(set) var duplicatesSkipped = 0
+    public private(set) var duplicateProgress = DuplicateProgressSnapshot()
+    /// Ids of the files checked for moving; nothing is preselected.
+    public private(set) var duplicateChoice: Set<String> = []
     // Removal (09 §8, §9)
     public internal(set) var removalRequest: RemovalRequest?
     public private(set) var removalRun: RemovalRun?
@@ -197,6 +205,8 @@ public final class AppModel {
     @ObservationIgnored private let emptier: any TrashEmptier
     @ObservationIgnored private let emptyingRefresh: Duration
     @ObservationIgnored private var emptyTask: Task<Void, Never>?
+    /// Finder emptied the Trash while something ran or waited for a confirmation: the shown tree still holds it.
+    @ObservationIgnored private var emptiedTrashIsShown = false
 
     /// `realpath` of the home folder: what removal is allowed inside.
     public let home: String
@@ -207,6 +217,8 @@ public final class AppModel {
     @ObservationIgnored private var tools: ToolQueries?
     @ObservationIgnored private var removalTask: Task<Void, Never>?
     @ObservationIgnored private var cleanupTask: Task<Void, Never>?
+    @ObservationIgnored private var duplicatesTask: Task<Void, Never>?
+    @ObservationIgnored private let duplicateFinder: any DuplicateFinder
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let engine: any ScanEngine
@@ -231,6 +243,7 @@ public final class AppModel {
         trashRoots: (@Sendable (String) -> [String])? = nil,
         trashMeasurer: @escaping @Sendable ([String]) -> TrashSize = TrashMeasure.measure(roots:),
         emptier: any TrashEmptier = SystemTrashEmptier(), emptyingRefresh: Duration = .seconds(2),
+        duplicateFinder: any DuplicateFinder = SystemDuplicateFinder(),
         now: @escaping @Sendable () -> Date = { Date() }, arguments: [String] = CommandLine.arguments
     ) {
         let homePath = home ?? Scope.homePath
@@ -245,6 +258,7 @@ public final class AppModel {
         self.emptyingRefresh = emptyingRefresh
         self.now = now
         self.runner = runner
+        self.duplicateFinder = duplicateFinder
         self.probe = probe
         self.lightMode = defaults.bool(forKey: "lightMode")
         self.home = homePath
@@ -391,12 +405,20 @@ public final class AppModel {
     private func finishEmptying() {
         isEmptyingTrash = false
         refreshSpace()
+        emptiedTrashIsShown = true
+        updateEmptiedTrash()
+        requestTrashMeasure()
+    }
+
+    /// The update after emptying. It never overlaps another run or an open confirmation; it follows when they end.
+    private func updateEmptiedTrash() {
+        guard emptiedTrashIsShown, canScan, activeChains == 0 else { return }
+        emptiedTrashIsShown = false
         if case .current = state.phase, state.view != nil,
             trashRoots(scope.root).contains(where: { Self.contains(scope.root, $0) })
         {
             run(session(for: scope.root), job: .afterRemoval)
         }
-        requestTrashMeasure()
     }
 
     private static func contains(_ root: String, _ path: String) -> Bool {
@@ -416,8 +438,8 @@ public final class AppModel {
     // MARK: State the views read
 
     public var view: TreeView? { state.view }
-    /// A scan, an update, a cleanup scan or a removal is in progress: scopes, Refresh and removal are off.
-    public var isRunning: Bool { state.isRunning || cleanupBusy || removalBusy }
+    /// A scan, an update, a cleanup scan, a compare or a removal is in progress: scopes, Refresh and removal are off.
+    public var isRunning: Bool { state.isRunning || cleanupBusy || removalBusy || duplicatesPhase == .comparing }
     /// Refresh, Rescan and another scope are offered. Not while a removal waits for its confirmation: what it would
     /// remove is what the current numbers say (09 §9.7).
     public var canScan: Bool { !isRunning && removalRequest == nil }
@@ -502,10 +524,11 @@ public final class AppModel {
         isStopping = runningTokens.contains { $0.isCancelled }
     }
 
-    /// Waits for the running scan, cleanup scan and removal to finish (tests).
+    /// Waits for the running scan, cleanup scan, compare and removal to finish (tests).
     public func finished() async {
         await runTask?.value
         await cleanupTask?.value
+        await duplicatesTask?.value
         await removalTask?.value
         await emptyTask?.value
         await runTask?.value
@@ -527,7 +550,11 @@ public final class AppModel {
 
     private func run(_ session: ScanSession, forceFull: Bool) { run(session, job: .open(forceFull: forceFull)) }
 
-    private func run(_ session: ScanSession, job: Job) {
+    /// `keepsDuplicates`: this is the update after the duplicate section's own removal, the only run that does not
+    /// drop its results (09 §9.6).
+    private func run(_ session: ScanSession, job: Job, keepsDuplicates: Bool = false) {
+        if !keepsDuplicates { dropDuplicates() }
+        emptiedTrashIsShown = false
         let live = ScanProgress()
         let light = lightMode
         runIsLight = light
@@ -573,6 +600,7 @@ public final class AppModel {
         if activeChains == 0 {
             refreshSpace()
             requestTrashMeasure()
+            updateEmptiedTrash()
         }
     }
 
@@ -608,6 +636,7 @@ public final class AppModel {
     private func invalidateCleanup() {
         candidates = []
         skippedCommands = []
+        dropDuplicates()
         cleanupSelection.update(candidates: [])
         cleanupPhase = .failed
     }
@@ -646,6 +675,7 @@ public final class AppModel {
         let light = lightMode
         let hs = session(for: home)
         if scope.root != home, let homeJob {
+            if homeJob != .afterRemoval { dropDuplicates() }
             let token = beginJob()
             await Task.detached {
                 switch homeJob {
@@ -825,7 +855,10 @@ extension AppModel {
         removalRequest = RemovalRequest(origin: .cleanup, plan: plan)
     }
 
-    public func cancelRequest() { removalRequest = nil }
+    public func cancelRequest() {
+        removalRequest = nil
+        updateEmptiedTrash()
+    }
 
     /// Cleanup tab: the bytes of the checked rows.
     public var selectedBytes: Int64 { cleanupSelection.totalBytes(in: candidates) }
@@ -876,6 +909,8 @@ extension AppModel {
         removalRun?.isFinished = true
         removalBusy = false
         refreshSpace()
+        let ofDuplicates = removalRun?.origin == .duplicates
+        if ofDuplicates { updateDuplicates(after: results) }
         var changed = false
         for (c, outcome) in results {
             switch outcome {
@@ -894,7 +929,11 @@ extension AppModel {
         }
         selection = []
         // The update comes next; until it publishes a new view the removed folders are drawn as removed.
-        if changed { run(session(for: scope.root), job: .afterRemoval) }
+        if changed {
+            run(session(for: scope.root), job: .afterRemoval, keepsDuplicates: ofDuplicates)
+        } else {
+            updateEmptiedTrash()
+        }
         // The Trash grew by what moved; while the update runs the request waits for it (10 §4.4).
         requestTrashMeasure()
     }
@@ -905,5 +944,117 @@ extension AppModel {
         tab = .diskMap
         shown = parent
         selection = [node]
+    }
+}
+
+// MARK: Duplicate files (09 §9.6)
+
+extension AppModel {
+    /// Find Duplicates is offered: the home folder has a current tree and its cleanup list, and nothing runs. Not while
+    /// Finder empties the Trash either: the update after it would drop the result.
+    public var canFindDuplicates: Bool { cleanupPhase == .ready && canScan && !isLastKnown && !isEmptyingTrash }
+
+    /// Find Duplicates: picks the files on the home session, which owns the tree, then reads them on a queue of their
+    /// own. A job like a scan: Stop reaches it, and the Trash is not measured meanwhile.
+    public func findDuplicates() {
+        guard canFindDuplicates else { return }
+        dropDuplicates()
+        duplicatesPhase = .comparing
+        let live = DuplicateProgress()
+        let light = lightMode
+        let token = beginJob()
+        activeChains += 1
+        let (session, finder, listed) = (session(for: home), duplicateFinder, candidates)
+        duplicatesTask = Task { [weak self] in
+            let ticker = Task { [weak self] in
+                while !Task.isCancelled {
+                    self?.duplicateProgress = DuplicateProgressSnapshot(live)
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            var found: Duplicates.Result?
+            if let plan = await session.duplicatePlan(listed: listed, finder: finder), !token.isCancelled {
+                found = await finder.compareOnQueue(plan, light: light, progress: live, cancel: token)
+            }
+            ticker.cancel()
+            guard let self else { return }
+            // A Stop that came after the last read counts too: the user has given the result up.
+            if let found, !token.isCancelled {
+                duplicateGroups = found.groups.map { DuplicateSet($0) }
+                duplicatesSkipped = found.skipped.count
+                duplicatesPhase = .ready
+            } else {
+                duplicatesPhase = .stopped
+            }
+            endJob(token)
+            // Nothing on disk changed; only what was asked for meanwhile is measured.
+            activeChains -= 1
+            startTrashMeasure()
+        }
+    }
+
+    /// Checks or unchecks a file. The last unchecked file of a group stays unchecked.
+    public func toggleDuplicate(_ id: String) {
+        for group in duplicateGroups {
+            guard let file = group.files.first(where: { $0.id == id }) else { continue }
+            guard group.canToggle(file, choice: duplicateChoice) else { return }
+            if duplicateChoice.remove(id) == nil { duplicateChoice.insert(id) }
+            return
+        }
+    }
+
+    /// What moving the checked files frees, once the Trash is emptied.
+    public var duplicateBytes: Int64 {
+        duplicateGroups.reduce(0) { sum, group in
+            sum + group.files.reduce(0) { duplicateChoice.contains($1.id) ? $0 + $1.bytes : $0 }
+        }
+    }
+
+    /// The section's own Move to Trash… is offered.
+    public var canMoveDuplicates: Bool { busyNotice == nil && removalRequest == nil && !duplicateChoice.isEmpty }
+
+    /// Move to Trash… of the section: the checked files only, never together with the tab's other items, so a folder
+    /// that holds a kept copy cannot go in the same run.
+    public func requestDuplicateRemoval() {
+        guard canMoveDuplicates else { return }
+        var items: [Candidate] = []
+        for group in duplicateGroups {
+            guard let chosen = group.candidates(choice: duplicateChoice) else { return }
+            items += chosen
+        }
+        let plan = RemovalPlan(selected: items)
+        guard !plan.isEmpty else { return }
+        removalRequest = RemovalRequest(origin: .duplicates, plan: plan)
+    }
+
+    /// After the section's own removal: what moved leaves its group, and so does a file that is no longer known to be
+    /// a copy, the kept one included. Files the system could not move stay.
+    private func updateDuplicates(after results: [(Candidate, Cleanup.Outcome)]) {
+        var gone: Set<String> = []
+        for (c, outcome) in results {
+            switch outcome {
+            case .failed(.keptCopyChanged):
+                let kept = duplicateGroups.lazy.flatMap(\.files).first { $0.path == c.duplicate?.keptPath }
+                if let kept { gone.insert(kept.id) }
+            case .failed(.system): break
+            default: gone.insert(c.id)
+            }
+        }
+        duplicateGroups = duplicateGroups.compactMap { $0.without(gone) }
+        let left = Set(duplicateGroups.lazy.flatMap(\.files).map(\.id))
+        duplicateChoice.formIntersection(left)
+        // Without the copy that was to stay every file of a group could be checked.
+        for group in duplicateGroups where group.kept(choice: duplicateChoice) == nil {
+            duplicateChoice.subtract(group.files.map(\.id))
+        }
+    }
+
+    private func dropDuplicates() {
+        guard duplicatesPhase != .idle else { return }
+        duplicatesPhase = .idle
+        duplicateGroups = []
+        duplicateChoice = []
+        duplicatesSkipped = 0
+        duplicateProgress = DuplicateProgressSnapshot()
     }
 }

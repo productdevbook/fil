@@ -257,6 +257,14 @@ public actor ScanSession {
         return scan
     }
 
+    /// The files of the current tree worth comparing (09 §9.6), from their attributes only; nil while there is no
+    /// current tree. `listed` is what the last cleanup scan found.
+    public func duplicatePlan(listed: [Candidate], finder: any DuplicateFinder = SystemDuplicateFinder())
+        -> Duplicates.Plan?
+    {
+        current.map { finder.plan(tree: $0, home: rootPath, listed: listed) }
+    }
+
     /// The displayed view coloured by `candidates` (a new view of the same nodes); nil when nothing is displayed.
     public func colour(_ found: [Candidate]) -> TreeView? {
         candidates = found

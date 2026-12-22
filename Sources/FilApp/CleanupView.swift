@@ -32,9 +32,6 @@ struct CleanupView: View {
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.candidates.isEmpty {
-                Text("Nothing to clean up.", bundle: .module).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list
             }
@@ -62,6 +59,9 @@ struct CleanupView: View {
 
     private var list: some View {
         List {
+            if model.candidates.isEmpty {
+                Text("Nothing to clean up.", bundle: .module).foregroundStyle(.secondary)
+            }
             ForEach(CleanupList.sections(model.candidates)) { section in
                 Section {
                     ForEach(section.groups) { group in
@@ -90,6 +90,7 @@ struct CleanupView: View {
                     }
                 }
             }
+            DuplicatesSection(model: model)
         }
         .listStyle(.inset)
     }

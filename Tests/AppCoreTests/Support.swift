@@ -76,9 +76,20 @@ final class GateEngine: ScanEngine {
     }
 
     let directory: URL
+    /// Threshold of the scan's large-file table; nil keeps ScanCore's.
+    let largeFileMin: Int64?
     private let state = Mutex(State())
 
-    init(directory: URL) { self.directory = directory }
+    init(directory: URL, largeFileMin: Int64? = nil) {
+        self.directory = directory
+        self.largeFileMin = largeFileMin
+    }
+
+    private func adjusted(_ options: ScanOptions) -> ScanOptions {
+        var options = options
+        if let largeFileMin { options.largeFileMin = largeFileMin }
+        return options
+    }
 
     var system: SystemEngine { SystemEngine(snapshotDirectory: directory) }
 
@@ -118,17 +129,17 @@ final class GateEngine: ScanEngine {
 
     func load(rootPath: String, options: ScanOptions) -> Result<DiskTree, Snapshot.LoadFailure> {
         bump(.load)
-        return system.load(rootPath: rootPath, options: options)
+        return system.load(rootPath: rootPath, options: adjusted(options))
     }
     func update(_ tree: DiskTree, options: ScanOptions, cancel: CancelToken) -> Result<UpdateReport, UpdateFailure> {
         bump(.update)
         if waitForToken(cancel, held: \.holdUpdate) { return .failure(.cancelled) }
-        return system.update(tree, options: options, cancel: cancel)
+        return system.update(tree, options: adjusted(options), cancel: cancel)
     }
     func scan(rootPath: String, options: ScanOptions, progress: ScanProgress, cancel: CancelToken) throws -> DiskTree {
         bump(.scan)
         if waitForToken(cancel, held: \.holdScan) { throw CancellationError() }
-        return try system.scan(rootPath: rootPath, options: options, progress: progress, cancel: cancel)
+        return try system.scan(rootPath: rootPath, options: adjusted(options), progress: progress, cancel: cancel)
     }
     func advance(_ tree: DiskTree) -> Bool {
         bump(.advance)

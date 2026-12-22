@@ -160,6 +160,37 @@ private final class FakeEmptier: TrashEmptier {
         #expect(!m.canEmptyTrash)
     }
 
+    /// No run starts under a confirmation (09 §9.7): the update after emptying waits until it is closed.
+    @Test func theUpdateAfterEmptyingWaitsForAnOpenConfirmation() async throws {
+        let f = try fixture("empty-overlap")
+        defer { f.remove() }
+        let dir = try snapshotDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fake = FakeEmptier()
+        let engine = TestEngine(directory: dir)
+        let m = try model(f, fake, engine: engine)
+        m.open(.folder(f.path("home")))
+        await m.finished()
+        let updates = engine.updates.value
+        fake.hold(true)
+        m.requestEmptyTrash()
+        m.confirmEmptyTrash()
+        #expect(!m.canFindDuplicates)
+        for _ in 0..<500 where fake.emptyCalls == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        let work = try #require(m.view?.node(at: f.path("home/work")))
+        m.requestTrash([work])
+        #expect(m.removalRequest != nil)
+        try f.remove("home/.Trash/old.bin")
+        fake.hold(false)
+        await m.finished()
+        #expect(!m.isEmptyingTrash && !m.isRunning && m.removalRequest != nil)
+        #expect(engine.updates.value == updates)
+        m.cancelRequest()
+        await m.finished()
+        #expect(engine.updates.value == updates + 1)
+        #expect(m.view?.totalFiles(of: 0) == 1)
+    }
+
     @Test func aReplyErrorIsShownAndTheTrashIsMeasuredAgain() async throws {
         let f = try fixture("empty-error")
         defer { f.remove() }
