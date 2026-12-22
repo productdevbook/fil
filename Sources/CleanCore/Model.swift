@@ -338,11 +338,11 @@ public final class RuleContext: @unchecked Sendable {
 
     /// Whether a folder between home and `path` is a package; a file inside belongs to the document.
     private func isInPackage(_ path: String) -> Bool {
-        var folder = path
-        while let slash = folder.lastIndex(of: "/") {
-            folder = String(folder[..<slash])
-            guard folder.count > home.count else { return false }
-            if Rules.isPackage(folder) { return true }
+        var path = path[...]
+        while let folder = PathBytes.parent(path) {
+            guard folder.utf8.count > home.utf8.count else { return false }
+            if Rules.isPackage(String(folder)) { return true }
+            path = folder
         }
         return false
     }

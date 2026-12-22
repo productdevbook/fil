@@ -48,7 +48,7 @@ public struct DuplicateGroup: Sendable, Identifiable {
     /// `stays` and an id of another group give no candidate.
     public func candidates(moving ids: Set<String>) -> [Candidate]? {
         guard let kept = files.first(where: { !ids.contains($0.id) }) else { return nil }
-        let keptName = String(kept.path.dropFirst(home.count + 1))
+        let keptName = PathBytes.relative(kept.path, to: home).map(String.init) ?? kept.path
         return files.filter { ids.contains($0.id) && $0.stays == nil }.map { f in
             Candidate(
                 id: f.id, ruleId: Duplicates.ruleId, path: f.path, bytes: f.bytes, safety: .review,
@@ -150,7 +150,7 @@ public enum Duplicates {
 extension Duplicates {
     /// Folders below which nothing is compared, besides `Rules.excludedSubtrees`: the media folders of Music and TV,
     /// whose libraries refer to the files, and Go's module cache, which no rule lists while it is in use.
-    static let excludedFolders = ["music/music/", "music/itunes/", "movies/tv/", "go/pkg/mod/"]
+    static let excludedFolders = ["music/music", "music/itunes", "movies/tv", "go/pkg/mod"]
 
     /// The files worth comparing, from their attributes only. `listed` are the candidates of `Cleanup.scan`: nothing
     /// below a folder that is offered already is looked at. With `onlySizesOf` (file ids) only the files as large as
@@ -172,7 +172,7 @@ extension Duplicates {
             let name = relative.lowercased()
             return f.logical > 0 && !Rules.isExcluded(relative: relative)
                 && !Rules.vmSuffixes.contains { name.hasSuffix($0) }
-                && !excludedFolders.contains { name.hasPrefix($0) }
+                && !excludedFolders.contains { PathBytes.isInside(name, $0) }
                 && !isBelow(offered, home + "/" + relative, home: home)
         }
         var bySize = Dictionary(grouping: records) { $0.file.logical }.filter { $0.value.count > 1 }
@@ -237,10 +237,9 @@ extension Duplicates {
 
     private static func isBelow(_ folders: Set<String>, _ path: String, home: String) -> Bool {
         var p = path[...]
-        while let slash = p.lastIndex(of: "/"), slash > p.startIndex {
-            p = p[..<slash]
-            guard p.utf8.count > home.utf8.count else { return false }
-            if folders.contains(String(p)) { return true }
+        while let folder = PathBytes.parent(p), folder.utf8.count > home.utf8.count {
+            if folders.contains(String(folder)) { return true }
+            p = folder
         }
         return false
     }
@@ -287,7 +286,7 @@ extension Duplicates {
     /// with the shorter path, then byte order. Never depends on the order in which the files were read.
     private static func keptBefore(_ a: Entry, _ b: Entry) -> Bool {
         if (a.stays != nil) != (b.stays != nil) { return a.stays != nil }
-        let inDownloads = (a.relative.hasPrefix("Downloads/"), b.relative.hasPrefix("Downloads/"))
+        let inDownloads = (PathBytes.isInside(a.relative, "Downloads"), PathBytes.isInside(b.relative, "Downloads"))
         if inDownloads.0 != inDownloads.1 { return inDownloads.1 }
         let added = (a.added > 0 ? a.added : .max, b.added > 0 ? b.added : .max)
         if added.0 != added.1 { return added.0 < added.1 }

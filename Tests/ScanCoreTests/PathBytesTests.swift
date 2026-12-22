@@ -18,6 +18,10 @@ struct PathBytesTests {
         #expect(PathBytes.relative("/r/\(name)/\(name)", to: "/r").map(String.init) == "\(name)/\(name)")
         #expect(PathBytes.components("a/\(name)/b") == ["a", Substring(name), "b"])
 
+        #expect(PathBytes.parent("/r/\(name)") == "/r" && PathBytes.isAbsolute("/\(name)"))
+        #expect(PathBytes.isHidden(".\(name)"))
+        #expect(PathBytes.suffix(of: "rule:\(name)", after: "rule:").map(String.init) == name)
+
         #expect(FirmlinkTable.isInside("/r/\(name)", "/r", orEqual: false))
         let table = FirmlinkTable(dataRoot: "/D", links: [.init(source: "/s", target: "t")])
         #expect(table.dataVolumePath("/s/\(name)") == "/D/t/\(name)")
@@ -34,6 +38,9 @@ struct PathBytesTests {
         #expect(PathBytes.components("/a//b/") == ["a", "b"])
         #expect(PathBytes.components("/a//b/", omittingEmpty: false) == ["", "a", "", "b", ""])
         #expect(PathBytes.trimmed("/a//") == "/a" && PathBytes.trimmed("//") == "/")
+        #expect(PathBytes.parent("a/b/c") == "a/b" && PathBytes.parent("/a") == "" && PathBytes.parent("a") == nil)
+        #expect(!PathBytes.isAbsolute("a/b") && !PathBytes.isAbsolute("") && !PathBytes.isHidden("a."))
+        #expect(PathBytes.suffix(of: "rule", after: "rule:") == nil && PathBytes.suffix(of: "a:", after: "a:") == "")
         // A root typed as NFC and a path the disk gives as NFD.
         #expect(PathBytes.relative("/e\u{301}/b/c", to: "/\u{E9}/b") == "c")
         #expect(PathBytes.relative("/e\u{301}b/c", to: "/\u{E9}") == nil)

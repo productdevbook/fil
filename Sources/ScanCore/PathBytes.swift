@@ -3,6 +3,7 @@ import Foundation
 /// Paths compared and split by their UTF-8 bytes. A `Character` can hold a slash and the scalar after it: `/` followed
 /// by a combining mark, a variation selector, a zero-width joiner or a skin-tone modifier is one `Character`, so
 /// `split(separator: "/")` and `hasPrefix(folder + "/")` do not see that slash. File names may start with any of these.
+/// The same holds for the colon of a candidate id and the dot of a hidden name.
 public enum PathBytes {
     private static let slash = UInt8(ascii: "/")
 
@@ -36,6 +37,24 @@ public enum PathBytes {
         let parts = components(path, omittingEmpty: false)
         guard parts.count >= own.count, zip(own, parts).allSatisfy({ $0 == $1 }) else { return nil }
         return path[parts[own.count - 1].endIndex...]
+    }
+
+    /// The part of `path` before its last slash ("" for `/a`); nil when it holds none.
+    public static func parent(_ path: some StringProtocol) -> Substring? {
+        let path = Substring(path)
+        return path.utf8.lastIndex(of: slash).map { path[..<$0] }
+    }
+
+    /// `path` starts with a slash.
+    public static func isAbsolute(_ path: some StringProtocol) -> Bool { path.utf8.first == slash }
+
+    /// `name` starts with a dot.
+    public static func isHidden(_ name: some StringProtocol) -> Bool { name.utf8.first == UInt8(ascii: ".") }
+
+    /// What follows `prefix` in `text`, such as the path in `<rule>:<path>`; nil when `text` does not start with it.
+    public static func suffix(of text: String, after prefix: String) -> Substring? {
+        guard text.utf8.starts(with: prefix.utf8) else { return nil }
+        return Substring(text.utf8.dropFirst(prefix.utf8.count))
     }
 
     /// `path` without trailing slashes (`/` stays).

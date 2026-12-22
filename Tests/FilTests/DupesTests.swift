@@ -147,6 +147,25 @@ import Testing
         #expect(Self.files(home) == before, "nothing moved")
     }
 
+    /// A combining mark right after the colon of the id or the slash of a folder is one `Character` with it.
+    @Test func aNameThatStartsWithACombiningMarkCanBeChosen() throws {
+        let root = try ErrorHandlingTests.tempDir()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let home = root + "/home", snap = root + "/snap"
+        let a = Self.bytes(50 << 20, seed: 4)
+        for name in ["Files/a.bin", "\u{301}a.bin"] { try Self.put(home + "/" + name, a) }
+        for name in ["Files/a.bin", "\u{301}a.bin"] {
+            #expect(isDuplicatesSelector("duplicates:" + name))
+            let r = try cli.run(["dupes", "duplicates:" + name, "--json", "--home", home], snapshotDir: snap)
+            #expect(r.status == 0, "\(r.stderr)")
+            let items = try #require(try Self.json(r.stdout)["items"] as? [[String: Any]])
+            #expect(items.map { $0["id"] as? String } == ["duplicates:" + name])
+            #expect(items.first?["outcome"] as? String == "planned")
+        }
+        let clean = try cli.run(["clean", "duplicates:\u{301}a.bin", "--home", home], snapshotDir: snap)
+        #expect(clean.status == 2 && clean.stderr.contains("use 'fil dupes' for duplicates"), "\(clean.stderr)")
+    }
+
     @Test func aFailedMoveExitsThreeAndAClonedCopyStays() throws {
         let root = try ErrorHandlingTests.tempDir()
         let home = root + "/home", snap = root + "/snap"

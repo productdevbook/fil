@@ -59,7 +59,7 @@ enum UI {
     static func tilde(_ path: String) -> String {
         let home = NSHomeDirectory()
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~/" + path.dropFirst(home.count + 1) : path
+        return PathBytes.relative(path, to: home).map { "~/" + $0 } ?? path
     }
 
     /// Proportional bar of `width` cells using block eighths.

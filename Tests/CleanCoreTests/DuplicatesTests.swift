@@ -125,6 +125,31 @@ struct DuplicatesTests {
         }
     }
 
+    @Test("files whose names start with a joining scalar", arguments: JoiningNameTests.names)
+    func joiningNames(_ name: String) async throws {
+        let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
+        defer { f.remove(); trashDir.remove() }
+        let x = random(3 * mib)
+        try f.put("Downloads/" + name, x)
+        try f.put(name, x)
+        try f.put("Music/Music/" + name, x)
+        // Hidden, and below a folder that is offered already.
+        try f.put(".\(name)/a", x)
+        try f.put("listed/" + name, x)
+        let listed = Candidate(id: "logs:listed", ruleId: "logs", path: f.path("listed"), bytes: 1, safety: .safe)
+        let g = try #require(
+            try Duplicates.compare(f.plan(listed: [listed]), .init(bufferBytes: mib)).groups.first)
+        #expect(g.files.map(\.id) == ["duplicates:" + name, "duplicates:Downloads/" + name])
+        // The file directly in home may be the one that moves.
+        let chosen = try #require(g.candidates(moving: ["duplicates:" + name]))
+        #expect(chosen.first?.note == .duplicate(of: "Downloads/" + name))
+        #expect(g.candidates(moving: ["duplicates:Downloads/" + name])?.first?.note == .duplicate(of: name))
+        let trash = FakeTrasher(trashDir: trashDir.root)
+        let results = await Cleanup.execute(chosen, home: f.root, trasher: trash)
+        guard case .trashed? = results.first?.1 else { Issue.record("\(results)"); return }
+        #expect(!f.exists(name) && f.exists("Downloads/" + name) && trash.movedItems.count == 1)
+    }
+
     @Test("clones of one file are neither read nor reported; an independent copy of them is offered")
     func clones() throws {
         try Fixture.with("home") { f in

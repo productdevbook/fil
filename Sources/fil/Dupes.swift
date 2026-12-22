@@ -26,8 +26,11 @@ private let noDuplicates = "No duplicate files of 50 MB or more."
 
 /// `duplicates`, a file id (`duplicates:<path>`) or a group id (`duplicates#<digest>`).
 func isDuplicatesSelector(_ s: String) -> Bool {
-    s == Duplicates.ruleId || s.hasPrefix(Duplicates.ruleId + ":") || s.hasPrefix(Duplicates.ruleId + "#")
+    s == Duplicates.ruleId || duplicatePath(s) != nil || PathBytes.suffix(of: s, after: Duplicates.ruleId + "#") != nil
 }
+
+/// The path relative to home in a file id; nil for anything else.
+private func duplicatePath(_ id: String) -> Substring? { PathBytes.suffix(of: id, after: Duplicates.ruleId + ":") }
 
 func runDupes(_ arguments: [String]) async throws {
     var args = CommandLineWords(arguments)
@@ -59,7 +62,7 @@ func runDupes(_ arguments: [String]) async throws {
 
     let interrupt = ScanInterrupt()
     t = loaded.clock.now
-    let onlyFiles = !selectors.isEmpty && selectors.allSatisfy { $0.hasPrefix(Duplicates.ruleId + ":") }
+    let onlyFiles = !selectors.isEmpty && selectors.allSatisfy { duplicatePath($0) != nil }
     let plan = Duplicates.plan(
         tree: loaded.tree, home: scan.home, listed: scan.candidates, onlySizesOf: onlyFiles ? Set(selectors) : nil)
     loaded.phase("plan", t, "  (\(plan.files) files, \(human(plan.bytes)))")
@@ -145,8 +148,8 @@ private func chosenDuplicates(
 
 /// Why the file with this id cannot be moved; nil when it can, or when nothing is known about it.
 private func whyNotMovable(_ id: String, in result: Duplicates.Result, home: String) -> String? {
-    guard id.hasPrefix(Duplicates.ruleId + ":") else { return nil }
-    let path = home + "/" + id.dropFirst(Duplicates.ruleId.count + 1)
+    guard let relative = duplicatePath(id) else { return nil }
+    let path = home + "/" + relative
     for f in result.groups.lazy.flatMap(\.files) {
         if f.id == id { return f.stays.map(staysText) }
         // Another hard link or a full clone of a file of the group.

@@ -1,4 +1,5 @@
 import Foundation
+import ScanCore
 
 extension Rules {
     /// What the AVD scan found: the `image.sysdir.<n>` values of every emulator, or why the answer cannot be
@@ -25,9 +26,9 @@ extension Rules {
     private static func sdkRelative(_ value: String, sdk: String) -> String? {
         var v = value
         while v.hasSuffix("/") { v.removeLast() }
-        if v.hasPrefix("/") {
-            guard v.hasPrefix(sdk + "/") else { return nil }
-            v = String(v.dropFirst(sdk.count + 1))
+        if PathBytes.isAbsolute(v) {
+            guard let below = PathBytes.relative(v, to: sdk) else { return nil }
+            v = String(below)
         }
         return v.isEmpty ? nil : v
     }
@@ -66,7 +67,7 @@ extension Rules {
     static func androidImageUse(home: String, sdk: String, extra: [AVDFolder] = []) -> AndroidImageUse {
         for folder in extra {
             // A relative value depends on the folder a tool was started in.
-            guard folder.named.hasPrefix("/"), FileManager.default.fileExists(atPath: folder.named) else {
+            guard PathBytes.isAbsolute(folder.named), FileManager.default.fileExists(atPath: folder.named) else {
                 return .unknown
             }
         }
@@ -99,7 +100,7 @@ extension Rules {
 
     /// An image at `path` (relative to the SDK) is in use when a value equals it or lies below or above it.
     static func androidImageInUse(_ path: String, values: [String]) -> Bool {
-        values.contains { $0 == path || $0.hasPrefix(path + "/") || path.hasPrefix($0 + "/") }
+        values.contains { $0 == path || PathBytes.isInside($0, path) || PathBytes.isInside(path, $0) }
     }
 
     /// Chapter 04 §12.8: `system-images/<api>/<tag>/<abi>` folders of `~/Library/Android/sdk` that no AVD names.
@@ -119,7 +120,7 @@ extension Rules {
                     guard marked else { continue }
                     images.append(
                         (
-                            abi, String(path.dropFirst(sdk.count + 1)),
+                            abi, PathBytes.relative(path, to: sdk).map(String.init) ?? path,
                             "\(ctx.name(of: api)) \(ctx.name(of: tag)) \(ctx.name(of: abi))"
                         ))
                 }

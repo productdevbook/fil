@@ -22,7 +22,7 @@ extension Rules {
     /// Whether a path relative to home starts in a hidden folder or one of `toolHomes`.
     static func isToolHome(relative: String) -> Bool {
         guard let first = PathBytes.components(relative).first else { return false }
-        return first.hasPrefix(".") || toolHomes.contains(String(first))
+        return PathBytes.isHidden(first) || toolHomes.contains(String(first))
     }
 
     /// The kind of project artifact the folder `name` is below a folder with the marker bits `parent` (and the
@@ -210,15 +210,19 @@ extension Rules {
     /// with `PackPattern.foldKey`.
     static func gitPathspecs(_ path: String) -> [String] {
         if path.utf8.allSatisfy({ $0 < 0x80 }) { return [":(icase,literal)" + path] }
-        var glob = ""
-        for c in path {
-            if !c.isASCII {
-                if glob.last != "*" { glob.append("*") }
-            } else {
-                if "*?[]\\".contains(c) { glob.append("\\") }
-                glob.append(c)
+        // Component by component: `*` matches no slash, also not one that a combining mark joins.
+        let glob = PathBytes.components(path).map { name in
+            var glob = ""
+            for c in name {
+                if !c.isASCII {
+                    if glob.last != "*" { glob.append("*") }
+                } else {
+                    if "*?[]\\".contains(c) { glob.append("\\") }
+                    glob.append(c)
+                }
             }
-        }
+            return glob
+        }.joined(separator: "/")
         return [":(icase,glob)" + glob, ":(icase,glob)" + glob + "/**"]
     }
 
@@ -284,8 +288,8 @@ extension Rules {
                     var p = PackPattern.foldKey(String(file))[...]
                     while true {
                         if let nodes = asked[String(p)] { hit.formUnion(nodes) }
-                        guard let slash = p.lastIndex(of: "/") else { break }
-                        p = p[..<slash]
+                        guard let folder = PathBytes.parent(p) else { break }
+                        p = folder
                     }
                 }
                 return .tracked(Array(hit))

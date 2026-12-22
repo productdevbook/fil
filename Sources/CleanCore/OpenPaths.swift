@@ -40,7 +40,7 @@ struct OpenPaths: Sendable {
         func add<T>(_ field: inout T) {
             withUnsafeBytes(of: &field) { raw in
                 let s = String(cString: raw.bindMemory(to: CChar.self).baseAddress!)
-                if s.hasPrefix("/") { found.insert(s) }
+                if PathBytes.isAbsolute(s) { found.insert(s) }
             }
         }
         var dirs = proc_vnodepathinfo()

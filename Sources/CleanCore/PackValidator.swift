@@ -430,7 +430,7 @@ public enum PackValidator {
         for x in syntax { r.error(path, "'\(e)': \(x)") }
         if e.contains("*") { r.error(path, "'\(e)': examples have no wildcards") }
         if mustBeAllowed, syntax.isEmpty,
-            let why = Rules.packExclusion(relative: e.split(separator: "/").map(String.init))
+            let why = Rules.packExclusion(relative: PathBytes.components(e).map(String.init))
         {
             r.error(path, "'\(e)': excluded (\(why)); a match example must be a path a pack may take")
         }
@@ -458,7 +458,7 @@ public enum PackValidator {
     /// A generic rule that already offers the folder with this safety: `app-caches` for `Library/Caches/<x>`,
     /// `app-data-caches` for a Chromium cache folder name.
     static func genericRuleThatFinds(_ pattern: String, safety: Safety) -> String? {
-        let c = pattern.split(separator: "/").map(String.init)
+        let c = PathBytes.components(pattern).map(String.init)
         if c.count == 3, PackPattern.foldKey(c[0]) == "library", PackPattern.foldKey(c[1]) == "caches",
             !c[2].contains("*")
         {
@@ -525,7 +525,7 @@ public enum PackValidator {
             home: root, tree: tree, runningBundleIds: [], isRealHome: false, tools: .start(nil), isInUse: { _ in false }
         )
         let found = RulePacks.run(pack, ctx, options: .examples).candidates
-        func rel(_ c: Candidate) -> String { String(c.path.dropFirst(root.count + 1)) }
+        func rel(_ c: Candidate) -> String { ctx.relative(c.path) }
         for (i, e) in pack.entries.enumerated() {
             for (j, x) in e.matchExamples.enumerated()
             where !found.contains(where: {

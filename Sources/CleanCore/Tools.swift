@@ -231,7 +231,7 @@ enum CacheTools {
     static func parse(_ output: String, for tool: CacheTool) -> [String]? {
         let lines = output.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        guard lines.count == tool.defaults.count, lines.allSatisfy({ $0.hasPrefix("/") }) else { return nil }
+        guard lines.count == tool.defaults.count, lines.allSatisfy(PathBytes.isAbsolute) else { return nil }
         return lines.map { URL(fileURLWithPath: $0).standardized.path }
     }
 
@@ -251,7 +251,7 @@ enum CacheTools {
                     if let e = stored[tool.name], e.key == key, e.isFresh(now: now) {
                         if let paths = e.paths {
                             // A damaged file must not shape the answer: wrong count or relative paths mean defaults.
-                            guard paths.count == tool.defaults.count, paths.allSatisfy({ $0.hasPrefix("/") }) else {
+                            guard paths.count == tool.defaults.count, paths.allSatisfy(PathBytes.isAbsolute) else {
                                 return (tool.name, fallback, nil, nil, nil)
                             }
                             return (tool.name, paths.map { apply(tool, $0) }, exe, nil, e)

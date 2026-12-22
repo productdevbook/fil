@@ -26,7 +26,7 @@ extension Rules {
     /// Gradle's toolchains, daemon logs and wrapper distributions carry a `CACHEDIR.TAG` but are not caches to
     /// clear (chapter 04 §12.9: they stay out): `.gradle/jdks`, `.gradle/daemon`, `.gradle/wrapper`.
     static func isGradleToolFolder(relative: String) -> Bool {
-        let parts = relative.split(separator: "/", omittingEmptySubsequences: true)
+        let parts = PathBytes.components(relative)
         guard parts.count >= 2, parts[0] == ".gradle" else { return false }
         return parts[1] == "jdks" || parts[1] == "daemon" || parts[1] == "wrapper"
     }

@@ -26,7 +26,7 @@ extension Rules {
             }
             guard let dir else { continue }
             let rel = dir.isEmpty ? f.name : dir + "/" + f.name
-            if PathBytes.components(rel).contains(where: { $0.hasPrefix(".") }) { continue }
+            if PathBytes.components(rel).contains(where: PathBytes.isHidden) { continue }
             if PathBytes.isInside(rel, "Library") { continue }
             out.append((f, rel))
         }

@@ -17,13 +17,26 @@ struct JoiningNameTests {
         #expect(Rules.isExcluded(relative: "Library/Parallels/\(name)/a"))
         #expect(Rules.isToolHome(relative: "go/\(name)"))
         #expect(OpenPaths(paths: ["/a/b/\(name)"]).contains("/a/b"))
+        #expect(Rules.isToolHome(relative: ".\(name)/a"))
+        #expect(Rules.isGradleToolFolder(relative: ".gradle/jdks/\(name)"))
+        #expect(Rules.androidImageInUse("system-images", values: ["system-images/\(name)"]))
+        #expect(Rules.androidImageInUse("system-images/\(name)", values: ["system-images"]))
+    }
+
+    @Test("the git query keeps the slash before such a name", arguments: names)
+    func gitQuery(_ name: String) {
+        // Git's `*` matches no slash: without it a tracked folder would be found by no pathspec and be offered.
+        let glob = ":(icase,glob)a/*\(name.last!)/build"
+        #expect(Rules.gitPathspecs("a/\(name)/build") == [glob, glob + "/**"])
+        #expect(Rules.gitPathspecs("a\u{301}/e[b") == [":(icase,glob)*/e\\[b", ":(icase,glob)*/e\\[b/**"])
     }
 
     @Test("a file with such a name is claimed with its folder and re-checked before it is moved", arguments: names)
     func files(_ name: String) throws {
         try Fixture.with("home") { f in
             try f.mkdir("d")
-            for folder in ["/", "/d/"] {
+            try f.mkdir("note.rtfd")
+            for folder in ["/", "/d/", "/note.rtfd/"] {
                 let fd = open(f.root + folder + name, O_WRONLY | O_CREAT, 0o644)
                 try #require(fd >= 0)
                 try #require(ftruncate(fd, 3 << 20) == 0)
@@ -43,6 +56,7 @@ struct JoiningNameTests {
             #expect(c.id == "r:" + name)
             let id = try #require(c.fileID)
             #expect(Cleanup.stillSameItem(path: c.path, home: f.root, homeDev: id.dev, id: id, isFile: true))
+            #expect(make(f.root + "/note.rtfd/" + name) == nil, "inside a package")
             #expect(ctx.node(absolute: f.root + "/d") == ctx.tree.node(at: f.root + "/d"))
             ctx.claim(f.root + "/d", rule: "other")
             #expect(make(f.root + "/d/" + name) == nil, "inside a claimed folder")

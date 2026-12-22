@@ -143,7 +143,7 @@ extension [FirmlinkTable.Alias] {
     var exclusions: [String: Set<String>] {
         var out: [String: Set<String>] = [:]
         for a in self {
-            let slash = a.dataPath.lastIndex(of: "/")!
+            let slash = a.dataPath.utf8.lastIndex(of: UInt8(ascii: "/"))!
             let parent = slash == a.dataPath.startIndex ? "/" : String(a.dataPath[..<slash])
             out[parent, default: []].insert(String(a.dataPath[a.dataPath.index(after: slash)...]))
         }
