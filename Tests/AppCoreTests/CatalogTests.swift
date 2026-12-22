@@ -110,4 +110,26 @@ import Testing
             #expect(p.en == notice.english && p.tr != p.en, "\(notice)")
         }
     }
+
+    /// The reasons macOS shows when it asks for access to a folder: the same text for each, in both languages. They must
+    /// not deny that Find Duplicates reads files.
+    @Test func usageTextsSayWhenFilesAreRead() throws {
+        var folder = URL(fileURLWithPath: #filePath)
+        for _ in 0..<3 { folder.deleteLastPathComponent() }
+        folder.append(path: "packaging/app")
+        func texts(_ file: String) throws -> [String: String] {
+            let data = try Data(contentsOf: folder.appending(path: file))
+            let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            // Not the Apple Events one: it has a text of its own.
+            return try #require(plist)
+                .filter { $0.key.hasSuffix("UsageDescription") && $0.key != "NSAppleEventsUsageDescription" }
+                .compactMapValues { $0 as? String }
+        }
+        let en = try texts("Info.plist.in"), tr = try texts("tr.lproj/InfoPlist.strings")
+        #expect(en.count == 5 && Set(en.keys) == Set(tr.keys))
+        #expect(Set(en.values).count == 1 && Set(tr.values).count == 1)
+        let button = try #require(pair(try catalog(), "Find Duplicates"))
+        #expect(en.values.allSatisfy { $0.contains(button.en) && !$0.contains("never reads") })
+        #expect(tr.values.allSatisfy { $0.contains(button.tr) && !$0.contains("asla okumaz") })
+    }
 }
