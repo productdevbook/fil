@@ -51,6 +51,30 @@ extension ErrorHandlingTests {
         }
     }
 
+    /// A Ctrl-C after the engine's last check point: `list`, `clean` and `dupes` stop there too, so that nothing moves
+    /// after it. The debug fault `sigint-loaded` sends it once the tree is loaded.
+    @Test func interruptedRightAfterTheScanStopsToo() throws {
+        let dir = try Self.tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let root = dir + "/root", snap = dir + "/snap"
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        let fault = ["FIL_TEST_FAULTS": "sigint-loaded"]
+        let runs = [
+            ["list", "--json"], ["clean", "npm-cache", "--yes"], ["dupes"], ["dupes", "duplicates", "--yes"],
+        ]
+        for args in runs {
+            expectInterrupted(try run(args + ["--home", root], snapshotDir: snap, env: fault), "\(args)")
+            #expect(snapshotBytes(snap).isEmpty, "\(args): a snapshot was written")
+        }
+        // The same after an update from a snapshot.
+        #expect(try run(["list", "--home", root], snapshotDir: snap).status == 0)
+        let before = snapshotBytes(snap)
+        for args in runs {
+            expectInterrupted(try run(args + ["--home", root], snapshotDir: snap, env: fault), "\(args)")
+            #expect(snapshotBytes(snap) == before, "\(args): the snapshot changed")
+        }
+    }
+
     @Test func interruptedUpdateKeepsTheOldSnapshotAndDoesNotRescan() throws {
         let dir = try Self.tempDir()
         defer { try? FileManager.default.removeItem(atPath: dir) }

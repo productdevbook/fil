@@ -3,8 +3,8 @@ import Dispatch
 import Foundation
 import ScanCore
 
-/// Ctrl-C during the scan phase of `scan`, `list`, `clean` and `dupes` (chapter 05 §1.5) and while `dupes` compares: the first SIGINT cancels the run's
-/// token and restores the default action, so a second one ends the process at once.
+/// Ctrl-C during the scan phase of `scan`, `list`, `clean` and `dupes` (chapter 05 §1.5) and while `dupes` compares: the
+/// first SIGINT cancels the run's token and restores the default action, so a second one ends the process at once.
 final class ScanInterrupt: @unchecked Sendable {
     let token = CancelToken()
     private let source: any DispatchSourceSignal
@@ -20,6 +20,18 @@ final class ScanInterrupt: @unchecked Sendable {
         source.resume()
         signal(SIGINT, SIG_IGN)
     }
+
+    #if DEBUG
+        /// For tests of the `fil` binary: with the line `fault` in `FIL_TEST_FAULTS` the process sends itself SIGINT and
+        /// waits (at most 10 s) until the handler has run.
+        func sendTestSignal(_ fault: String) {
+            let faults = ProcessInfo.processInfo.environment["FIL_TEST_FAULTS"] ?? ""
+            guard faults.split(separator: "\n").contains(Substring(fault)) else { return }
+            kill(getpid(), SIGINT)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !token.isCancelled, ContinuousClock.now < deadline { usleep(1_000) }
+        }
+    #endif
 
     /// Ends the scan phase: SIGINT has its default action again (`clean --yes` installs its own handler later).
     func finish() {

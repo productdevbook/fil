@@ -79,8 +79,8 @@ func runDupes(_ arguments: [String]) async throws {
     }
     spinner.finish()
     // A Ctrl-C after the last read still ends the run here: nothing may move after it.
-    if interrupt.token.isCancelled { exitInterrupted(nil, "interrupted while comparing; nothing was moved") }
     interrupt.finish()
+    if interrupt.token.isCancelled { exitInterrupted(nil, "interrupted while comparing; nothing was moved") }
     loaded.phase("compare", t, "  (\(result.filesRead) files, \(human(result.bytesRead)) read in full)")
     loaded.phase("total", loaded.start, "")
 
