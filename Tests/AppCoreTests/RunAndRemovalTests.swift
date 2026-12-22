@@ -146,6 +146,22 @@ private final class HoldingRunner: CommandRunner {
         #expect(calls() == before && m.cleanupPhase == .failed && m.candidates.isEmpty)
     }
 
+    @Test func showInDiskMapAlsoShowsTheScannedFolder() async throws {
+        let s = try Setup("run-show")
+        defer { s.remove() }
+        let m = s.model
+        m.open(.folder(s.other.root))
+        await m.finished()
+        m.showInDiskMap(path: s.other.path("apps/big"))
+        #expect(m.selection == [try #require(m.view?.node(at: s.other.path("apps/big")))])
+        #expect(m.shown == m.view?.node(at: s.other.path("apps")))
+        // The folder of a duplicate that lies directly in the scanned one.
+        m.tab = .cleanup
+        await m.finished()
+        m.showInDiskMap(path: s.other.root)
+        #expect(m.tab == .diskMap && m.shown == 0 && m.selection.isEmpty)
+    }
+
     @Test func aFailedUpdateAfterACleaningInAnotherScopeEmptiesTheTab() async throws {
         let s = try Setup("run-fail")
         defer { s.remove() }

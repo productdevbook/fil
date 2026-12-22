@@ -938,12 +938,13 @@ extension AppModel {
         requestTrashMeasure()
     }
 
-    /// Show in Disk Map: the node's parent is shown, the node selected.
+    /// Show in Disk Map: the node's parent is shown, the node selected. The scanned folder itself is just shown.
     public func showInDiskMap(path: String) {
-        guard let v = view, let node = v.node(at: path), let parent = v.parent(of: node) else { return }
+        guard let v = view, let node = v.node(at: path) else { return }
+        let parent = v.parent(of: node)
         tab = .diskMap
-        shown = parent
-        selection = [node]
+        shown = parent ?? node
+        selection = parent == nil ? [] : [node]
     }
 }
 
