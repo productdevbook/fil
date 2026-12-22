@@ -86,7 +86,7 @@ in order:
 |---|---|
 | `events` | events inside the tree, delivered before the barrier |
 | `dirsRead` | directories re-read shallowly |
-| `dirsUnchanged` | of `dirsRead`: read only because they list a skipped mount point or a large file that did not match, and found as they were |
+| `dirsUnchanged` | of `dirsRead`: read only because they list a skipped mount point or a large file that did not match, or by the last-holder pass (section 5.8), and found as they were |
 | `subtreesScanned` | directories walked in full (flagged or new) |
 | `dirsRemoved` | nodes marked dead |
 | `mountChanges` | volumes found mounted on a folder of the tree, plus recorded mount points found unmounted |
@@ -138,8 +138,8 @@ an event: under load such a change can come neither from the log nor live. The *
    with a lower id. The kernel queues it after every earlier change and the stream delivers live events in id order, so
    every earlier change under `root` has been delivered. Its id becomes `barrierId`, the tree's next `eventId`.
 7. The pre-marker must also have come **from the log**. If the stream got it only live, `fetch` replays the log again
-   from the same `since` (a stream that ends at `HistoryDone`) every 50 ms, adding the events, until a replay delivers
-   the pre-marker. None within 2 s → `historyGap`.
+   from the same `since` (a stream that ends at `HistoryDone`) every 50 ms until a replay delivers the pre-marker;
+   only that replay's events are added. None within 2 s → `historyGap`.
 8. Stop, invalidate and release the stream; `queue.sync {}` drains the callback before `events` is read. `defer` removes
    `pre/marker`, `pre`, `barrier` and `barrierDir`.
 
@@ -228,10 +228,10 @@ its subtree.
 - Strict mode: `tree.hardlinks.unattributed` after the reads → `unattributedHardLink(paths:)`.
 - Folders flagged `incomplete` are read again by every update, also without an event (`DiskTree.incompleteDirs`).
 
-**[Exists] (F-070, F-071)** A re-read sets the node's `markers` and `newestModified` from the new listing and
-replaces the directory's `largeFiles` records with the listing's; a rescanned subtree gets them as a full scan does.
-What a large-file record promises after an update: name, sizes, `links`, `cloneID`, `sharesAllBlocks` and `modified` are
-compared with the file on every update (section 5.8), so they equal a full scan's. `accessed` is only as new as the
+**[Exists] (F-070, F-071)** A re-read sets the node's `markers` and `newestModified` from the new listing and replaces
+the directory's `largeFiles` records with the listing's; a rescanned subtree gets them as a full scan does. What a
+large-file record promises after an update: name, `fileID`, sizes, `links`, `cloneID`, `sharesAllBlocks` and `modified`
+are compared with the file on every update (section 5.8), so they equal a full scan's. `accessed` is only as new as the
 folder's last listing: reading a file makes no event, so it is a lower bound.
 
 Result per re-read id:
@@ -340,7 +340,7 @@ modification time, file id, links, sizes, clone id, `EF_SHARES_ALL_BLOCKS`, `CLO
 ### 5.8 Changes FSEvents does not report
 
 **[Exists]** (F-100) macOS sends no event, or sends it late, for the changes below. Every update looks for them itself
-(`apply`, `Incremental.swift:260`; functions at `:683`–`:745`). On 0.7.1 each of them said "up to date" with sizes that
+(`apply`, `Incremental.swift:260`; functions at `:683`–`:748`). On 0.7.1 each of them said "up to date" with sizes that
 `--full` and `du` contradicted.
 
 1. **The last of several links is removed (D62).** `unlink` of the last remaining link of a file that once had more than
@@ -354,10 +354,11 @@ modification time, file id, links, sizes, clone id, `EF_SHARES_ALL_BLOCKS`, `CLO
      before, also when such a folder is back under another name (same `fileID`).
    - Every update calls `lstat` once per watched folder (`movedLinkDirs`, `:683`) and re-reads those whose time differs or
      that cannot be examined. Folders that are `unreadable` in the tree are left out: section 5.9 tries them.
-2. **A large file that changes while it is open, or whose clone or other link goes away (D63).** Events for a growing file
-   come when it is closed; none come when a clone or link elsewhere is removed. Every update compares each large-file
-   record with one `getattrlist` (`changedLargeFileDirs`, `:702`; `FileFacts.matches`: all fields but `accessed`) and
-   re-reads the folder of each that differs: databases, disk images, downloads.
+2. **A large file that changes while it is open, or whose clone or other link goes away (D63).** Events for a growing
+   file come when it is closed; none come when a clone or link elsewhere is removed. Every update compares each
+   large-file record with one `getattrlist` (`changedLargeFileDirs`, `:702`; `FileFacts.matches`: file id, sizes,
+   `modified`, `links`, `cloneID`, `sharesAllBlocks`) and re-reads the folder of each that differs: databases, disk
+   images, downloads.
 3. **A file is left with one holder.** When every other folder of the tree has lost its link to an inode, the folder that
    is left got no event, although its file may be gone, or have one link and be a member of a clone family now. The
    **last-holder pass** (`changedLastHolders`, `:719`) looks at such a folder: one `lstat`; if its time is the recorded one,
@@ -384,10 +385,10 @@ under 50 ms (chapter 01 §12); **not measured** on an idle machine.
 - **Unreadable folders are tried again.** Granting Full Disk Access changes no file and sends no event. Every update calls
   `open` once for each live `unreadable` folder (`DiskTree.unreadableDirs`) and re-reads those that open.
 - **Mount points alone are not a change.** The parents of recorded mount points are re-read on every update, because a
-  swapped volume or a grown volume root leaves no event there. They, and the folders of point 2 above, count towards
-  `treeChanged` only when something in their listing differs (`ListedFacts`: own sizes, flags, facts, mount points,
-  large-file records without `accessed`) or something else asked for them too. So `fil scan /` can be "up to date" and
-  only advance its snapshot.
+  swapped volume or a grown volume root leaves no event there. They, and the folders of points 2 and 3 of section 5.8,
+  count towards `treeChanged` only when something in their listing differs (`ListedFacts`: own sizes, flags, facts,
+  mount points, large-file records without `accessed`) or something else asked for them too. So `fil scan /` can be "up
+  to date" and only advance its snapshot.
 
 ### 5.10 What an update does not see
 
@@ -474,7 +475,7 @@ table), child links (rebuilt lazily), `strictHardlinks`.
   with one 16-byte `pwrite` at offset 13. It returns false, and the caller saves in full, when the tree changed since it
   was loaded or saved, when bytes 0..<9 are not this tree's magic, version and mode byte, or when the event id in the file
   is not `savedEventId`. `rootDev` and `listedUntil` are not rewritten: the older `listedUntil` is then below the new
-  `scanStart`, so the next update has no previous run to vet against, and none is needed: this one read nothing.
+  `scanStart`, so the next update has no previous run to vet against, and none is needed: this one changed nothing.
 - **[Exists]** (F-101) Two processes on one root (e.g. `fil scan ~` and `fil list`): each `save` is atomic, last writer
   wins. `advance` moves only a file that still holds the event id its tree was loaded or saved with, so it never moves
   the id of an older tree that another process saved meanwhile. There is no `flock`: `save` replaces the file by rename,
@@ -505,14 +506,17 @@ The file is `corrupt` when:
   another count than the nodes;
 - node 0's parent is not -1, or node i's parent is not in `0..<i` (no dead nodes, parent before child); any other node id
   (owner, `others`, `original`, mount parent, large file, link folder, raw name) is out of range;
-- a link folder occurs twice or has an unknown flag bit;
-- a large file's name is empty, `.`, `..` or holds a `/`; a mount point's name is empty;
-- a size is negative, or the sizes of one table (or `uncertainBytes`) pass `Int64.max / 2` when added up (F-101): a
-  damaged size must not trap later, where the engine adds sizes. Side effect: a tree whose sparse files have logical
-  sizes of more than 4 EiB together gets a full scan every time.
+- a link folder occurs twice; a link folder or a large file has an unknown flag bit;
+- a large file's name is empty, `.`, `..` or holds a `/`; a mount point's name is empty; a raw name is empty or is the
+  root's;
+- a size or file count is negative, or a sum passes `Int64.max / 2` (F-101): `alloc`, `logical`, file count and
+  `cloneAware`, each over folders, hard links and clone families together; `alloc` and `logical` of the large files on
+  their own; `uncertainBytes`. A damaged size must not trap later, where the engine adds sizes. Side effect: a tree
+  whose sparse files have logical sizes of more than 4 EiB together gets a full scan every time.
 
 Not checked: `volumeUUID`, `eventId`, `scanStart` (the update checks the volume; FSEvents judges the id); invalid UTF-8
-in display names; duplicate folder names; an owner repeated in `others`. `uncertainBytes < 0` is read as 0.
+in display names; duplicate folder names; an owner repeated in `others`; bytes after the end tag. `uncertainBytes < 0`
+is read as 0.
 
 ### 6.5 Versions and rules for changes
 
@@ -521,7 +525,7 @@ in display names; duplicate folder names; an owner repeated in `others`. `uncert
 | Version | Added | Released in |
 |---|---|---|
 | 3, 4, 5 | flags byte; `uncertainBytes`; aliases, `ownCloneAware`, per-link `cloneAware`, clone families | before v0.2.0 |
-| 6 | mode byte, sections, mount points (#5), raw names (#6), stats (#15), one file per mode (#33), folder identities (#49); later mode bits 2 and 3 with folder facts and large files (F-070, F-071) | v0.2.0; the last two in v0.7.0 |
+| 6 | mode byte, sections, mount points (#5), raw names (#6), stats (#15), one file per mode (#33), folder identities (#49); later mode bits 2 and 3 with folder facts and large files (F-070, F-071) | v0.2.0; folder identities in v0.3.0; folder facts and large files in v0.7.0 |
 | 7 | the required link folder section with `listedUntil` (F-100) | v0.8.0 (planned) |
 
 - Upgrading from any older version costs one full scan per root and mode.
@@ -847,19 +851,18 @@ clean.
   so on this machine the bench did not reproduce the original miss. Cost: the pre-marker usually comes live even on an
   idle machine (8 of 10 idle updates), so most updates pay one confirming replay. An idle update's history step, 40 runs
   alternating with the baseline: median 12.7 ms before, 21.2 ms after (+8.5 ms).
-- F-100 (0eef935, 132e3af, 305198e, ca47ca6; review 4794667): §5.7, §5.8 and format 7. What differs from the design:
-  (1) only **watched** link folders are checked, not every folder that ever held a link: on a home folder with 191,541
-  such folders the full check took 0.8–8 s. (2) The folders of remaining clone holders are not re-read: what a clone
-  partner's removal changes is the large file's record, which the large-file check compares. (3) Lone clones are not recorded
-  (about 206,000 records for that home folder); `unresolvedClone` takes their place. (4) A required section in format 7
-  instead of mode bit 4 and an optional tag. The review, with a program that changes files while runs read, added
-  `listedUntil` and `vetRelinked`, the folder-time check of the last-holder pass, the listing for more than 16 files, and left
-  unreadable folders out of the `lstat` calls.
-  Checks: a fuzz test of updates against full scans differed 84 times before and 4 times after, each time by the first
-  limit of §5.10. The same with changes during the runs (18 seeds of 60 rounds): no wrong total, 3 wrong clone-aware sizes
-  (chapter 02 §3.4). Measured on a loaded machine: a project that shares 100,000 files with a store is removed, single
-  runs: `apply` 46–138 ms before 0eef935, 1,777 ms with it, 117 ms after the review. Scan and update times: chapter 01,
-  As built.
+- F-100 (0eef935, 132e3af, 305198e, ca47ca6; review 4794667): §5.7, §5.8 and format 7. What differs from the design: (1)
+  only **watched** link folders are checked, not every folder that ever held a link: on a home folder with 191,541 such
+  folders the full check took 0.8–8 s. (2) The folders of remaining clone holders are not re-read: what a clone
+  partner's removal changes is the large file's record, which the large-file check compares. (3) Lone clones are not
+  recorded (about 206,000 records for that home folder); `unresolvedClone` takes their place. (4) A required section in
+  format 7 instead of mode bit 4 and an optional tag. The review, with a program that changes files while runs read,
+  added `listedUntil` and `vetRelinked`, the folder-time check of the last-holder pass, the listing for more than 16
+  files, and left unreadable folders out of the `lstat` calls. Checks: a fuzz test of updates against full scans
+  differed 84 times before and 4 times after, each time by a limit of §5.10 (two were traced to its first row). The same
+  with changes during the runs (18 seeds of 60 rounds): no wrong total, 3 wrong clone-aware sizes (chapter 02 §3.4).
+  Measured on a loaded machine: a project that shares 100,000 files with a store is removed, single runs: `apply` 46–138
+  ms before 0eef935, 1,777 ms with it, 117 ms after the review. Scan and update times: chapter 01, As built.
 - F-101 (be0a130, 662f0eb, c22e7e5): §5.9, the size rules of §6.4 and the event id check of `advance`. What differs from the
   design: no `flock` (reason in §6.3), and an unreadable folder that opens is re-read, its children walked as new, instead
   of walked as one subtree.

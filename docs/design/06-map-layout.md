@@ -136,7 +136,7 @@ app bundles, simulators) is drawn larger than what it takes, in extreme cases la
 
 ### 6.1 Constants
 
-**[Exists]** All are `public static let` on `MapLayouter` (`MapLayout.swift:67-86`).
+**[Exists]** All are `public static let` on `MapLayouter` (`MapLayout.swift:67-83`).
 
 | Constant | Value | Use |
 |---|---|---|

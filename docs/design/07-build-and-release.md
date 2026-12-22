@@ -75,12 +75,12 @@ dependency `https://github.com/apple/swift-system` at `1.8.1` (`869129b7bf4ecc57
 
 ## 4. Verification scripts
 
-All are bash (`#!/usr/bin/env bash`) and use `set -uo pipefail` **without** `-e` on purpose (they count failures
-and keep going; a comment above the line says so). The two `verify` scripts build with `swift build -c release`, use
-`$ROOT/.build/release/fil`, create every fixture with
-`mktemp -d` under `/private/tmp`, set `FIL_SNAPSHOT_DIR` to a private temp directory (never the real snapshot
-cache), and remove only paths that start with their own prefixes (trap on `EXIT`; `INT`/`TERM` exit 130).
-Exit 0 = all pass, 1 = a failure or build failure.
+All are bash (`#!/usr/bin/env bash`). The two `verify` scripts use `set -uo pipefail` **without** `-e` on purpose (they
+count failures and keep going; a comment above the line says so); `bench.sh` uses `set -euo pipefail`. The `verify`
+scripts build with `swift build -c release`, use `$ROOT/.build/release/fil`, create every fixture with `mktemp -d` under
+`/private/tmp`, set `FIL_SNAPSHOT_DIR` to a private temp directory (never the real snapshot cache), and remove only
+paths that start with their own prefixes (trap on `EXIT`; `INT`/`TERM` exit 130). Exit 0 = all pass, 1 = a failure or
+build failure.
 
 ### 4.1 `scripts/verify.sh`: scan engine **[Exists]**
 
@@ -304,8 +304,8 @@ not trusted; the `status` in its JSON answer decides, and Apple's log is printed
 
 ### 11.3 Completions and man page (#27, #45)
 
-They come from the signed binary itself (`fil completion …`), so they match what ships; no static files are kept in the
-repository. The cask installs them from the app bundle.
+The completions come from the signed binary itself (`fil completion …`), so they match what ships; no static copies are
+kept in the repository. The man page is the source file `man/fil.1`, copied. The cask installs them from the app bundle.
 
 ### 11.4 Checksum files
 
@@ -377,8 +377,10 @@ file: a wrong path in a safety comment.
   `.github/CODEOWNERS`: `* @productdevbook`.
 - **[Exists]** `.swift-format`: 4 spaces, 120 columns, existing line breaks respected, five rules off. The reformatting commit
   is in `.git-blame-ignore-revs`. CI and the release lint `Package.swift`, `Sources` and `Tests`.
-- **[New]** Branch protection (owner, section 14): a ruleset "main" on the default branch: block deletion and force pushes,
-  require `build-and-test`, require a pull request; bypass for the role "Repository admin", because the agent workflow of
+- **[Exists]** Branch protection (a GitHub setting, as the M12 review found it): one ruleset, on the default branch. The
+  only status check it requires is `build-and-test`. There is no ruleset for tags.
+- **[Change]** (owner, F-108, section 14) The ruleset should also block deletion and force pushes and require a pull
+  request (whether it does was not recorded); bypass for the role "Repository admin", because the agent workflow of
   CLAUDE.md commits to `main` directly. The CLA status is not required (section 13.7).
 
 ### 13.7 #29 CLA check
@@ -386,8 +388,9 @@ file: a wrong path in a safety comment.
 - **[Exists]** `.github/workflows/cla.yml` (`contributor-assistant/github-action` v2.6.1 by SHA, `pull_request_target` and
   `issue_comment`; it never checks out pull request code; signatures on the branch `cla-signatures`). `CONTRIBUTING.md` and
   `CLA.md` section 6 describe it.
-- **It does not work.** Every run ends in `startup_failure`: GitHub blocks `pull_request_target` in public repositories unless
-  an Actions policy allows it, and the action it uses is archived.
+- **It does not work.** Since 2026-12-13 every `pull_request_target` run ends in `startup_failure`: GitHub blocks that
+  event in public repositories unless an Actions policy allows it. The runs of October 2026 failed because the branch
+  `cla-signatures` did not exist yet. The action it uses is archived.
 - The hosted CLA Assistant is active as well and sets the status `license/cla`. For now that is the check that counts, and
   neither status is a required check.
 - **[Change]** (owner decision, F-108) When the owner confirms the hosted one, `cla.yml` is removed, and `CONTRIBUTING.md`,
@@ -397,7 +400,8 @@ file: a wrong path in a safety comment.
 
 `.claude/settings.json` allows only this project's build, test and check commands; personal entries go to
 `.claude/settings.local.json`, which is gitignored. The four agent files have no list of unrelated tools, only
-`disallowedTools: Agent` (chapter 08).
+`disallowedTools: Agent` (chapter 08). **[Change]** (#30) The list still allows `scripts/check-completions.sh`, which does
+not exist: remove the entry.
 
 ### 13.9 M12: checks before signing (F-106) **[Exists]**
 
@@ -417,7 +421,7 @@ What they do not cover: section 7.4. The CLA decision is in section 13.7.
 
 Tracked in F-108. Nothing in the repository can check them.
 
-1. Create the ruleset on `main` (section 13.6), and one for tags `v*`, so that only the owner can create them.
+1. Complete the ruleset on `main` (section 13.6), and create one for tags `v*`, so that only the owner can create them.
 2. Decide the CLA check (section 13.7).
 3. Turn on private vulnerability reporting: `SECURITY.md` and the issue forms send reporters there.
 4. Settings, Actions, "Workflow permissions" can be "Read repository contents": every workflow declares its own.

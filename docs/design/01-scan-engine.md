@@ -102,7 +102,7 @@ except that `ERROR` always follows `RETURNED_ATTRS`). All loads are `loadUnalign
 | 12 | common | `ATTR_CMN_ADDEDTIME` | 0x10000000 | 16 | `timespec` | always | `LargeFile.added` |
 | 13 | directory | `ATTR_DIR_MOUNTSTATUS` | 0x00000004 | 4 | `u32` | always | `DIR_MNTSTATUS_MNTPOINT`: a mount point (section 8) |
 | 14 | directory | `ATTR_DIR_ALLOCSIZE` | 0x00000008 | 8 | `off_t` | always | the directory's own allocation (0 on APFS and HFS+) |
-| 15 | directory | `ATTR_DIR_DATALENGTH` | 0x00000020 | 8 | `off_t` | always | rounded up to the cluster when `ALLOCSIZE` is absent (FAT, exFAT) |
+| 15 | directory | `ATTR_DIR_DATALENGTH` | 0x00000020 | 8 | `off_t` | always | rounded up to the cluster when `ALLOCSIZE` is absent (FAT) |
 | 16 | file | `ATTR_FILE_LINKCOUNT` | 0x00000001 | 4 | `u32` | always | `> 1` means hard-linked (default 1) |
 | 17 | file | `ATTR_FILE_ALLOCSIZE` | 0x00000004 | 8 | `off_t` | always | `alloc`, `realAlloc` |
 | 18 | file | `ATTR_FILE_DATALENGTH` | 0x00000200 | 8 | `off_t` | always | `logical` |
@@ -117,8 +117,9 @@ when the worker exits. `CLONEID` and `EXT_FLAGS` are inode fields and cost about
 syscall and no time that the bench could show (As built, F-070 and F-071). An update's re-read asks for two attributes
 more than a full scan and must otherwise give the same facts.
 
-**[Exists] (#48)** A FAT or exFAT listing returns no `ALLOCSIZE`: sizes are the data length rounded up to the
-allocation unit (`Scanner.allocationUnit`, `Scanner.swift:157`; chapter 02 §1.1).
+**[Exists] (#48)** A FAT (`msdos`) listing returns no `ALLOCSIZE`: sizes are the data length rounded up to the
+allocation unit (`Scanner.allocationUnit`, `Scanner.swift:157`; chapter 02 §1.1). exFAT reports it, for files and
+folders.
 
 ### 3.3 Read loop
 
@@ -197,9 +198,9 @@ not been seen in practice; no change planned.
 | `childAllocs` | `[(index, alloc)]` | The non-zero allocations of child directories, by index (empty on APFS and HFS+). |
 | `rawChildDirs` | `[(index, bytes)]` | Raw names of children that are not valid UTF-8. |
 | `deniedChildDirs` | `[Int]` | Indices of the children the user may not list (only with `Config.isReread`). |
-| `crossedMounts` | `[Int]` | Indices of the mount points entered with `crossDevices`. |
+| `crossedMounts` | `[Int]` | Indices of the mount points entered: with `crossDevices`, or on the scan's own device (`/System/Volumes/Data`). |
 | `mountPoints` | `[String]` | Names of the mount points skipped. |
-| `deferredLinks` | `[LinkBatch.Link]` | Hard links of an incremental re-read, claimed after `forget`. |
+| `deferredLinks` | `[(inode, alloc, logical, cloneAware)]` | Hard links of an incremental re-read, claimed after `forget`. |
 | `selfAlloc`, `selfModified` | `Int64` | The directory's own allocation and modification time from its `fstat`, when the read asked for one. |
 | `allocUnit` | `Int64` | Cluster size its files were rounded to; 0 = none. |
 | `stats` | `ScanStats` | This directory's counters. |
@@ -313,7 +314,7 @@ before F-070; asserted by `FolderIdentityTests`); names of up to 15 UTF-8 bytes 
 | 72 | `totalFiles` | `Int64` | Own + all live descendants. |
 | 80 | `totalDirs` | `Int64` | Number of live descendant directories (not counting itself). |
 | 88 | `totalCloneAware` | `Int64` | Own + all live descendants. |
-| 96 | `fileID` | `UInt64` | Identity (#49): `ATTR_CMN_FILEID` from the listing that found it (root: `st_ino`); 0 = unknown: entered mount points and firmlink sources. |
+| 96 | `fileID` | `UInt64` | Identity (#49): `ATTR_CMN_FILEID` from the listing that found it (root: `st_ino`); 0 = unknown: entered mount points, firmlink sources, and a folder rescanned in full (never the root) until its parent's next listing. |
 | 104 | `markers` | `UInt32` | `DirMarker` bits of the files directly inside (F-070). |
 | 108 | `newestModified` | `UInt32` | Newest modification time of the files directly inside, seconds since 1970, 0 = no files (F-070). |
 
@@ -367,8 +368,8 @@ every scan, so snapshots of the same root agree (chapter 03 §6.1).
    clone family in the `CloneRegistry` in exactly one live node's `ownCloneAware`.
 8. Root `totalAlloc == du -skx x 1024` when the scan is not `--private` and the tree has no `unreadable` node,
    no incomplete node, no skipped `SF_DATALESS` directory and no firmlink alias (chapter 02). `du` skips the
-   same unreadable directories, so in practice it also holds with them. It holds on FAT and exFAT volumes too, whose
-   listings omit `ALLOCSIZE` (#48, chapter 02 §1.1).
+   same unreadable directories, so in practice it also holds with them. It holds on FAT and exFAT volumes too, where
+   folders have clusters of their own (#48, chapter 02 §1.1).
 9. `nodes` is not safe to read while a scan or update mutates it (see 5.6).
 
 ### 5.4 Totals
@@ -560,7 +561,7 @@ update `-v` prints `skipped  denied N · as of full scan at HH:MM: errors … ·
 
 ## 10. Naive mode
 
-**[Exists]** `fil scan [DIR] --naive` (`Scan.swift:40`): the baseline "what most cleaner apps do". A
+**[Exists]** `fil scan [DIR] --naive` (`Scan.swift:50`): the baseline "what most cleaner apps do". A
 `FileManager.default.enumerator(at:includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isDirectoryKey])`
 walk, one `resourceValues` call per entry, errors ignored, summing `totalFileAllocatedSize` of non-directories.
 Prints one line, `naive  <size>  <files> files  <ms>`, and returns. No hard-link deduplication, no device
@@ -766,9 +767,8 @@ chapter 03 §11.
   name in between is kept with its old sizes until its next read (#49 adds the identity: §5.1, chapter 03
   §5.2). (2) Every update re-reads each live `incomplete` folder, also with no events (one pass over the node
   flags per update); a flagged folder whose own path is gone has its parent read too. (3) Names identify children by
-  UTF-8 bytes: `ChildKey` compares bytes, and
-  `DiskTree.child(of:named:)` prefers a byte-equal name and falls back to a canonically equal one, so events and
-  typed paths in another normalization still find their folder.
+  UTF-8 bytes: `ChildKey` compares bytes, and `DiskTree.child(of:named:)` prefers a byte-equal name and falls back to a
+  canonically equal one, so events and typed paths in another normalization still find their folder.
 - #49 (2026-10-19): `DirNode.fileID` (offset 96, `MemoryLayout<DirNode>.stride == 104`) is the `ATTR_CMN_FILEID`
   every listing already returns, kept for each child directory (`DirOutcome.childIDs`, parallel to `childDirs`); the
   root's comes from the `lstat` of `Scanner.scan`. No attribute and no syscall added. Fact: the id of a firmlink in its
@@ -795,13 +795,12 @@ chapter 03 §11.
   recorded for F-070, and peak memory at the 112-byte stride was not measured.
 - F-100 (0eef935, 132e3af, 305198e, 4794667; tests ca47ca6): the full scan takes its cutoff after the event id, records
   link folders with their time from before the listing, marks the watched ones and stores `listedUntil` (§2).
-  `DirReader.Config`
-  has `isReread` instead of `userAccess`: a re-read asks for `CHGTIME` and `USERACCESS`. The update side is chapter 03
-  §5.7 and §5.8. Measured with other work on the machine (load average 17–20), 1 M-file fixture, builds alternating, 11
-  runs, medians: full scan 3.420 s before, 3.409 s after; update after a change 0.098 / 0.093 s; update without a change
-  0.037 / 0.036 s. `bench.sh --links 200000`, 9 runs: full 0.207 / 0.212 s, update 0.506 / 0.416 s, no change 0.089 /
-  0.113 s. Marking the watched folders is inside the noise of a full walk over 180,000 link names (25 alternating runs:
-  median 138.1 / 135.7 ms).
+  `DirReader.Config` has `isReread` instead of `userAccess`: a re-read asks for `CHGTIME` and `USERACCESS`. The update
+  side is chapter 03 §5.7 and §5.8. Measured with other work on the machine (load average 17–20), 1 M-file fixture,
+  builds alternating, 11 runs, medians: full scan 3.420 s before, 3.409 s after; update after a change 0.098 / 0.093 s;
+  update without a change 0.037 / 0.036 s. `bench.sh --links 200000`, 9 runs: full 0.207 / 0.212 s, update 0.506 / 0.416
+  s, no change 0.089 / 0.113 s. Marking the watched folders is inside the noise of a full walk over 180,000 link names
+  (25 alternating runs: median 138.1 / 135.7 ms).
 - F-101 (be0a130, 662f0eb, c22e7e5, 1adcf5e): the thread clamp of §4.3 works on every set; `unreadable` folders are
   tried again by every update (§9.1; chapter 03 §5.9).
 

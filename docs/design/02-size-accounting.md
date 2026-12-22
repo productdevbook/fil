@@ -260,12 +260,13 @@ Operations:
   directory must be in the tree (aliases applied), live, not `unreadable` and not read by this update. That directory
   becomes owner, the previous owner stops counting the family, and a large-file record of the original learns that it
   shares all its blocks now.
-- **Unseen member** (F-100). A family is new and its original no longer exists: a lone clone was cloned. When
-  `CLONE_REFCNT` of the member says that more files share the data than this update has claimed, and the family had no
-  record before, a lone clone is still counted as a plain file in a folder that got no event, and nothing names that
-  folder. The update fails with `unresolvedClone(paths:)` and a full scan follows. It happens once per new family, for
-  example when a folder of lone clones is cloned as a whole with `clonefile(2)`. Recording every lone clone instead
-  would find the folder, at the cost of about 206,000 more records in the snapshot of one home folder: rejected.
+- **Unseen member** (F-100). A family is new and its original is gone, or is no longer a file of that family that shares
+  all its blocks: a lone clone was cloned. When `CLONE_REFCNT` of the member says that more files share the data than
+  this update has claimed, and the family had no record before, a lone clone is still counted as a plain file in a
+  folder that got no event, and nothing names that folder. The update fails with `unresolvedClone(paths:)` and a full
+  scan follows. It happens once per new family, for example when a folder of lone clones is cloned as a whole with
+  `clonefile(2)`. Recording every lone clone instead would find the folder, at the cost of about 206,000 more records in
+  the snapshot of one home folder: rejected.
 - The **last-holder pass** and the large-file check (chapter 03 §5.8) read a folder again when its file lost a clone or a
   link elsewhere.
 - `preferOriginals` runs again at the end of each update.
@@ -323,8 +324,9 @@ firmlink table parsing; alias selection; data-volume event translation; `/` and 
 an injected table counting a firmlinked directory once; `firmlinksChanged` on a different table; the system table
 covering `/Users`.
 
-**[Exists]** `FATVolumeTests`: FAT, FAT32 and exFAT images equal `du` for the volume and every folder, after an update too,
-and mounted inside an APFS folder. `RegressionTests`: a family claimed by many directories at once is counted once.
+**[Exists]** `FATVolumeTests`: full scans of FAT12, FAT16, FAT32 and exFAT images equal `du` for the volume and its
+folders, also after changes and, for FAT32, mounted inside an APFS folder. An update is refused there (`volumeChanged`:
+no volume UUID). `RegressionTests`: a family claimed by many directories at once is counted once.
 `SilentChangeTests`: a clone left alone, a hard-linked clone that loses its other link, a clone made during a scan, and
 folders of lone clones and of originals cloned at once. `scripts/verify.sh`: four clone scenarios.
 
