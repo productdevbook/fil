@@ -165,6 +165,14 @@ import Testing
         guard getuid() != 0 else { return }  // root ignores the permission bits
         // A read-only parent makes the move fail, so nothing reaches the Trash.
         #expect(chmod(home + "/Desktop", 0o555) == 0)
+        // A Ctrl-C after the last read: not even tried.
+        for _ in 0..<5 {
+            let late = try cli.run(
+                ["dupes", "duplicates", "--yes", "--home", home], snapshotDir: snap,
+                env: ["FIL_TEST_FAULTS": "sigint-compared"])
+            #expect(late.status == 130 && late.stdout.isEmpty, "\(late.status) \(late.stdout)")
+            #expect(late.stderr == "fil: interrupted while comparing; nothing was moved\n")
+        }
         let r = try cli.run(["dupes", "duplicates", "--yes", "--home", home], snapshotDir: snap)
         #expect(r.status == 3, "\(r.stdout)\(r.stderr)")
         #expect(r.stdout.contains("duplicates:Desktop/a.mov  failed: "), "\(r.stdout)")

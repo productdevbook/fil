@@ -78,6 +78,9 @@ func runDupes(_ arguments: [String]) async throws {
         exitInterrupted(spinner, "interrupted while comparing; nothing was moved")
     }
     spinner.finish()
+    #if DEBUG
+        interrupt.sendTestSignal("sigint-compared")
+    #endif
     // A Ctrl-C after the last read still ends the run here: nothing may move after it.
     interrupt.finish()
     if interrupt.token.isCancelled { exitInterrupted(nil, "interrupted while comparing; nothing was moved") }

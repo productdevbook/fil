@@ -8,9 +8,14 @@ import ScanCore
 final class ScanInterrupt: @unchecked Sendable {
     let token = CancelToken()
     private let source: any DispatchSourceSignal
+    /// Counts every SIGINT, also one whose handler has not run yet when `finish` is called.
+    private let counter = kqueue()
 
-    /// Source first, then SIG_IGN: a Ctrl-C in the setup gap takes the default action instead of being lost.
+    /// Counter and source first, then SIG_IGN: a Ctrl-C in the setup gap takes the default action instead of being lost.
     init() {
+        var add = kevent(
+            ident: UInt(SIGINT), filter: Int16(EVFILT_SIGNAL), flags: UInt16(EV_ADD), fflags: 0, data: 0, udata: nil)
+        _ = kevent(counter, &add, 1, nil, 0, nil)
         let token = token
         source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
         source.setEventHandler {
@@ -22,21 +27,22 @@ final class ScanInterrupt: @unchecked Sendable {
     }
 
     #if DEBUG
-        /// For tests of the `fil` binary: with the line `fault` in `FIL_TEST_FAULTS` the process sends itself SIGINT and
-        /// waits (at most 10 s) until the handler has run.
+        /// For tests of the `fil` binary: with the line `fault` in `FIL_TEST_FAULTS` the process sends itself SIGINT.
         func sendTestSignal(_ fault: String) {
             let faults = ProcessInfo.processInfo.environment["FIL_TEST_FAULTS"] ?? ""
-            guard faults.split(separator: "\n").contains(Substring(fault)) else { return }
-            kill(getpid(), SIGINT)
-            let deadline = ContinuousClock.now + .seconds(10)
-            while !token.isCancelled, ContinuousClock.now < deadline { usleep(1_000) }
+            if faults.split(separator: "\n").contains(Substring(fault)) { kill(getpid(), SIGINT) }
         }
     #endif
 
-    /// Ends the scan phase: SIGINT has its default action again (`clean --yes` installs its own handler later).
+    /// Ends the scan phase, once: SIGINT has its default action again (`clean --yes` installs its own handler later).
+    /// The token is then set when any Ctrl-C arrived before.
     func finish() {
         source.cancel()
         signal(SIGINT, SIG_DFL)
+        var event = kevent()
+        var now = timespec()
+        if kevent(counter, nil, 0, &event, 1, &now) > 0 { token.cancel() }
+        close(counter)
     }
 }
 
