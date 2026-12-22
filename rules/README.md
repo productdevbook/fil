@@ -24,10 +24,10 @@ version.
 - **Safety floors.** Each kind has a least strict safety; a pack may be stricter, never looser. Data that comes back
   only by downloading it again (`"regenerates": { "by": "download" }`) is never `safe`, and a path with an Apple
   component (`com.apple.*`) is at least `review`.
-- **Built-in rules win.** The specific built-in rules (Xcode, Homebrew, npm, pnpm, Yarn, Go, pip, uv, Cargo's
-  registry cache, Gradle, CocoaPods) claim their folders first; a pack path below one of them is a lint error. Packs
-  claim before the generic rules (`app-caches`, `app-data-caches`, `logs`, ...), so your pack names the folder ("Slack
-  · Cache") and may make it stricter. Two packs may not match the same folder.
+- **Built-in rules win.** The specific built-in rules (Xcode, Android system images, Homebrew, npm, pnpm, Yarn, Go,
+  pip, uv, Cargo's registry cache, Gradle's `caches`, CocoaPods) claim their folders first; a pack path at or below one
+  of them is a lint error. Packs claim before the generic rules (`app-caches`, `app-data-caches`, `logs`, ...), so your
+  pack names the folder ("Slack · Cache") and may make it stricter. Two packs may not match the same folder.
 
 ### Never accepted
 
@@ -88,18 +88,18 @@ These are never pack material, whatever the evidence:
 ```
 
 The `$schema` line lets your editor complete and check the fields
-([rule-pack.schema.json](rule-pack.schema.json); `fil rules schema` prints the same). Unknown keys are an error, so a
-typo never falls back to a default.
+([rule-pack.schema.json](rule-pack.schema.json); `fil rules schema` prints the same). Unknown and duplicate keys are
+an error, so a typo never falls back to a default. A file is at most 64 KiB.
 
 | Key | Required | What |
 | --- | --- | --- |
 | `schema` | yes | `1` |
-| `id` | yes | lower case and `-`, 2–40 characters, equal to the file name; it is the rule id in `fil list` and `fil clean` |
+| `id` | yes | lower case and `-`, 2–40 characters, equal to the file name; it is the rule id in `fil list` and `fil clean`. Not a built-in rule id and not `pack`, `rules`, `all` or `duplicates` |
 | `name` | yes | the app's or tool's own name, not translated |
-| `bundleIds` | no | bundle ids of the app (and its App Store or beta variants), for the running-app check |
-| `appNames` | no | names of running apps, as macOS shows them, for the running check when there is no bundle id (`node`, `java`, ... are too generic). Command-line tools and daemons are not matched; for those only the check for open files applies |
-| `homepage` | yes | `https://` URL |
-| `maintainers` | yes | GitHub handles without `@`; shown in `fil list` and the app. Add yourself if you know the app's data |
+| `bundleIds` | no | bundle ids of the app (and its App Store or beta variants), at most 16, for the running-app check |
+| `appNames` | no | at most 16 names of running apps, as macOS shows them, for the running check when there is no bundle id (`node`, `java`, ... are too generic). Command-line tools and daemons are not matched; for those only the check for open files applies |
+| `homepage` | yes | `https://` URL, up to 500 characters |
+| `maintainers` | yes | 1–20 GitHub handles without `@`; shown in `fil list` and the app. Add yourself if you know the app's data |
 | `summary` | yes | `{ "en", "tr"? }`, one sentence (10–200 characters) a non-developer understands |
 | `entries` | yes | 1–50 entries |
 
@@ -109,16 +109,16 @@ Each entry:
 | --- | --- | --- |
 | `id` | yes | unique in the pack; `fil clean <pack>/<entry>` selects it |
 | `title` | yes | `{ "en", "tr"? }`, 2–60 characters, what the row says ("Web cache") |
-| `description` | no | `{ "en", "tr"? }`, up to 300 characters, for `fil rules list --long` |
+| `description` | no | `{ "en", "tr"? }`, up to 300 characters: more detail about the entry. Checked by lint; no command and no view of the app shows it yet |
 | `kind` | yes | one of the kinds below |
 | `safety` | yes | `safe`, `review` or `careful`; not below the kind's floor |
 | `match` | no | `folder` (default) or `file` (a file of 50 MiB or more; kinds `installers`, `models`, `offline-media` only) |
 | `paths` | yes | 1–16 path patterns |
-| `when` | no | `minBytes` (default and least 1 MiB), `minAgeDays`, `requireChildren` (child folders that must exist), `appRunning` (`review` or `skip`) |
+| `when` | no | `minBytes` (default and least 1 MiB), `minAgeDays` (0–3650: that many whole days without a change), `requireChildren` (at most 8 names of child folders that must exist; not with `match: file`), `appRunning` (`review` or `skip`) |
 | `keepNewest` | `old-versions` only | 1–5: that many newest version folders of each product are kept |
 | `regenerates` | yes | `{ "by": "app" \| "tool" \| "download", "how": "..." }`: who makes it again, and how |
 | `evidence` | yes | 1–5 items, each an `https://` link (up to 500 characters) or a sentence (20–300 characters) |
-| `examples` | yes | `{ "match": [...], "noMatch": [...] }`: plain paths relative to home that the patterns must and must not match |
+| `examples` | yes | `{ "match": [...], "noMatch": [...] }`: plain paths relative to home that the patterns must (1–32) and must not (up to 32) match |
 
 Turkish (`tr`) is optional; without it the app shows English, and `fil rules lint` warns. The command line always
 prints English.
@@ -160,8 +160,9 @@ pattern belongs to one named app. A last component that is only `*` is allowed f
 | `Library/Application Support/<App>/<y>` (never the app's whole folder) | 4 | `Library/Application Support/Slack/Cache` |
 | `Library/Containers/<id>/Data/Library/Caches` | 6 | `Library/Containers/com.microsoft.teams2/Data/Library/Caches` |
 | `Library/Containers/<id>/Data/Library/Application Support/<App>/<y>` (not `com.apple.*`) | 8 | |
-| `Library/Containers/<id>/Data/tmp` (kind `temp`) | 5 | |
-| `Library/Group Containers/<g>/<y>` (Apple groups: only below `Library/Caches`) | 4 | |
+| `Library/Containers/<id>/Data/tmp` (kind `temp`, not `com.apple.*`) | 5 | |
+| `Library/Group Containers/<g>/<y>` | 4 | |
+| `Library/Group Containers/<g>/Library/Caches` (the only path in an Apple group) | 5 | `Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Library/Caches` |
 | `Library/Developer/<x>/<y>` | 4 | `Library/Developer/Xcode/DocumentationCache` |
 | `Library/iTunes/<x>` (kind `installers`) | 3 | `Library/iTunes/iPhone Software Updates` |
 | `.<tool>/<y>` (a hidden folder at the top of home) | 2 | `.bun/install/cache` |
