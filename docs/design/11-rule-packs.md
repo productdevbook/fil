@@ -114,7 +114,7 @@ Limits (`PackValidator.swift:37`): file size ≤ 64 KiB, 50 entries, 16 paths pe
 |---|---|---|---|
 | `id` | string | yes | Same pattern as the pack id, unique in the pack. Selector `<pack id>/<entry id>` (§7.1). |
 | `title` | object | yes | `{ "en", "tr"? }`, 2–60 characters: what the user sees on the row ("Web cache", "Old IDE versions"). |
-| `description` | object | no | `{ "en", "tr"? }`, 1–300 characters: more detail about the entry. Read and validated **[Exists]**, but shown nowhere yet: **[New]** in `fil rules list --long` and `--json` (F-104) and in the app (F-105). |
+| `description` | object | no | `{ "en", "tr"? }`, 1–300 characters: more detail about the entry. Shown by `fil rules list --long` (English) and `--json` (F-104), and in the app as the row's hover help, in the app's language (F-105, §10). |
 | `kind` | string | yes | §2.6. |
 | `safety` | string | yes | `safe`, `review`, `careful`; never less strict than the kind's floor (§2.6, D41). |
 | `match` | string | no | `folder` (default) or `file`. `file` matches only entries of the large-file table (≥ 50 MiB, chapter 04 §12.1) and only kind `installers`, `models`, `offline-media`. |
@@ -416,7 +416,7 @@ folder with every candidate capped at `review` and marked "local pack" is an ope
 
 | Command | What it does | Exit |
 |---|---|---|
-| `fil rules list [--long] [--json] [--no-color]` | Every rule in run order: built-in (`built-in`) and packs (`pack`, entries count, maintainers, `invalid: <reason>` if skipped). `--long` adds each entry with kind, safety, title and patterns. `--json`: `{ "rules": [{ "id", "kind": "built-in" \| "pack", "name", "entries": [{ "id", "title", "kind", "safety", "paths" }], "maintainers", "error" }] }`. **[New]** (F-104) The entry's `description` in `--long` and `--json`. | 0 |
+| `fil rules list [--long] [--json] [--no-color]` | Every rule in run order: built-in (`built-in`) and packs (`pack`, entries count, maintainers, `invalid: <reason>` if skipped). `--long` adds each entry with kind, safety, title, description and patterns. `--json`: `{ "rules": [{ "id", "kind": "built-in" \| "pack", "name", "entries": [{ "id", "title", "kind", "safety", "description", "paths" }], "maintainers", "error" }] }`; `description` is English or null (F-104). | 0 |
 | `fil rules lint <file>...` | Validates each file (§8.2) and all given files together (overlaps between packs, duplicate ids). One line per finding: `<file>: <JSON path>: error: <message>` or `warning:`. Last line `<n> errors, <m> warnings in <k> files`. | 0 no errors, 1 errors or an unreadable file, 2 usage |
 | `fil rules test <file> [--home DIR] [--json] [--no-color]` | Lints the file (errors → exit 1), then loads the tree as `fil list` does and runs the built-in rules that run before the packs and this pack only (`Cleanup.testPack`, `Engine.swift:92`). Prints the pack's candidates as `fil list` does, then every path a pattern matched that was **not** listed, with its reason (below). `--json`: `{ "file", "findings", "home", "candidates", "notListed": [{ "entry", "path", "reason" }] }`. Writes no snapshot and no tool-path cache, never moves anything; there is no `--yes`. | 0, 1 lint errors or an unreadable file, 2 usage, 130 interrupted |
 | `fil rules schema` | Prints the JSON Schema bundled with this binary (same text as `rules/rule-pack.schema.json`). | 0 |
@@ -513,21 +513,20 @@ with its two command outputs and the evidence.
 
 ## 10. The app
 
-**[Exists]** (F-087; `Sources/AppCore/CleanupList.swift:55-101`, `Sources/FilApp/Words.swift:55-78`)
+**[Exists]** (F-087, F-105; `Sources/AppCore/CleanupList.swift:55-107`, `Sources/FilApp/Words.swift:67-103`)
 
 - The Cleanup tab builds its groups from `Rules.all`, so pack rules appear without new grouping code. A pack group's
   header is the pack `name`; under it a caption "Rule pack by @a, @b" (`Rule pack by %@` /
   `%@ tarafından kural paketi`), and the pack `summary` in the user's language (`tr` if present and the app runs in
   Turkish, else `en`).
 - A row shows the entry `title` (localized the same way) and the kind label (§2.6, from the String Catalog:
-  `pack.kind.<kind>` with `tr`); the hover help says "Rule by <pack name>". `app is running` replaces the title as the
+  `pack.kind.<kind>` with `tr`); the hover help says "Rule by <pack name>" and, under it, the entry's
+  `description` when it has one (`Words.packHelp`). `app is running` replaces the title as the
   note as for built-in rules.
-- **[New]** (F-105) The entry's `description` is shown in the app; today no view reads it.
 - Built-in rule groups keep `rule.<id>.title`; pack groups have no catalog key of their own (the text comes from the
   pack). `CatalogTests`: every built-in rule needs its keys; every `PackKind` needs `pack.kind.<kind>` with `tr`; the
   caption key exists with `tr`.
-- **[Change]** (F-105, §12 question 12) `rule.logs.title` says "Kayıtlar" in Turkish while the kind label says
-  "Günlükler"; both become "Günlükler".
+- `rule.logs.title` and the kind label `logs` are both "Günlükler" in Turkish (§12 question 12).
 - Selection, confirmation, removal and progress are unchanged: pack candidates are ordinary Trash candidates.
 
 ## 11. Tests and budget
@@ -628,8 +627,7 @@ Open questions, with the answers of 2026-12-22 (measured on the owner's Mac; ope
     with a test on a Mac that has downloads.
 11. Folders that hold `.git` inside package caches of named tools? **No**: "a folder with `.git` is never listed" stays
     simple, and Cargo removes unused checkouts itself.
-12. Turkish label for `logs`: **"Günlükler"** in both places, as macOS's Console says. The kind label says so; the
-    built-in rule's `rule.logs.title` changes in F-105.
+12. Turkish label for `logs`: **"Günlükler"** in both places, as macOS's Console says. Done in F-105.
 
 ## 13. The catalog
 
@@ -778,8 +776,7 @@ Where the build differs from the first plan or adds to it; the sections above al
     of `RulePacks.load`, best of three, so a parallel test run does not fail it. The budget of §11 held.
 - **F-086 (4823bb1).** `fil rules test` checks only the given pack: it does not report overlaps with other packs.
   Completions offer `<pack>/<entry>` selectors.
-- **F-087 (02e9b29).** As specified. The Turkish kind label for `logs` is "Günlükler"; the built-in `logs` rule says
-  "Kayıtlar" (§12 question 12).
+- **F-087 (02e9b29).** As specified. The built-in `logs` rule got the Turkish title of the kind label in F-105.
 - **F-088 (8bce099).** The schema is generated in Swift; every bundled pack must point to it with `$schema`.
 - **F-089 (0e649e0).** CI lint, the pull request template and the issue form.
 - **F-090–F-095 (5a8f756, cf2ef7d, 9b58c0b, df5f467, 2c4de26, bfb5eb0).** 98 packs, 261 entries at the time: browsers
@@ -799,6 +796,7 @@ Where the build differs from the first plan or adds to it; the sections above al
   `rules/README.md` say that `appNames` are app names (D67); the README has the depths of the shared hidden folders
   and the exception of D53. Two entries more (263): `gradle-extras/jdk-archives` and `unity/package-cache`. The three
   unverified paths of `firefox`, `teams` and `chrome` stay out (§13.7).
+- **F-104 (be98f35), F-105 (9a7c5fc).** An entry's `description` is shown (§2.4, §10).
 
 ## Glossary additions
 

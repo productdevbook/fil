@@ -12,24 +12,24 @@ issue), **[New]** does not exist yet.
 - **[Exists]** Fil tells the user what can be removed, how many bytes each item takes and how safe removal is.
   Every size of an item inside home comes from the scan engine's `DiskTree` (`totalAlloc`, on-disk allocated
   bytes; for a single file the `alloc` of the large-file table); no rule walks the disk again (`Model.swift:280-297`).
-- **[Exists]** Items inside home are moved to the Trash (`Engine.swift:338-365`).
+- **[Exists]** Items inside home are moved to the Trash (`Engine.swift:325`).
 - **[Exists]** Items whose data a tool owns (simulators, simulator runtimes, Go caches, Docker) are removed
   by that tool's own command. These removals are permanent (§7.3).
 - **[Exists]** (M10) Rules that find reclaimable data by layout and markers rather than per app, large and old files,
   and the per-user cache folder outside home: §12.
 - **[Exists]** (M11) Rule packs, one rule per app or tool: chapter 11.
-- **[Exists]** (M12, F-080) The engine that finds large files with the same content, on request: §12.10. The command and
-  the app section are **[New]** (F-104, F-105).
+- **[Exists]** (M12, F-080) The engine that finds large files with the same content, on request: §12.10. `fil dupes`
+  (F-104) and a section of the app's Cleanup tab (F-105) use it.
 
 ## 2. Module layout
 
-- **[Exists]** Library target `CleanCore` depends on `ScanCore`. The `fil` executable (`list`, `clean`)
-  depends on `CleanCore` (`Sources/fil/Cleanup.swift`).
+- **[Exists]** Library target `CleanCore` depends on `ScanCore`. The `fil` executable (`list`, `clean`, `dupes`, `rules`)
+  and `AppCore` depend on `CleanCore`.
 - **[Exists]** `ScanCore` provides `DiskTree.node(at path: String) -> Int?`: absolute path inside `rootPath`
   to directory node id, walking components from the root through per-node child lists that are synced
   lazily under a lock (`DiskTree.swift:1160`).
 - **[Exists]** `fil list` and `fil clean` get the tree as `fil scan` does (`loadHome`,
-  `Sources/fil/Cleanup.swift:351-397`): `Snapshot.load`, then `Incremental.update`; a full `Scanner.scan(home)` when
+  `Sources/fil/Cleanup.swift:177`): `Snapshot.load`, then `Incremental.update`; a full `Scanner.scan(home)` when
   there is no usable snapshot; then `Snapshot.save` (or `Snapshot.advance` when nothing changed). A dry run writes
   neither the snapshot nor `tool-paths.json`. Hard links are counted tolerantly
   (`ScanOptions(strictHardlinks: false)`).
@@ -518,15 +518,16 @@ subtree): those projects are counted once by the info-only `trash` candidate. Sa
 
 - **[Exists]** (`Rules.swift:140`) Detection: `~/.Trash`, through §4.1 (so 1 MiB minimum, must be a
   directory on the home volume). Safety `review`. Note `emptyTrashInFinder`. Removal `none`.
-- Not counted in "Total removable" (`Sources/fil/Cleanup.swift:77`).
+- Not counted in "Total removable" (`Sources/fil/Cleanup.swift:79`).
 
 ## 7. Execution
 
-**[Exists]** `Cleanup.execute(_ items:, home:, trasher:, runner:, removalTimeout:, userCacheRoot:)` returns one
-outcome per item (`Engine.swift:270`). `executeReporting` (`:290`) is the same with two additions: it says whether a
-cancellation cut the run short (`stoppedEarly`), and it calls `onResult(candidate, outcome)` once per item, in order,
-as soon as the outcome is known and before the next item starts (F-102). Items run one after another in the order
-given. One failure never stops the others. The CLI and the app do not pass `onResult` yet; the app does with F-105.
+**[Exists]** `Cleanup.execute(_ items:, home:, trasher:, runner:, removalTimeout:, userCacheRoot:)` returns one outcome
+per item (`Engine.swift:276`). `executeReporting` (`:325`) is the same with two additions: it says whether a
+cancellation cut the run short (`stoppedEarly`), and it calls `onResult(candidate, outcome)` once per item, in order, as
+soon as the outcome is known and before the next item starts (F-102). Items run one after another in the order given.
+One failure never stops the others. The app passes `onResult` (`AppModel.confirmRemoval`); the CLI prints its rows when
+the run has ended.
 
 ### 7.1 Outcomes
 
@@ -552,8 +553,8 @@ outcome if the first run failed.
 
 ### 7.2 Trash re-check
 
-**[Exists]** Right before `trasher.trash`, for every `.trash` item (`stillSameItem`, `Engine.swift:375`; `withParent`,
-`:390`):
+**[Exists]** Right before `trasher.trash`, for every `.trash` item (`stillSameItem`, `Engine.swift:426`; `withParent`,
+`:441`):
 
 1. `fileID` is non-nil and `path` is below home, without `.` or `..` components; else `pathChanged`.
 2. `fd = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)` (home itself may be reached through a symlink);
@@ -564,8 +565,9 @@ outcome if the first run failed.
 4. `fstatat(parentFd, last, &st, AT_SYMLINK_NOFOLLOW)`: `S_IFDIR` (for `isFile`: `S_IFREG` with `st_nlink == 1`), and
    `st_dev`, `st_ino` equal `fileID`. Else `pathChanged`.
 5. A copy of another file: the checks of §12.10.5. Then `trasher.trash(path)`:
-   `FileManager.trashItem(at:resultingItemURL:)`, never `removeItem`, never unlink (`SystemTrasher`). `Trasher` is a protocol so tests never touch the real Trash.
-6. After the move, `lstat(resultingURL)` (`movedItem`, `:458`): `st_dev`/`st_ino` must equal `fileID` (a rename on the
+   `FileManager.trashItem(at:resultingItemURL:)`, never `removeItem`, never unlink (`SystemTrasher`). `Trasher` is a
+   protocol so tests never touch the real Trash.
+6. After the move, `lstat(resultingURL)` (`movedItem`, `:509`): `st_dev`/`st_ino` must equal `fileID` (a rename on the
    same volume keeps the inode; `~/.Trash` is on the home volume). Mismatch → `failed(.movedOtherItem(url))`, so the
    user can put back what was moved by mistake. No resulting URL → `movedUnverified`. A Trash Fil may not read
    (`EPERM`, `EACCES`) cannot be checked, and the move counts as done.
@@ -582,7 +584,7 @@ and step 6 detects a swap in it.
 the quiet environment (so `go clean` neither reads a project's `go.mod` nor downloads a toolchain) and the `PATH`
 prefix. Different from queries:
 
-- `BUILDX_BUILDER=default` for every removal command (`Engine.swift:284`): `docker builder prune` would otherwise prune
+- `BUILDX_BUILDER=default` for every removal command (`Engine.swift:290`): `docker builder prune` would otherwise prune
   the builder `BUILDX_BUILDER` or `docker buildx use` chose, which may be on another computer.
 - Stopping: SIGTERM to the process group, 5 s (`gracePeriod`), then SIGKILL to the group. Queries get SIGKILL at once.
 - Timeout **600 s per command** (`removalTimeout`). Why: the slowest real removals are `go clean -modcache` on a large
@@ -598,7 +600,7 @@ prefix. Different from queries:
 
 ### 8.1 Command line (`Cleanup.resolve`)
 
-**[Exists]** (`Engine.swift:237-264`) For each selector, in order; the first step that matches wins:
+**[Exists]** (`resolve`, `Engine.swift:243`) For each selector, in order; the first step that matches wins:
 
 1. The candidate whose `id` equals it (careful included).
 2. The members of the project group whose id equals it (§3.4), in listing order, minus `careful` ones.
@@ -637,16 +639,19 @@ Exact output, JSON schema and usage errors: chapter 05 §5, §6. What matters fo
   explanation, then each candidate with its id; a project group is one line, its members only with `--expand`; then one
   `Skipped: <line>` per `skippedCommands` entry; then `Total removable` (excluding info-only) and elapsed time.
 - **[Exists]** `fil clean` without `--yes` is a dry run and changes nothing, not even Fil's own files. Rows end
-  `-> Trash`, `-> would run: <argv>` (joined by single spaces) or `-> info only`. The footer says what goes to the Trash
+  `-> Trash`, `-> would run: <command>` or `-> info only`. The footer says what goes to the Trash
   and, on its own line, `Would remove <size> permanently with the tools' own commands; this cannot be undone from the
-  Trash.` (`Sources/fil/Cleanup.swift:92-142`).
+  Trash.` (`dryRunLines`, `Sources/fil/CleanOutput.swift:79`). A command is shown as it would be typed, with quotes where a
+  shell needs them (`shownCommand`, `:18`); it runs from its argv, never through a shell.
 - **[Exists]** With `--yes` each outcome prints one line (`✓`, `-`, `✗ failed: <reason>`; a command:
-  `ran: <argv> (permanent)`); the footer has one line for what was moved to the Trash and one for what was removed
+  `ran: <command> (permanent)`); the footer has one line for what was moved to the Trash and one for what was removed
   permanently. Careful items a rule id left out are listed afterwards with "name a candidate id to remove it".
 - **[Exists]** Exit status: 0; 1 for a selector that matches nothing or an error; 2 for a usage error, `clean` without
   selectors included; 3 when an item failed; 130 when interrupted.
-- **[Change]** (F-104) `fil list` does not yet mark a command removal as permanent: its row shows the bare argv and its
-  last line says "Move items to the Trash with: ...". Text: chapter 05 §5.3.
+- **[Exists]** (F-104) `fil list` marks a command removal as permanent: `runs: <command> (permanent)`
+  (`Sources/fil/CleanOutput.swift:26`); its last line names both `fil clean` forms and does not promise the Trash. Text:
+  chapter 05 §5.3.
+- **[Exists]** (F-104) `fil dupes` (§12.10): chapter 05 §11.
 
 ## 10. What is NOT cleaned
 
@@ -689,14 +694,13 @@ Exact output, JSON schema and usage errors: chapter 05 §5, §6. What matters fo
 | `SelectionTests` | §8.2, §13.3 |
 | `RulePackTests` | chapter 11 §11 |
 
-`Tests/FilTests` covers the CLI: `CleanJSONTests`, `DryRunTests`, `GroupOutputTests`, `InterruptTests`, `CLIOutputTests`
+`Tests/FilTests` covers the CLI: `CleanOutputTests` (the rows and footers, the permanent wording of `fil list`, quoting),
+`DupesTests`, `CleanJSONTests`, `DryRunTests`, `GroupOutputTests`, `InterruptTests`, `CLIOutputTests`
 (options, exit statuses), `RulesCLITests`, `CompletionTests`.
 
 The concurrency test of `ToolTests` ("seven hanging tools cost one timeout, not seven") gives every one of the seven
 tools a script that hangs far longer than the 1 s timeout. It proves the overlap by the children's start times (first
 to last under six timeouts), not by the total time, so a slow runner cannot fail it and serial queries cannot pass it.
-
-**[New]** (F-104) A test of the permanent wording of `fil list` (§9).
 
 ## 12. M10 · More space: finding reclaimable data generically
 
@@ -815,7 +819,7 @@ needed." Runs after `app-caches`. One candidate per cache folder; all go to the 
   `app-data-caches:C/org.blenderfoundation.blender/com.apple.gpuarchiver`; `path` is the resolved absolute path.
 - `execute` and `executeReporting` take `userCacheRoot: String? = Cleanup.userCacheDirectory()`. The re-check root is
   chosen by the path: below home → §7.2; exactly `C/<id>/<one of the three Metal folders>` → `stillSameUserCache`
-  (`Engine.swift:431`): `C` is opened without following a symlink, is owned by this user and on home's volume; `<id>`
+  (`Engine.swift:482`): `C` is opened without following a symlink, is owned by this user and on home's volume; `<id>`
   is opened with `O_NOFOLLOW` on the same volume; the last component is a folder with the recorded identity; the
   identity is compared again in the Trash after the move. `C` itself and anything else below it → `pathChanged`. The
   item lands in `~/.Trash` (same volume). This is the only place outside home Fil moves anything from.
@@ -865,7 +869,7 @@ looked up on disk.
   (§12.6.3), below another match (top-most only). A match needs at least 1 MiB; a smaller one still stops the descent.
 - **Git-tracked folders are not artifacts.** The repository of a match is the nearest ancestor (or the project folder
   itself) with a child folder `.git` or the `.git` marker bit. For each repository with matches (`gitTrackedMatches`,
-  `ProjectArtifacts.swift:227`): `[<git>, "-C", <repo>, "ls-files", "-z", "--cached", "--", <pathspecs>…]`, batches of
+  `ProjectArtifacts.swift:231`): `[<git>, "-C", <repo>, "ls-files", "-z", "--cached", "--", <pathspecs>…]`, batches of
   200 paths, at most 4 queries at a time, 3 s each, through `CommandRunner`. Environment: `GIT_OPTIONAL_LOCKS=0`;
   `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the four `GIT_*_PATHSPECS` variables removed. Pathspecs match in
   any letter case (§13.1). A match with any tracked file below it is dropped. A match that is itself a repository, a
@@ -999,12 +1003,12 @@ Android Studio downloads them again when needed."
 
 - SDK: `~/Library/Android/sdk` only. Images: tree nodes at exactly `system-images/<api>/<tag>/<abi>` whose folder
   has a `source.properties` or `package.xml` file (`lstat`).
-- In use: the union of `image.sysdir.<n>` values (any `n`) in `config.ini` of every AVD folder: each child `*.avd` of
-  an AVD root or of its `gradle-managed` folder, and each folder an `*.ini` file directly in the root names with
-  `path=` or, without it, `path.rel=`. AVD roots: `~/.android/avd` and the folders of the environment (§13.6). Values
-  trimmed, trailing `/` dropped; relative to the SDK; an absolute value counts only below the SDK. An image is in use when a value equals
-  its path or lies below or above it. These small files are read directly, not through the scan tree; the emulator
-  folders themselves are never candidates (D22).
+- In use: the union of `image.sysdir.<n>` values (any `n`) in `config.ini` of every AVD folder: each child `*.avd` of an
+  AVD root or of its `gradle-managed` folder, and each folder an `*.ini` file directly in the root names with `path=`
+  or, without it, `path.rel=`. AVD roots: `~/.android/avd` and the folders of the environment (§13.6). Values trimmed,
+  trailing `/` dropped; relative to the SDK; an absolute value counts only below the SDK. An image is in use when a
+  value equals its path or lies below or above it. These small files are read directly, not through the scan tree; the
+  emulator folders themselves are never candidates (D22).
 - Fail safe: an AVD folder without a readable `config.ini`, a `config.ini` that names no image inside the SDK, an
   `*.ini` file that is unreadable or names no folder, or an AVD root that cannot be read (the default one too) → no
   image is reported.
@@ -1030,9 +1034,10 @@ Android Studio downloads them again when needed."
 
 ### 12.10 Duplicate large files (`duplicates`)
 
-**[Exists]** (F-080, milestone M12: `Duplicates.swift`, `FileStamp.swift`; the re-check in `Engine.swift:413`) Files
+**[Exists]** (F-080, milestone M12: `Duplicates.swift`, `FileStamp.swift`; the re-check in `Engine.swift:464`) Files
 of at least 50 MiB with the same content: Fil finds them on request, keeps one copy of each and offers the others for
-the Trash. **[New]** The command (chapter 05 §11, F-104) and the app section (chapter 09 §9.6, F-105) that use it.
+the Trash. Used by `fil dupes` (F-104; `Sources/fil/Dupes.swift`, chapter 05 §11) and by the app's Cleanup tab (F-105;
+`Sources/AppCore/DuplicateFiles.swift`, `Sources/FilApp/DuplicatesView.swift`, chapter 09 §9.6).
 Decisions D55–D61 (§13.8). It reads file contents, so it never runs during `fil list`, `fil clean` or a refresh of the
 Cleanup tab, and `duplicates` is **not** in `Rules.all`; the id is in `Rules.reservedPackIds`. ScanCore and the
 snapshot did not change: the input is the large-file table (§12.1).
@@ -1103,10 +1108,10 @@ other groups. `compare` blocks the calling thread until it ends.
 #### 12.10.3 Compare: content
 
 1. Largest files first. Four `Thread`s with quality of service `.utility` and one page-aligned buffer each (64 KiB in
-   step 3, 4 MiB in step 4). Each thread sets for itself (`IOPOL_SCOPE_THREAD`, nothing for the process): disk
-   policy `IOPOL_UTILITY`; access-time updates off (else a compare would hide the files from `large-old-files`,
-   which uses the access time, for 180 days); materialization of cloud files off. When the last cannot be set, the thread reads nothing: `unreadable(ENOTSUP)`.
-   `light`: one thread, `.background`, `IOPOL_THROTTLE`.
+   step 3, 4 MiB in step 4). Each thread sets for itself (`IOPOL_SCOPE_THREAD`, nothing for the process): disk policy
+   `IOPOL_UTILITY`; access-time updates off (else a compare would hide the files from `large-old-files`, which uses the
+   access time, for 180 days); materialization of cloud files off. When the last cannot be set, the thread reads
+   nothing: `unreadable(ENOTSUP)`. `light`: one thread, `.background`, `IOPOL_THROTTLE`.
 2. Open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` (a path that became a FIFO must not block), then one
    `fgetattrlist`: a regular file that is no placeholder, whose stamp equals the plan's with a generation other than 0.
    Gone, replaced or not regular is `changed`; a refused download is `cloudOnly`; other errors are `unreadable` with the
@@ -1148,7 +1153,7 @@ preselected. Fil does not replace a copy with an APFS clone (D61).
 
 **[Exists]** D57. `Candidate.duplicate` holds the candidate's own `FileStamp` and the kept copy's path and
 `FileStamp`. In `executeReporting`, after the identity check of §7.2 and right before that item's own move
-(`duplicateRefusal`, `Engine.swift:413`); a `duplicates` candidate without a proof, or one that names itself as the
+(`duplicateRefusal`, `Engine.swift:464`); a `duplicates` candidate without a proof, or one that names itself as the
 kept copy, is refused:
 
 1. The kept copy: walked from home without following symlinks (as §7.2); a regular file with its content on disk; stamp
@@ -1450,8 +1455,11 @@ M10: §12.15. M12:
 - **F-080 (1d8b639, 95c23e9).** The engine of §12.10. Added to the design while building: files inside document
   packages, build folders, tagged caches and Go's module cache take no part; bare repositories count; a duplicate
   without a proof is refused.
-- Not in this state yet: `fil dupes` and the permanent wording of `fil list` (F-104); the app's duplicates section, live
-  progress through `onResult` and the strings of the new failures (F-105).
+- **F-104 (4d04b30, be98f35, 5049564, 4031bf0, b554641, bb159c4).** `fil dupes`, the permanent wording of `fil list`. In
+  CleanCore: a lock so that two runs never move the last two copies (`duplicatesBusy`), and a run that mixes duplicates with
+  other items is refused (`mixedRun`), §12.10.5. Commands are quoted where they are shown.
+- **F-105 (9a7c5fc, d3fcb61, cc27e97, 8507dd7).** The app's duplicates section, live progress through `onResult`, the strings
+  of the new failures: chapter 09 As built.
 
 ## Glossary additions
 

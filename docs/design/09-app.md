@@ -143,7 +143,7 @@ current nor last-known: never show it" (chapter 03 §9 rule 1).
 
 **[Exists]** (F-053) `ScanSession.open` (`ScanSession.swift:115`) follows `runScan` of the CLI step for step, with the
 app's strict options (`ScanOptions()`: strict hard links, `alloc` sizes, 8 workers, `workerQoS` per light mode). It
-calls the engine through the `ScanEngine` protocol (`Engine.swift:7`), so tests can inject failures.
+calls the engine through the `ScanEngine` protocol (`Sources/AppCore/Engine.swift:7`), so tests can inject failures.
 
 1. Unless Rescan (`forceFull`): `Snapshot.load`. A `LoadFailure` is kept as the reason (`ScanReason`,
    `ScanSession.swift:23`) and shown in the status line.
@@ -375,7 +375,7 @@ refused item refuses the whole action and names that item.
 
 ### 9.1 Candidates
 
-- **[Exists]** `Cleanup.scan(home:tree:tools:)` (`Engine.swift:102`) runs every rule against a tree whose root is the
+- **[Exists]** `Cleanup.scan(home:tree:tools:)` (`Sources/CleanCore/Engine.swift:100`) runs every rule against a tree whose root is the
   home folder (`RuleContext(home: tree.rootPath, ...)`); `Cleanup.startToolQueries(home:)`
   starts the tool queries (simctl, docker, cache locations) concurrently.
 - **[Exists]** (F-054) The app starts the tool queries at launch, before the home snapshot is loaded, as the CLI does

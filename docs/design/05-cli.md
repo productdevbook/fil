@@ -418,7 +418,7 @@ Lists cleanup candidates in the home folder. **[Exists]** `runCleanup`, `Cleanup
 
 ### 5.1 What runs
 
-**[Exists]** `loadHome`, `Cleanup.swift:177`; `Cleanup.scan`, `Engine.swift:102`.
+**[Exists]** `loadHome`, `Cleanup.swift:177`; `Cleanup.scan`, `Engine.swift:100`.
 
 1. External tool queries (simctl, docker, cache locations of brew, npm, yarn, go, pip3, …) start at once, so
    they overlap step 2. They run only when `--home` resolves to the real home; otherwise none runs and a
