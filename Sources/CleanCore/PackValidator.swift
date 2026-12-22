@@ -361,7 +361,7 @@ public enum PackValidator {
             regeneratedBy = r.choice(g["by"], path + ".regenerates.by", PackRegenerator.self)
             how = r.string(g["how"], path + ".regenerates.how", length: 10...200)
         }
-        let evidence = r.strings(o["evidence"], path + ".evidence", count: 1...5, length: 1...300) ?? []
+        let evidence = r.strings(o["evidence"], path + ".evidence", count: 1...5, length: 1...500) ?? []
         for (i, e) in evidence.enumerated() where !isHTTPS(e) && !(20...300).contains(e.count) {
             r.error("\(path).evidence[\(i)]", "must be an https:// URL or a sentence of 20–300 characters")
         }

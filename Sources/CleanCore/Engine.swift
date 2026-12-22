@@ -193,6 +193,15 @@ public enum Cleanup {
         case movedUnverified
         /// A removal command ran longer than allowed and was stopped (SIGTERM, then SIGKILL).
         case timedOut(seconds: Int)
+        /// A removal command ran and failed; `reason` is its exit status and first error line, as the tool wrote it.
+        case commandFailed(tool: String, reason: String)
+        /// The run was cancelled while this item's command was running; the command was stopped.
+        case interrupted
+        /// A duplicate: the copy that would stay is gone, was replaced or was written to since the compare.
+        case keptCopyChanged
+        /// A duplicate: it became a clone of another file, so moving it frees nothing.
+        case sharesData
+        /// The system's own, already localized, description.
         case system(String)
 
         public var description: String {
@@ -201,6 +210,10 @@ public enum Cleanup {
             case .movedOtherItem(let url): "a different item was moved to the Trash at \(url.path); put it back"
             case .movedUnverified: "moved to the Trash, but the system did not say where; check the Trash"
             case .timedOut(let seconds): "timed out after \(seconds) s; the command was stopped"
+            case .commandFailed(let tool, let reason): "\(tool) failed: \(reason)"
+            case .interrupted: "interrupted; the command was stopped"
+            case .keptCopyChanged: "the copy that would stay changed or is gone; skipped"
+            case .sharesData: "it now shares its data with another file; moving it frees nothing; skipped"
             case .system(let text): text
             }
         }
@@ -265,18 +278,30 @@ public enum Cleanup {
         ).results
     }
 
+    /// Changes to the environment of the removal commands. `docker builder prune` prunes the builder `BUILDX_BUILDER`
+    /// names or, after `docker buildx install`, the one `docker buildx use` chose; either may be on another computer,
+    /// even when `-H` names the local engine. `default` is the builder of the engine `-H` names.
+    static let removalEnvironment: [String: String?] = ["BUILDX_BUILDER": "default"]
+
     /// `execute`, also telling whether a cancellation cut it short: an item was left untouched or a running
     /// command was stopped. A cancellation after the last item finished is not "stopped early".
+    /// `onResult` is called once per item, in order, as soon as its outcome is known and before the next item starts;
+    /// it runs on the task that calls this function, so it should only hand the outcome over.
     public static func executeReporting(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
-        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory()
+        removalTimeout: Duration = .seconds(600), userCacheRoot: String? = Cleanup.userCacheDirectory(),
+        onResult: (@Sendable (Candidate, Outcome) -> Void)? = nil
     )
         async -> (results: [(Candidate, Outcome)], stoppedEarly: Bool)
     {
         var stoppedEarly = false
         let runner = runner ?? SystemCommandRunner(workingDirectory: home, gracePeriod: .seconds(5))
         var results: [(Candidate, Outcome)] = []
+        func report(_ c: Candidate, _ outcome: Outcome) {
+            results.append((c, outcome))
+            onResult?(c, outcome)
+        }
         var ran: [[String]: Outcome] = [:]
         let homeDev: dev_t = {
             var st = stat(); return stat(home, &st) == 0 ? st.st_dev : 0
@@ -286,28 +311,29 @@ public enum Cleanup {
             if Task.isCancelled { stoppedEarly = true; break }
             switch c.removal {
             case .none:
-                results.append((c, .nothingToDo))
+                report(c, .nothingToDo)
             case .command(let argv):
                 if let prev = ran[argv] {
-                    results.append((c, prev.isFailure ? prev : .commandShared))
+                    report(c, prev.isFailure ? prev : .commandShared)
                     continue
                 }
                 let outcome: Outcome
-                switch await runner.run(argv, timeout: removalTimeout) {
+                switch await runner.run(argv, timeout: removalTimeout, environment: removalEnvironment) {
                 case .success: outcome = .commandRan
                 case .failed(let why):
                     // A failure while the task is cancelled is the Ctrl-C stop, not the tool's own failure.
                     if Task.isCancelled { stoppedEarly = true }
-                    outcome = .failed(.system("\(((argv.first ?? "") as NSString).lastPathComponent) failed: \(why)"))
+                    outcome = .failed(
+                        .commandFailed(tool: ((argv.first ?? "") as NSString).lastPathComponent, reason: why))
                 case .timedOut:
                     if Task.isCancelled {
                         stoppedEarly = true
-                        outcome = .failed(.system("interrupted; the command was stopped"))
+                        outcome = .failed(.interrupted)
                     } else {
                         outcome = .failed(.timedOut(seconds: Int(removalTimeout.components.seconds)))
                     }
                 }
-                results.append((c, outcome))
+                report(c, outcome)
                 ran[argv] = outcome
             case .trash:
                 // Re-check right before moving (chapter 04 §7.2). A window remains between the last check and
@@ -319,17 +345,23 @@ public enum Cleanup {
                         || stillSameUserCache(
                             path: c.path, root: userCacheRoot, homeDev: homeDev, id: id, isFile: c.isFile)
                 else {
-                    results.append((c, .failed(.pathChanged)))
+                    report(c, .failed(.pathChanged))
+                    continue
+                }
+                if c.duplicate != nil || c.ruleId == Duplicates.ruleId,
+                    let why = duplicateRefusal(c, home: home, homeDev: homeDev)
+                {
+                    report(c, .failed(why))
                     continue
                 }
                 do {
                     if let url = try trasher.trash(URL(fileURLWithPath: c.path)) {
-                        results.append((c, movedItem(at: url, is: id) ? .trashed(url) : .failed(.movedOtherItem(url))))
+                        report(c, movedItem(at: url, is: id) ? .trashed(url) : .failed(.movedOtherItem(url)))
                     } else {
-                        results.append((c, .failed(.movedUnverified)))
+                        report(c, .failed(.movedUnverified))
                     }
                 } catch {
-                    results.append((c, .failed(.system(error.localizedDescription))))
+                    report(c, .failed(.system(error.localizedDescription)))
                 }
             }
         }
@@ -343,26 +375,54 @@ extension Cleanup {
     static func stillSameItem(
         path: String, home: String, homeDev: dev_t, id: FileID, isFile: Bool = false
     ) -> Bool {
-        guard path.hasPrefix(home + "/"), id.dev == homeDev else { return false }
+        guard id.dev == homeDev else { return false }
+        return withParent(of: path, home: home, homeDev: homeDev) { fd, last in
+            var st = stat()
+            guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
+                (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
+            else { return false }
+            return st.st_dev == id.dev && st.st_ino == id.ino
+        } ?? false
+    }
+
+    /// Opens home, then every ancestor of `path` below it without following symlinks, all on the home volume, and
+    /// calls `body` with the parent folder's descriptor and the last component. Nil when a step fails.
+    private static func withParent<T>(
+        of path: String, home: String, homeDev: dev_t, _ body: (Int32, String) -> T?
+    ) -> T? {
+        guard path.hasPrefix(home + "/") else { return nil }
         let components = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
-        guard let last = components.last, !components.contains(where: { $0 == "." || $0 == ".." }) else { return false }
+        guard let last = components.last, !components.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         var fd = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return nil }
         defer { close(fd) }
         var st = stat()
-        guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return false }
+        guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return nil }
         for component in components.dropLast() {
             let next = openat(fd, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard next >= 0 else { return false }
+            guard next >= 0 else { return nil }
             close(fd)
             fd = next
-            guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return false }
+            guard fstat(fd, &st) == 0, st.st_dev == homeDev else { return nil }
         }
-        guard fstatat(fd, last, &st, AT_SYMLINK_NOFOLLOW) == 0,
-            (st.st_mode & S_IFMT) == (isFile ? S_IFREG : S_IFDIR), !isFile || st.st_nlink == 1
-        else { return false }
-        return st.st_dev == id.dev && st.st_ino == id.ino
+        return body(fd, last)
+    }
+
+    /// Why a copy may not be moved now (chapter 04 §12.10); nil when it may. Nothing is read again: the stamps prove
+    /// that both files still hold the contents that were compared. The kept copy may have more than one link.
+    static func duplicateRefusal(_ c: Candidate, home: String, homeDev: dev_t) -> Failure? {
+        func facts(_ path: String) -> FileFacts? {
+            withParent(of: path, home: home, homeDev: homeDev) { fd, last in
+                guard let f = try? FileFacts.read(path: last, in: fd), !f.isDataless else { return nil }
+                return f
+            }
+        }
+        guard let proof = c.duplicate, proof.keptStamp.id != proof.stamp.id, let kept = facts(proof.keptPath),
+            kept.stamp.proves(proof.keptStamp)
+        else { return .keptCopyChanged }
+        guard let own = facts(c.path), own.stamp.proves(proof.stamp) else { return .pathChanged }
+        return own.frees >= proof.minBytes ? nil : .sharesData
     }
 
     /// The re-check of §7.2 from the per-user cache folder `C` (chapter 04 §12.4): `path` is exactly

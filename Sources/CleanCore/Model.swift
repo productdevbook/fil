@@ -36,6 +36,8 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
     /// A large file that no timestamp shows as touched for about `daysUntouched` days (chapter 04 §12.7). The
     /// number is approximate: the access time is lazy and a read leaves no file-system event.
     case largeOld(daysUntouched: Int)
+    /// A file with the same content as `of` (relative to home), the copy that stays (chapter 04 §12.10).
+    case duplicate(of: String)
 
     public var description: String {
         switch self {
@@ -50,6 +52,7 @@ public enum CandidateNote: Sendable, Equatable, CustomStringConvertible {
         case .appData(let app): app
         case .installer(let days): "downloaded \(days) days ago"
         case .largeOld(let days): "untouched about \(days) days"
+        case .duplicate(let kept): "same content as \(kept)"
         }
     }
 }
@@ -127,12 +130,16 @@ public struct Candidate: Sendable {
     public let group: CandidateGroup?
     /// The rule pack entry that found it (chapter 11 §7.1); nil for built-in rules.
     public let pack: PackSource?
+    /// For a copy of another file (rule `duplicates`): what is re-checked right before the move (chapter 04 §12.10).
+    /// A `duplicates` candidate without it is never moved.
+    public let duplicate: DuplicateProof?
 
     public init(
         id: String, ruleId: String, path: String, bytes: Int64, safety: Safety, note: CandidateNote? = nil,
         removal: Removal = .trash, fileID: FileID? = nil, isFile: Bool = false,
-        group: CandidateGroup? = nil, pack: PackSource? = nil
+        group: CandidateGroup? = nil, pack: PackSource? = nil, duplicate: DuplicateProof? = nil
     ) {
+        self.duplicate = duplicate
         self.pack = pack
         self.group = group
         self.isFile = isFile
@@ -150,7 +157,7 @@ public struct Candidate: Sendable {
     func withGroup(_ group: CandidateGroup?) -> Candidate {
         Candidate(
             id: id, ruleId: ruleId, path: path, bytes: bytes, safety: safety, note: note, removal: removal,
-            fileID: fileID, isFile: isFile, group: group, pack: pack)
+            fileID: fileID, isFile: isFile, group: group, pack: pack, duplicate: duplicate)
     }
 
     /// False for info-only items (e.g. the Trash): there is nothing a client can move or run for them.
@@ -322,11 +329,22 @@ public final class RuleContext: @unchecked Sendable {
         guard bytes >= 1 << 20, path.hasPrefix(home + "/"), !isClaimed(path),
             !Rules.isExcluded(relative: relative(path))
         else { return nil }
-        guard isSameRegularFile(path, fileID), !inUse(path) else { return nil }
+        guard isSameRegularFile(path, fileID), !inUse(path), !isInPackage(path) else { return nil }
         claim(path, rule: rule)
         return Candidate(
             id: "\(rule):\(relative(path))", ruleId: rule, path: path, bytes: bytes, safety: safety, note: note,
             removal: .trash, fileID: fileID, isFile: true)
+    }
+
+    /// Whether a folder between home and `path` is a package; a file inside belongs to the document.
+    private func isInPackage(_ path: String) -> Bool {
+        var folder = path
+        while let slash = folder.lastIndex(of: "/") {
+            folder = String(folder[..<slash])
+            guard folder.count > home.count else { return false }
+            if Rules.isPackage(folder) { return true }
+        }
+        return false
     }
 
     /// `lstat` shows a regular file with one link on the home device with the recorded identity.

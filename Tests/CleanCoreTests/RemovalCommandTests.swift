@@ -58,8 +58,65 @@ struct RemovalCommandTests {
     func failureMessage() async throws {
         try await Fixture.withAsync { f in
             let results = await Cleanup.execute([command("bad", ["/usr/bin/false"], home: f.root)], home: f.root)
-            guard case .failed(.system(let text)) = results[0].1 else { Issue.record("expected a failure"); return }
-            #expect(text.hasPrefix("false failed:"))
+            guard case .failed(let why) = results[0].1, case .commandFailed(let tool, let reason) = why else {
+                Issue.record("expected a failure"); return
+            }
+            #expect(tool == "false" && !reason.isEmpty)
+            #expect(why.description == "false failed: \(reason)")
+        }
+    }
+
+    /// Blocks its second command until `release` was called.
+    private final class GatedRunner: CommandRunner, @unchecked Sendable {
+        private let gate: AsyncStream<Void>
+        private let open: AsyncStream<Void>.Continuation
+        private let lock = NSLock()
+        private var seen: [[String: String?]] = []
+        init() { (gate, open) = AsyncStream.makeStream(of: Void.self) }
+
+        func release() { open.finish() }
+        var environments: [[String: String?]] { lock.withLock { seen } }
+
+        func run(_ argv: [String], timeout: Duration) async -> CommandResult { .success("") }
+        func run(_ argv: [String], timeout: Duration, environment: [String: String?]) async -> CommandResult {
+            let n = lock.withLock {
+                seen.append(environment); return seen.count
+            }
+            if n == 2 { for await _ in gate {} }
+            return .success("")
+        }
+    }
+
+    @Test("each result is reported when it is known, before the next item ends, in order and once")
+    func reportsEachResult() async throws {
+        try await Fixture.withAsync { f in
+            let items = [
+                command("a", ["/fake/tool", "a"], home: f.root), command("b", ["/fake/tool", "b"], home: f.root),
+                command("c", ["/fake/tool", "a"], home: f.root),
+                Candidate(id: "gone", ruleId: "r", path: f.path("gone"), bytes: 1, safety: .safe),
+            ]
+            let runner = GatedRunner()
+            let (stream, sink) = AsyncStream.makeStream(of: String.self)
+            let home = f.root
+            let work = Task {
+                await Cleanup.executeReporting(
+                    items, home: home, trasher: FakeTrasher(trashDir: home + "/t"), runner: runner
+                ) { c, outcome in sink.yield("\(c.id) \(outcome)") }
+            }
+            var arrived = stream.makeAsyncIterator()
+            // The second command hangs, and the first result is already here.
+            #expect(await arrived.next() == "a commandRan")
+            runner.release()
+            let (results, stopped) = await work.value
+            sink.finish()
+            var rest: [String] = []
+            while let line = await arrived.next() { rest.append(line) }
+            #expect(rest.count == 3 && !stopped)
+            #expect(["a commandRan"] + rest == results.map { "\($0.0.id) \($0.1)" })
+            #expect(results.map(\.0.id) == ["a", "b", "c", "gone"])
+            // A builder chosen by the environment or by `docker buildx use` must not redirect `docker builder prune`.
+            #expect(runner.environments.count == 2)
+            #expect(runner.environments.allSatisfy { $0["BUILDX_BUILDER"] == .some("default") })
         }
     }
 
@@ -180,7 +237,8 @@ struct RemovalCommandTests {
                 guard case .failed(let why) = results[0].1 else {
                     Issue.record("exit \(status): expected a failure"); return
                 }
-                #expect(why == .system("interrupted; the command was stopped"))
+                #expect(why == .interrupted)
+                #expect(why.description == "interrupted; the command was stopped")
                 #expect(await processGone(pid), "the shell is still running")
             }
         }

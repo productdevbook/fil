@@ -15,7 +15,9 @@ version.
 - **Only below home, only under an allowed root** (table below), and only folders the scan already found. Fil never
   lists the disk for a pack.
 - **Never personal data.** Excluded subtrees and denied folder names are checked both ways, when you lint and again
-  on every run: a pattern may not point into one, and a matched folder may not hold one.
+  on every run: a pattern may not point into one, and a matched folder may not hold one. One exception: for the kinds
+  `package-cache` and `models` a matched folder may hold denied names (an npm package can be called `cookies`), but
+  never `.git`, `.ssh`, `.gnupg`, an app or another package such as a virtual machine.
 - **Every check of the built-in rules applies.** A folder that a process has open is not listed; while the app runs,
   its items are only `review` (or not listed with `"appRunning": "skip"`); a folder inside a git repository is not
   listed; the identity of the folder is checked again right before the move.
@@ -95,7 +97,7 @@ typo never falls back to a default.
 | `id` | yes | lower case and `-`, 2–40 characters, equal to the file name; it is the rule id in `fil list` and `fil clean` |
 | `name` | yes | the app's or tool's own name, not translated |
 | `bundleIds` | no | bundle ids of the app (and its App Store or beta variants), for the running-app check |
-| `appNames` | no | process names for the running check when there is no bundle id (`node`, `java`, ... are too generic) |
+| `appNames` | no | names of running apps, as macOS shows them, for the running check when there is no bundle id (`node`, `java`, ... are too generic). Command-line tools and daemons are not matched; for those only the check for open files applies |
 | `homepage` | yes | `https://` URL |
 | `maintainers` | yes | GitHub handles without `@`; shown in `fil list` and the app. Add yourself if you know the app's data |
 | `summary` | yes | `{ "en", "tr"? }`, one sentence (10–200 characters) a non-developer understands |
@@ -115,7 +117,7 @@ Each entry:
 | `when` | no | `minBytes` (default and least 1 MiB), `minAgeDays`, `requireChildren` (child folders that must exist), `appRunning` (`review` or `skip`) |
 | `keepNewest` | `old-versions` only | 1–5: that many newest version folders of each product are kept |
 | `regenerates` | yes | `{ "by": "app" \| "tool" \| "download", "how": "..." }`: who makes it again, and how |
-| `evidence` | yes | 1–5 items, each an `https://` link or a sentence (20–300 characters) |
+| `evidence` | yes | 1–5 items, each an `https://` link (up to 500 characters) or a sentence (20–300 characters) |
 | `examples` | yes | `{ "match": [...], "noMatch": [...] }`: plain paths relative to home that the patterns must and must not match |
 
 Turkish (`tr`) is optional; without it the app shows English, and `fil rules lint` warns. The command line always
@@ -163,6 +165,8 @@ pattern belongs to one named app. A last component that is only `*` is allowed f
 | `Library/Developer/<x>/<y>` | 4 | `Library/Developer/Xcode/DocumentationCache` |
 | `Library/iTunes/<x>` (kind `installers`) | 3 | `Library/iTunes/iPhone Software Updates` |
 | `.<tool>/<y>` (a hidden folder at the top of home) | 2 | `.bun/install/cache` |
+| `.cache/<tool>/<y>`, `.config/<tool>/<y>`, `.local/<tool>/<y>` (folders many tools share) | 3 | `.cache/huggingface/hub` |
+| `.local/share/<tool>/<y>`, `.local/state/<tool>/<y>` | 4 | |
 | `<toolhome>/<y>` for `go`, `miniconda3`, `miniforge3`, `mambaforge`, `anaconda3` | 2 | `miniconda3/pkgs` |
 
 The only path allowed in an Apple container outside its caches is

@@ -69,16 +69,7 @@ public enum Rules {
             explanation:
                 "Downloaded libraries kept by package managers (npm, pnpm, Yarn, Go, pip, uv, Cargo, Gradle, CocoaPods); they download again when a project needs them."
         ) { ctx in
-            let fixed = [".cargo/registry/cache", ".gradle/caches", "Library/Caches/CocoaPods"].map {
-                CacheLocation(path: ctx.home + "/" + $0, removal: .trash)
-            }
-            return (await cacheLocations(ctx, CacheTools.packageManagers) + fixed).compactMap { loc in
-                ctx.node(absolute: loc.path).flatMap {
-                    ctx.make(
-                        rule: "pkg-caches", node: $0, safety: loc.custom ? .careful : .review, note: loc.note,
-                        removal: loc.removal)
-                }
-            }
+            await packageCaches(ctx)
         },
         Rule(
             id: "project-artifacts", title: "Project build output and dependencies",
@@ -201,6 +192,13 @@ public enum Rules {
         return excludedPackageSuffixes.contains { lower.hasSuffix($0) }
     }
 
+    /// Whether the Finder shows the folder as one file: the types the system knows, such as a presentation that is a
+    /// folder with its movies, besides `excludedPackageSuffixes`.
+    static func isPackage(_ folder: String) -> Bool {
+        let url = URL(fileURLWithPath: folder, isDirectory: true)
+        return (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+    }
+
     /// Whether a path relative to home is in an excluded subtree or at or below an excluded package. Subtree
     /// patterns match case-insensitively, like the suffixes.
     public static func isExcluded(relative: String) -> Bool {
@@ -224,6 +222,45 @@ public enum Rules {
 
     static func childrenOf(_ ctx: RuleContext, _ rel: String) -> [Int] {
         ctx.node(rel).map { ctx.children(of: $0) } ?? []
+    }
+
+    /// The `pkg-caches` rule: the locations the package managers report plus three fixed ones. A cache any process has
+    /// open (a running Gradle daemon) is not reported; a skipped line names it, and it stays claimed so that no later
+    /// rule offers it. `go clean` acts on Go's folders as a whole: one of them in use keeps both.
+    static func packageCaches(_ ctx: RuleContext) async -> [Candidate] {
+        let fixed = [".cargo/registry/cache", ".gradle/caches", "Library/Caches/CocoaPods"].map {
+            CacheLocation(path: ctx.home + "/" + $0, removal: .trash)
+        }
+        let found = (await cacheLocations(ctx, CacheTools.packageManagers) + fixed).compactMap { loc in
+            ctx.node(absolute: loc.path).map { (loc: loc, node: $0, path: ctx.tree.path(of: $0)) }
+        }
+        func isGo(_ loc: CacheLocation) -> Bool { if case .command = loc.removal { true } else { false } }
+        var goBusy = false
+        var busy: Set<Int> = []
+        for f in found
+        where ctx.tree.nodes[f.node].totalAlloc >= 1 << 20 && !ctx.isClaimed(f.path)
+            && ctx.claimantBelow(f.path) == nil && ctx.isInUse(f.path)
+        {
+            guard busy.insert(f.node).inserted else { continue }
+            let folder = "~/" + ctx.relative(f.path)
+            if isGo(f.loc) {
+                goBusy = true
+                ctx.noteSkippedCommand("\(folder) is in use; the Go caches are not listed")
+            } else if ctx.relative(f.path) == ".gradle/caches" {
+                ctx.noteSkippedCommand("\(folder) is in use and not listed; gradle --stop ends idle daemons")
+            } else {
+                ctx.noteSkippedCommand("\(folder) is in use and not listed")
+            }
+        }
+        return found.compactMap { f in
+            if busy.contains(f.node) || (goBusy && isGo(f.loc)) {
+                ctx.claim(f.path, rule: "pkg-caches")
+                return nil
+            }
+            return ctx.make(
+                rule: "pkg-caches", node: f.node, safety: f.loc.custom ? .careful : .review, note: f.loc.note,
+                removal: f.loc.removal)
+        }
     }
 
     struct CacheLocation {
@@ -385,11 +422,11 @@ public enum Rules {
             ctx.makeExternal(
                 rule: "docker", key: "build-cache", path: "docker:build-cache", bytes: d.buildCacheBytes,
                 safety: .review, note: .dockerEstimate,
-                removal: .command(argv: [d.docker, "builder", "prune", "-f"])),
+                removal: .command(argv: [d.docker, "-H", d.host, "builder", "prune", "-f"])),
             ctx.makeExternal(
                 rule: "docker", key: "dangling-images", path: "docker:dangling-images",
                 bytes: d.danglingImageBytes, safety: .review, note: .dockerEstimate,
-                removal: .command(argv: [d.docker, "image", "prune", "-f"])),
+                removal: .command(argv: [d.docker, "-H", d.host, "image", "prune", "-f"])),
         ].compactMap { $0 }
     }
 }

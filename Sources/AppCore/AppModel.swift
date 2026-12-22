@@ -822,8 +822,10 @@ extension AppModel {
             switch outcome {
             case .trashed:
                 removedPaths.insert(c.path)
+                cleanupSelection.forgetChoice(c.id)
                 changed = true
             case .commandRan, .commandShared:
+                cleanupSelection.forgetChoice(c.id)
                 // A tool changed what is on disk; the folder was not moved, so the update shows the new sizes.
                 changed = true
             case .failed(let why):

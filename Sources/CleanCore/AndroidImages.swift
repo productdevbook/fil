@@ -32,26 +32,58 @@ extension Rules {
         return v.isEmpty ? nil : v
     }
 
+    /// A folder that holds emulators because an environment variable says so.
+    struct AVDFolder: Sendable, Equatable {
+        /// What the variable names. When it is missing (a disk that is not connected), the emulators in it are unknown.
+        let named: String
+        /// The folder with the `*.ini` files and `*.avd` folders: `named`, or a folder below it.
+        let avd: String
+    }
+
+    /// Where the emulator also looks for AVDs, from the variables Android documents. An app started by the Finder does
+    /// not see the variables of a shell.
+    static func avdFolders(_ variables: [String: String]) -> [AVDFolder] {
+        [
+            ("ANDROID_AVD_HOME", ""), ("ANDROID_USER_HOME", "/avd"), ("ANDROID_EMULATOR_HOME", "/avd"),
+            ("ANDROID_SDK_HOME", "/.android/avd"),
+        ].compactMap { name, below in
+            guard var folder = variables[name], !folder.isEmpty else { return nil }
+            while folder.count > 1, folder.hasSuffix("/") { folder.removeLast() }
+            return AVDFolder(named: folder, avd: folder + below)
+        }
+    }
+
+    /// The names in `folder`; empty when it does not exist, nil when it cannot be read.
+    private static func names(in folder: String) -> [String]? {
+        var st = stat()
+        if stat(folder, &st) != 0 { return errno == ENOENT ? [] : nil }
+        return (try? FileManager.default.contentsOfDirectory(atPath: folder))?.sorted()
+    }
+
     /// Reads the `config.ini` of every AVD folder: children `*.avd` of `~/.android/avd` and
-    /// `~/.android/avd/gradle-managed`, and the `path=` of each `~/.android/avd/*.ini`. Only these small files
-    /// are read; the emulator folders themselves are never candidates (chapter 04 §12.8, D22).
-    static func androidImageUse(home: String, sdk: String) -> AndroidImageUse {
-        let avdRoot = home + "/.android/avd"
-        let fm = FileManager.default
-        var folders: Set<String> = []
-        for dir in [avdRoot, avdRoot + "/gradle-managed"] {
-            for n in ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).sorted() {
-                if n.lowercased().hasSuffix(".avd") { folders.insert(dir + "/" + n) }
+    /// `~/.android/avd/gradle-managed`, the `path=` of each `~/.android/avd/*.ini`, and the same below each of `extra`.
+    /// Only these small files are read; the emulator folders themselves are never candidates (chapter 04 §12.8, D22).
+    static func androidImageUse(home: String, sdk: String, extra: [AVDFolder] = []) -> AndroidImageUse {
+        for folder in extra {
+            // A relative value depends on the folder a tool was started in.
+            guard folder.named.hasPrefix("/"), FileManager.default.fileExists(atPath: folder.named) else {
+                return .unknown
             }
         }
-        for n in ((try? fm.contentsOfDirectory(atPath: avdRoot)) ?? []).sorted() where n.hasSuffix(".ini") {
-            guard let ini = iniValues(avdRoot + "/" + n) else { return .unknown }
-            if let p = ini["path"], !p.isEmpty {
-                folders.insert(p.hasSuffix("/") ? String(p.dropLast()) : p)
-            } else if let rel = ini["path.rel"], !rel.isEmpty {
-                folders.insert(home + "/.android/" + rel)
-            } else {
-                return .unknown
+        var folders: Set<String> = []
+        for root in [home + "/.android/avd"] + extra.map(\.avd) {
+            guard let top = names(in: root), let managed = names(in: root + "/gradle-managed") else { return .unknown }
+            for n in top where n.lowercased().hasSuffix(".avd") { folders.insert(root + "/" + n) }
+            for n in managed where n.lowercased().hasSuffix(".avd") { folders.insert(root + "/gradle-managed/" + n) }
+            for n in top where n.hasSuffix(".ini") {
+                guard let ini = iniValues(root + "/" + n) else { return .unknown }
+                if let p = ini["path"], !p.isEmpty {
+                    folders.insert(p.hasSuffix("/") ? String(p.dropLast()) : p)
+                } else if let rel = ini["path.rel"], !rel.isEmpty {
+                    folders.insert((root as NSString).deletingLastPathComponent + "/" + rel)
+                } else {
+                    return .unknown
+                }
             }
         }
         var values: [String] = []
@@ -93,7 +125,9 @@ extension Rules {
                 }
             }
         }
-        guard !images.isEmpty, case .used(let values) = androidImageUse(home: ctx.home, sdk: sdk) else { return [] }
+        guard !images.isEmpty,
+            case .used(let values) = androidImageUse(home: ctx.home, sdk: sdk, extra: ctx.tools.avdFolders)
+        else { return [] }
         return images.compactMap { image in
             guard !androidImageInUse(image.path, values: values) else { return nil }
             return ctx.make(

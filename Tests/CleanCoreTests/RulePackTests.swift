@@ -434,6 +434,15 @@ struct RulePackTests {
             errors(["when": ["requireChildren": ["a/b"]]]).contains { $0.contains("must be one folder name") })
         #expect(errors(["when": ["minBytes": 1000]]).contains { $0.contains("minBytes") })
         #expect(errors(["evidence": ["too short"]]).contains { $0.contains("evidence[0]") })
+        // A link may be longer than a sentence, as in the schema (§2.4).
+        let url = "https://example.com/"
+        func link(_ n: Int) -> String { url + String(repeating: "a", count: n - url.count) }
+        #expect(errors(["evidence": [link(340), link(500), String(repeating: "a", count: 300)]]).isEmpty)
+        #expect(errors(["evidence": [link(501)]]).contains { $0.contains("evidence[0]") })
+        #expect(
+            errors(["evidence": [String(repeating: "a", count: 301)]]).contains {
+                $0.contains("a sentence of 20–300 characters")
+            })
     }
 
     // MARK: Claims and overlaps (§6, §8.2 7)
@@ -798,6 +807,30 @@ struct RulePackTests {
         #expect(PackValidator.validateTogether(packs).isEmpty)
         #expect(Set(packs.map(\.pack.id)).count == packs.count)
         #expect(RulePacks.bundled.map(\.id).contains("discord"))
+    }
+
+    @Test(
+        "bundled gradle-extras and unity: JDK archives and the package cache, nothing installed or bought")
+    func gradleArchivesAndUnityCache() throws {
+        let gradle = try #require(RulePacks.bundled.first { $0.id == "gradle-extras" })
+        let unity = try #require(RulePacks.bundled.first { $0.id == "unity" })
+        try Fixture.with("home") { f in
+            try f.mk(".gradle/jdks/old-jdk.tar.gz", bytes: 51 * Self.mb)
+            try f.mk(".gradle/jdks/new-jdk.zip", bytes: 51 * Self.mb)
+            try f.mk(".gradle/jdks/adoptium-21/lib/modules.zip", bytes: 51 * Self.mb)
+            for name in [".gradle/jdks/old-jdk.tar.gz", ".gradle/jdks/adoptium-21/lib/modules.zip"] {
+                try Self.touch(f, name, daysAgo: 3)
+            }
+            try f.mk("Library/Caches/Unity/upm/packages/f", bytes: 2 * Self.mb)
+            try f.mk("Library/Unity/Asset Store-5.x/f", bytes: 2 * Self.mb)
+            let archives = try Self.runPack(f, gradle)
+            #expect(archives.candidates.map(\.id) == ["gradle-extras:.gradle/jdks/old-jdk.tar.gz"])
+            #expect(archives.candidates.allSatisfy { $0.isFile && $0.safety == .review })
+            #expect(archives.misses.map(\.reason) == [.changedRecently(days: 0, minAgeDays: 1)])
+            let cache = try Self.runPack(f, unity).candidates
+            #expect(cache.map(\.id) == ["unity:Library/Caches/Unity/upm"])
+            #expect(cache.first?.safety == .review)
+        }
     }
 
     // MARK: Schema (§9.3)
