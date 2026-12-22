@@ -1080,8 +1080,8 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
 - **Acceptance** (each case a test in `Tests/ScanCoreTests`: update result equals a full scan)
   - Last link deleted: three 20 MB files hard-linked from `store/` into `proj/`; scan, `rm -rf proj`, scan, delete the
     files in `store/`, scan → `files=0` and `alloc` equal to `--full`. Also when the second link was outside the root.
-  - Multi-link folders are kept as in 03 §5.8 (1): sticky flag, folder time before the listing, snapshot tag 10 with mode
-    bit 4, round trip tested; a snapshot written by 0.7.1 gives one full scan (`mode=full`), the next run
+  - Link folders are kept as in 03 §5.8: folder time before the listing, a section of snapshot format 7, round trip
+    tested; a snapshot written by 0.7.1 gives one full scan (`mode=full`), the next run
     `mode=incremental`.
   - A large file (≥ 50 MiB) that grows by 50 MB while held open is seen by the next update. The limit for smaller files
     is in the man page or help of `scan` in one sentence.
@@ -1103,11 +1103,11 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
   **Depends on** F-100 (same files) · **Chapters** 03 §5.9, §6.5, §7.1; 01 §4.3
 - **Acceptance**
   - Root swapped by rename (`mv root old; mv new root`): the next `fil scan --porcelain` prints `mode=full` and its
-    `alloc` equals `du -skx`; `fil scan -v` names `root folder was replaced`. Also when the swap happens during the update (fault).
+    `alloc` equals `du -skx`; `fil scan -v` names `root replaced by another folder`. Also when the swap happens during the update (fault).
   - A folder that was unreadable (debug fault or sandbox, no file-system event) and opens again is counted by the next
     update: `unreadable=0`, `alloc` equals `--full`.
   - `Snapshot.advance` returns false when the file holds another event id than the tree was loaded or saved with (test:
-    two trees, the older saved last), under an exclusive `flock`; `save` takes the same lock.
+    two trees, the older saved last). No `flock` (reason in 03 §6.3).
   - A snapshot with a negative own size, or with sizes whose sum overflows, is `corrupt`: full scan, exit 0, no trap
     (cases added to the `corruptSnapshot` test, hard-link and clone-family sizes included).
   - A root with a mounted disk image inside: an idle update gives `treeChanged == false`, `advance` returns true, the
@@ -1215,7 +1215,7 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
     `Package.swift`; a step fails when the best of 10 runs of `fil rules list` takes 100 ms or more.
   - `.github/ISSUE_TEMPLATE/feature_request.yml` exists; `grep -c proprietary SECURITY.md` prints `0` and `SECURITY.md` names
     Fil.app and AppCore.
-  - `CHANGELOG.md` `[Unreleased]` lists the M12 changes, with the one full scan after upgrading (snapshot mode bit 4).
+  - `CHANGELOG.md` `[Unreleased]` lists the M12 changes, with the one full scan after upgrading (snapshot format 7).
   - `actionlint` passes; actions stay SHA-pinned.
 
 ### F-107 · Design chapters say what the code does
@@ -1224,14 +1224,14 @@ From a review of 0.7.1 (68 verified findings) and the open questions answered si
   **Chapters** 01–07, 09–11
 - **Acceptance** (only `docs/` changes; every shipped point is **[Exists]** with a file reference)
   - 01: the reader's attribute list, node size and worker clamp as built; "As built" covers F-070 and F-071.
-  - 02 and 03: snapshot format 6 (with M12's section and bits) is the current format; fixed gaps are history;
+  - 02 and 03: snapshot format 7 is the current format; fixed gaps are history;
     `grep -rnE 'version (u32 \(5\)|5 \(current\))' docs/design` finds nothing. 03 says what the large-file records promise
     for links and shared blocks after F-100.
   - 04: exit statuses, `-> Trash`, the module list, the packs' place in the rule order, `movedUnverified`, the symlinked
     default, `.avd`, the in-use check (no `proc_listpidspath` as current), the age used by `old-installers`, and §10 match
     the code; no empty "As built" heading.
   - 05: `rules` and `dupes` in the command table and help text (byte for byte what `fil --help` prints), the rule list, the
-    `pack` key, format 6; completion offers no group ids.
+    `pack` key, format 7; completion offers no group ids.
   - 06: MapCore as after F-019, with `TreeView` and `FilApp` as its users.
   - 07: the targets, workflows and scripts of today; superseded target texts are gone; the CLA state of §13.9.
   - 09: "As built" filled in (cloud-sync roots and app containers refused, command outcomes not hatched); 10: no "today"

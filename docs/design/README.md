@@ -64,6 +64,7 @@ Approved by the owner with this design (2026-10-18):
   items start at `F-032` and are created in ID order, so the rule F-N = #N holds for every item.
 - `docs/design/` replaces `docs/specs/`; the two old spec files become one-line pointers (F-037).
 - Snapshot format 6 is introduced once, in v0.2.0, and carries every M1 format change (F-005, F-015, F-033).
+  Format 7 (v0.8.0, F-100) follows it.
 - Exit status: 0 success, 1 error, 2 usage error, 3 partial `clean` failure (F-012). Doctor keeps 0/1.
 - A dry-run `fil clean` writes nothing at all: no snapshot, no `tool-paths.json` (F-013).
 - Command removals time out after 600 s; SIGTERM, then SIGKILL 5 s later (F-014).
@@ -109,19 +110,20 @@ One name per thing, used in every chapter, issue, option and field. Add new IDs 
 ### Engine
 
 `DiskTree`, node, dead node, `DirReader`, `ScanOptions`, `ScanStats`, `HardlinkRegistry`, `CloneRegistry`, clone
-family, original, full / partial clone, firmlink, alias, data root, `FirmlinkTable`, `rawNames` (F-006),
+family, original, lone clone, full / partial clone, firmlink, alias, data root, `FirmlinkTable`, `rawNames` (F-006),
 `checkOwnDevice` (F-004), allocation unit (F-048), `DirNode.fileID` / folder identity (F-049), cancel token
 (`CancelToken`), check point, cancelled outcome (`CancellationError` from a scan) (F-061, chapter 01 §4.5).
 
 ### Incremental updates and snapshots
 
-snapshot, snapshot format (5 today, 6 from v0.2.0), mode byte, event id, barrier, pre-marker (F-051), history /
+snapshot, snapshot format (7), mode byte, event id, barrier, pre-marker (F-051), history /
 live / finished phase, lost-history flags, shallow re-read, full rescan, drift, orphan, last-known result.
 `UpdateFailure` cases: `rootUnreadable`, `volumeChanged`, `historyUntrusted`, `historyTimeout`, `barrierTimeout`,
-`streamFailed`, `unattributedHardLink`, `firmlinksChanged`, `historyGap` (F-051), `cancelled` (F-061; the one case
-not followed by a full scan), `rootReplaced` (F-101). Multi-link folder, multi-link flag (`DiskTree.multiLinkDirs`,
-F-100). `Snapshot.LoadFailure` cases
-(F-035): `missing`, `notSnapshot`, `otherVersion`, `otherMode`, `otherRoot`, `corrupt`.
+`streamFailed`, `unattributedHardLink`, `unresolvedClone` (F-100), `firmlinksChanged`, `dataVolumeRoot`, `historyGap`
+(F-051), `cancelled` (F-061; the one case not followed by a full scan), `rootReplaced` (F-101). Changes without an event
+(F-100, chapter 03 §5.8): link folder (`LinkFolder`, `DiskTree.linkDirs`), watched link folder (`LinkFolder.watched`),
+listing end (`DiskTree.listedUntil`), last-holder pass, file facts (`FileFacts`). `Snapshot.LoadFailure` cases (F-035):
+`missing`, `unreadable`, `notSnapshot`, `otherVersion`, `otherMode`, `otherRoot`, `corrupt`.
 
 ### Cleanup
 
