@@ -14,7 +14,7 @@ let package = Package(
         .executable(name: "FilApp", targets: ["FilApp"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-subprocess.git", exact: "1.0.2")
+        .package(url: "https://github.com/swiftlang/swift-subprocess.git", exact: "1.0.3")
     ],
     targets: [
         .target(name: "ScanCore"),
