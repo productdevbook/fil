@@ -176,6 +176,7 @@ public enum Incremental {
         if report.treeChanged { tree.changedSinceSave = true }
         tree.eventId = history.barrierId
         tree.scanStart = cutoff
+        tree.listedUntil = Scanner.nowNanoseconds()
         if tree.hardlinks.unattributed {
             report.uncertainBytes = tree.hardlinks.unattributedAlloc
             report.uncertainPaths = tree.hardlinks.unattributedPaths
@@ -190,7 +191,8 @@ public enum Incremental {
         _ events: [EventHistory.Event], to tree: DiskTree, options: ScanOptions,
         report: inout UpdateReport, cancel: CancelToken? = nil
     ) -> UpdateFailure? {
-        tree.hardlinks.beginUpdate(cutoff: tree.scanStart, strict: options.strictHardlinks)
+        tree.hardlinks.beginUpdate(
+            cutoff: tree.scanStart, listedUntil: tree.listedUntil, strict: options.strictHardlinks)
         tree.clones.beginUpdate()
         // The tree's counters stay those of the last full scan; what the re-reads count goes to the report.
         let fullScanStats = tree.stats
@@ -212,7 +214,7 @@ public enum Incremental {
         // with its family: its folder, which got no event, is read again. Every round reads folders that this update has
         // not read: it ends.
         while true {
-            let dirs = changedLastHolders(in: tree, options: options).subtracting(settled)
+            let dirs = changedLastHolders(in: tree, options: options, settled: settled)
             if dirs.isEmpty { break }
             if let cancel, cancel.isCancelled { return .cancelled }
             let more = Folders(shallow: dirs, idle: dirs)
@@ -582,6 +584,7 @@ public enum Incremental {
             report.dirsRemoved += 1
         }
         t.lap("rescan(\(targets.count))")
+        tree.hardlinks.vetRelinked()
         if options.strictHardlinks && tree.hardlinks.unattributed { return unattributed() }
 
         // 5. A file changed through a link in a directory that does not own it: if only that directory got an
@@ -679,14 +682,20 @@ public enum Incremental {
     /// that can no longer be examined. One `lstat` per watched folder.
     private static func movedLinkDirs(_ tree: DiskTree, options: ScanOptions, cancel: CancelToken?) -> [Int32] {
         // In id order: neighbours in the tree share most of their path in the kernel's name cache.
-        let dirs = tree.linkDirs.filter(\.value.watched).sorted { $0.key < $1.key }
+        // An unreadable one is empty in the tree and is read when it opens again (`reopened`).
+        let dirs = tree.linkDirs.filter { $0.value.watched && !tree.nodes[Int($0.key)].unreadable }
+            .sorted { $0.key < $1.key }
             .map { (id: $0.key, modified: $0.value.modified) }
         return indices(dirs.count, threads: options.threads, cancel: cancel) { k in
-            var st = stat()
-            let id = Int(dirs[k].id)
-            let found = tree.cPath(of: id).map { lstat($0, &st) } ?? lstat(tree.path(of: id), &st)
-            return found != 0 || Scanner.nanoseconds(st.st_mtimespec) != dirs[k].modified
+            hasMoved(dirs[k].id, since: dirs[k].modified, in: tree)
         }.map { dirs[$0].id }
+    }
+
+    /// The folder's modification time is not `modified`, or it cannot be examined. One `lstat`.
+    private static func hasMoved(_ id: Int32, since modified: Int64, in tree: DiskTree) -> Bool {
+        var st = stat()
+        let found = tree.cPath(of: Int(id)).map { lstat($0, &st) } ?? lstat(tree.path(of: Int(id)), &st)
+        return found != 0 || Scanner.nanoseconds(st.st_mtimespec) != modified
     }
 
     /// The folders of the large files that are no longer as recorded. One `getattrlist` per record.
@@ -704,18 +713,38 @@ public enum Incremental {
         return Set(changed.map { files[$0].dir })
     }
 
-    /// The folders with a file that lost its links in every other folder of the tree and is gone too, or is a single-link
-    /// full clone now. Costs two syscalls per file that went from several folders to one.
-    private static func changedLastHolders(in tree: DiskTree, options: ScanOptions) -> Set<Int32> {
-        let held = tree.hardlinks.takeLastHolders()
+    /// The folders, `settled` left out, with a file that lost its links in every other folder of the tree and is gone too,
+    /// or is a single-link full clone now. Costs one `lstat` per folder, and then two syscalls per file, or one listing of
+    /// a folder with many such files (the store of a removed project).
+    private static func changedLastHolders(
+        in tree: DiskTree, options: ScanOptions, settled: Set<Int32>
+    ) -> Set<Int32> {
+        var held: [Int32: Set<UInt64>] = [:]
+        for h in tree.hardlinks.takeLastHolders() where !settled.contains(h.dir) {
+            held[h.dir, default: []].insert(h.inode)
+        }
         var fs = statfs()
         guard !held.isEmpty, statfs(tree.rootPath, &fs) == 0 else { return [] }
         let fsid = fs.f_fsid
-        let changed = indices(held.count, threads: options.threads, cancel: nil) { k in
-            guard let f = FileFacts.read(fileID: held[k].inode, on: fsid)?.facts else { return true }
-            return f.isRegular && f.links == 1 && f.sharesAllBlocks && f.cloneID != 0
+        let folders = held.sorted { $0.key < $1.key }
+        let config = DirReader.Config(rootDev: tree.rootDev, options: options)
+        let changed = indices(folders.count, threads: options.threads, cancel: nil) { k in
+            let (dir, inodes) = folders[k]
+            // A file that is gone, or only elsewhere now, changed the folder, though it may have made no event.
+            if hasMoved(dir, since: tree.linkDirs[dir]?.modified ?? 0, in: tree) { return true }
+            if inodes.count > 16 {
+                let reader = DirReader(config)
+                defer { reader.deallocate() }
+                var links = LinkBatch(keepNames: false)
+                let out = reader.read(tree.path(of: Int(dir)), cPath: tree.cPath(of: Int(dir)), links: &links)
+                return !out.opened || out.incomplete || out.cloneMembers.contains { inodes.contains($0.fileID) }
+            }
+            return inodes.contains { inode in
+                guard let f = FileFacts.read(fileID: inode, on: fsid)?.facts else { return true }
+                return f.isRegular && f.links == 1 && f.sharesAllBlocks && f.cloneID != 0
+            }
         }
-        return Set(changed.map { held[$0].dir })
+        return Set(changed.map { folders[$0].key })
     }
 
     /// The live `incomplete` and `unreadable` folders: as the previous update of this tree left them, or after a load or
@@ -878,7 +907,7 @@ public enum Incremental {
         var readOptions = options
         readOptions.largeFileMin = tree.largeFileMin
         let config = DirReader.Config(
-            rootDev: tree.rootDev, options: readOptions, userAccess: true,
+            rootDev: tree.rootDev, options: readOptions, isReread: true,
             exclusions: tree.exclusions, checkOwnDevice: true, allocUnit: Scanner.allocationUnit(of: tree.rootPath))
         let hardlinks = tree.hardlinks
         var results = [DirOutcome](repeating: DirOutcome(), count: paths.count)
@@ -926,7 +955,7 @@ public enum Incremental {
     /// For each family in `created` whose original file was not seen by this update: if the original is a single-link
     /// full clone of the family in a listed (not unreadable) directory that `settled` says was not re-read, that directory
     /// becomes the owner (it counts the file already) and the previous owner stops counting it.
-    /// Fails for a family without an original that has more members than this update saw: a lone clone (which has no
+    /// Fails for a new family without an original that has more members than this update saw: a lone clone (which has no
     /// clone flag and no record) may be counted as a plain file in a folder that got no event, and nothing names it.
     private static func adoptOriginals(
         _ created: [(cloneID: UInt64, family: CloneRegistry.Created)], in tree: DiskTree, prefixes: [String],
@@ -942,6 +971,7 @@ public enum Incremental {
             guard let (original, path) = FileFacts.read(fileID: cid, on: fs.f_fsid), original.isRegular,
                 original.cloneID == cid, original.sharesAllBlocks
             else {
+                if family.wasRecorded { continue }  // the scan or update that recorded it looked, or read everything
                 // While the original shares its blocks, every other member has the flag, and so a record.
                 if let (member, path) = FileFacts.read(fileID: family.member, on: fs.f_fsid), member.cloneID == cid,
                     member.sharesAllBlocks, member.cloneRefs > family.claimed

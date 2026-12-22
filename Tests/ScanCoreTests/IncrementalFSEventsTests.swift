@@ -435,8 +435,8 @@ struct IncrementalFSEventsTests {
                     // FSEvents keeps no Mount event in its history: the update finds the mount in the mount table.
                     guard image.attach(at: f.path("mnt")) else { try Test.cancel("hdiutil attach failed") }
                     let mounted = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
-                    guard case .success = Incremental.update(mounted) else {
-                        Issue.record("update after mount failed")
+                    if case .failure(let why) = Incremental.update(mounted) {
+                        Issue.record("update after mount failed: \(why)")
                         return
                     }
                     let full = try Scanner.scan(f.root)
@@ -456,8 +456,8 @@ struct IncrementalFSEventsTests {
                     image.detach()
                     let unmounted = try #require(Snapshot.load(rootPath: f.root, privateSize: false, in: dir).tree)
                     #expect(unmounted.mountPoints == [MountPoint(parent: 0, name: "mnt")])
-                    guard case .success = Incremental.update(unmounted) else {
-                        Issue.record("update after unmount failed")
+                    if case .failure(let why) = Incremental.update(unmounted) {
+                        Issue.record("update after unmount failed: \(why)")
                         return
                     }
                     let fullAfter = try Scanner.scan(f.root)

@@ -231,6 +231,9 @@ struct LinkBatch {
         var cloneAware: Int64
         /// Offset of the entry's NUL-terminated name in `names`; -1 when names are not kept.
         var name: Int32
+        /// `ATTR_FILE_LINKCOUNT`, and the inode's change time (ns; 0 when the listing did not ask for it).
+        var count: UInt32
+        var changed: Int64
     }
 
     private(set) var links: [Link] = []
@@ -249,14 +252,18 @@ struct LinkBatch {
 
     @inline(__always)
     mutating func append(
-        _ inode: UInt64, alloc: Int64, logical: Int64, cloneAware: Int64, name: UnsafePointer<CChar>?
+        _ inode: UInt64, alloc: Int64, logical: Int64, cloneAware: Int64, name: UnsafePointer<CChar>?,
+        count: UInt32 = 0, changed: Int64 = 0
     ) {
         var offset: Int32 = -1
         if keepNames, let name {
             offset = Int32(names.count)
             names.append(contentsOf: UnsafeBufferPointer(start: name, count: strlen(name) + 1))
         }
-        links.append(Link(inode: inode, alloc: alloc, logical: logical, cloneAware: cloneAware, name: offset))
+        links.append(
+            Link(
+                inode: inode, alloc: alloc, logical: logical, cloneAware: cloneAware, name: offset, count: count,
+                changed: changed))
     }
 
     func name(at offset: Int32) -> String {
@@ -317,6 +324,17 @@ final class HardlinkRegistry: @unchecked Sendable {
     /// Incremental only, for `silentFolders`: every record dropped by `forget`, and every inode that got a new entry.
     private var lost: [(inode: UInt64, dir: Int32)] = []
     private var entered: Set<UInt64> = []
+    /// Incremental only: when the previous scan or update of the tree read its folders (ns since 1970), and the recorded
+    /// inodes whose change time falls into it; see `vetRelinked`.
+    private var lastRun: ClosedRange<Int64>?
+    private struct Relinked {
+        var count: UInt32
+        var alloc: Int64
+        var path: String
+        /// Names met beyond the first one of each folder.
+        var extraNames = 0
+    }
+    private var relinked: [UInt64: Relinked] = [:]
     /// Non-nil only during an incremental update; see `trackDrift`.
     private var drift: [Int32: (alloc: Int64, logical: Int64, cloneAware: Int64)]?
 
@@ -450,10 +468,13 @@ final class HardlinkRegistry: @unchecked Sendable {
         return out
     }
 
-    /// Starts an incremental update of a tree scanned at `cutoff`; clears what the previous update found.
-    func beginUpdate(cutoff: Int64, strict: Bool) {
+    /// Starts an incremental update of a tree scanned at `cutoff`, whose folders were read until `listedUntil`; clears
+    /// what the previous update found.
+    func beginUpdate(cutoff: Int64, listedUntil: Int64 = 0, strict: Bool) {
         acquire()
         birthCutoff = cutoff
+        lastRun = listedUntil >= cutoff ? cutoff...listedUntil : nil
+        relinked = [:]
         dropped = []
         lost = []
         entered = []
@@ -471,6 +492,8 @@ final class HardlinkRegistry: @unchecked Sendable {
         dropped = nil
         lost = []
         entered = []
+        lastRun = nil
+        relinked = [:]
         unattributedInodes = []
         lock.unlock()
     }
@@ -487,8 +510,37 @@ final class HardlinkRegistry: @unchecked Sendable {
         for k in batch.links.indices where batch.links[k].name >= 0 && isSuspectLocked(batch.links[k].inode) {
             batch.suspects.append(Int32(k))
         }
+        if let lastRun {
+            var here = Set<UInt64>()
+            for l in batch.links where lastRun.contains(l.changed) && table[l.inode] != nil {
+                let first = here.insert(l.inode).inserted
+                if relinked[l.inode] == nil {
+                    let path = (dirPath == "/" ? "" : dirPath) + "/" + (l.name >= 0 ? batch.name(at: l.name) : "")
+                    relinked[l.inode] = Relinked(count: l.count, alloc: l.alloc, path: path)
+                }
+                if !first { relinked[l.inode]!.extraNames += 1 }
+            }
+        }
         lock.unlock()
         if !batch.suspects.isEmpty { vetSuspects(batch, dirPath: dirPath) }
+    }
+
+    /// Incremental only, after the claims of the re-reads and walks: a recorded inode that changed while the previous
+    /// scan or update was reading, and has more links than the tree knows, is unattributed too. Its new link may have been
+    /// listed after the folder of its old one, which then counts the file as a single-link one, and only the new link's
+    /// folder gets an event. A file that got a link outside the root in that time costs a full scan as well.
+    func vetRelinked() {
+        acquire()
+        defer { lock.unlock() }
+        for (inode, r) in relinked.sorted(by: { $0.key < $1.key }) {
+            guard let e = table[inode], e.owner >= 0, Int(r.count) > 1 + e.others.count + r.extraNames,
+                unattributedInodes.insert(inode).inserted
+            else { continue }
+            unattributed = true
+            unattributedAlloc += r.alloc
+            if unattributedPaths.count < maxUnattributedPaths { unattributedPaths.append(r.path) }
+        }
+        relinked = [:]
     }
 
     /// An update met `inode`: it has no record and is not yet known to be unattributed. Lock held.
@@ -695,6 +747,9 @@ public final class DiskTree: @unchecked Sendable {
     /// Wall-clock time (ns since epoch) taken right after `eventId` was fixed by the scan or update this tree reflects,
     /// so every file made up to that event was born before it; see `HardlinkRegistry.unattributed`.
     public internal(set) var scanStart: Int64
+    /// When the scan, or the last update, had read its last folder (ns since 1970). A hard link made between `scanStart`
+    /// and then may have been missed in the folder of the file's older name (`HardlinkRegistry.vetRelinked`).
+    var listedUntil: Int64 = 0
     /// Counters of the last full scan (`fullScanStart`). An update leaves them unchanged: they are totals, which a
     /// re-read cannot correct (its own counts are in `UpdateReport.stats`). Kept in the snapshot.
     public internal(set) var stats = ScanStats()

@@ -189,6 +189,34 @@ struct SilentChangeTests {
         }
     }
 
+    @Test(
+        "a folder with many files that lost their other links is listed once: a single-link clone among them is found")
+    func manyLastHolders() throws {
+        try Fixture.with { f in
+            try f.mk("o", bytes: 300_000)
+            try f.mk("store/keep", bytes: 10)
+            for k in 0..<20 {
+                try f.mk("store/\(k)", bytes: 5000)
+                try f.link("store/\(k)", to: "p/\(k)")
+            }
+            let tree = try Scanner.scan(f.root, options: smallTable())
+            try f.remove("p")
+            // Nothing changed in the store: its files keep their records, so new links to them need no full scan.
+            #expect(update(tree, events: [""], in: f).report.dirsRead == 1)
+            for k in 0..<20 { try f.link("store/\(k)", to: "p/\(k)") }
+            #expect(update(tree, events: [""], in: f).failure == nil)
+            try expectCurrent(tree, f)
+
+            try f.clone("o", to: "store/c")
+            try f.link("store/c", to: "p/c")
+            let again = try Scanner.scan(f.root, options: smallTable())
+            try f.remove("p")
+            let (report, failure) = update(again, events: [""], in: f)
+            #expect(failure == nil && report.dirsRead == 2)
+            try expectCurrent(again, f)
+        }
+    }
+
     @Test("a hard-linked clone that loses its other link counts with its clone family again")
     func hardLinkedCloneLosesLink() throws {
         try Fixture.with { f in
@@ -216,6 +244,139 @@ struct SilentChangeTests {
             #expect(update(tree, events: ["p"], in: f).report.dirsRead == 1)
             try f.link("store/x", to: "p/again")
             #expect(update(tree, events: ["p"], in: f).failure == nil)
+            try expectCurrent(tree, f)
+        }
+    }
+
+    @Test("a file that left the folder of its last recorded link without an event there is not counted twice")
+    func lastHolderMovedAway() throws {
+        try Fixture.with { f in
+            try f.mk("p/a", bytes: 300_000)
+            try f.mk("p/keep", bytes: 10)
+            try f.link("p/a", to: "q/b")
+            try f.mk("r/keep", bytes: 10)
+            let tree = try Scanner.scan(f.root, options: smallTable())
+            try f.remove("q/b")
+            try f.rename("p/a", to: "r/a")
+            let (report, failure) = update(tree, events: ["q", "r"], in: f)
+            #expect(failure == nil && report.dirsRead == 3)
+            try expectCurrent(tree, f)
+        }
+    }
+
+    @Test("a watched folder that can no longer be read costs one update, not every one")
+    func watchedFolderUnreadable() throws {
+        try Fixture.with { f in
+            try f.mk("p/a", bytes: 300_000)
+            try f.link("p/a", to: "p/b")
+            let tree = try Scanner.scan(f.root, options: smallTable())
+            try f.remove("p/b")
+            try f.chmod("p", 0)
+            defer { try? f.chmod("p", 0o755) }
+            #expect(update(tree, events: ["", "p"], in: f).failure == nil)
+            #expect(tree.nodes[try #require(tree.node(at: f.path("p")))].unreadable)
+            let (report, failure) = update(tree, in: f)
+            #expect(failure == nil && report.dirsRead == 0 && !report.treeChanged)
+            // Still watched when it opens again.
+            try f.chmod("p", 0o755)
+            #expect(update(tree, in: f).report.dirsRead == 1)
+            try expectCurrent(tree, f)
+            try f.remove("p/a")
+            #expect(update(tree, in: f).report.dirsRead == 1)
+            try expectCurrent(tree, f)
+        }
+    }
+
+    /// Runs `change` right before folder `q` is opened, after its parent was listed.
+    private func changing(_ f: Fixture, _ change: @escaping @Sendable () -> Void) -> ScanOptions {
+        var o = smallTable()
+        o.threads = 1
+        o.faults.beforeOpen[f.path("q")] = change
+        return o
+    }
+
+    @Test("a hard link made during a scan, after its file was counted as a single-link one, is not counted twice")
+    func linkedDuringScan() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("a", bytes: 300_000)
+                try f.mk("q/keep", bytes: 10)
+                let (from, to) = (f.path("a"), f.path("q/b"))
+                let racing = changing(f) { _ = Darwin.link(from, to) }
+                let tree = try reload(try Scanner.scan(f.root, options: racing), in: dir)
+                #expect(tree.root.totalFiles == 3, "the race did not happen")
+                // Only the folder of the new link gets an event.
+                guard case .unattributedHardLink(let paths)? = update(tree, events: ["q"], in: f).failure else {
+                    Issue.record("expected unattributedHardLink")
+                    return
+                }
+                #expect(paths == [f.path("q/b")])
+                // The next scan knows both links: a change next to them asks for no other one.
+                let full = try reload(try Scanner.scan(f.root, options: smallTable()), in: dir)
+                try f.mk("q/new", bytes: 10)
+                #expect(update(full, events: ["q"], in: f).failure == nil)
+                try expectCurrent(full, f)
+            }
+        }
+    }
+
+    @Test("a link made outside the root after the scan, or several in one folder, ask for no full scan")
+    func linkedAfterScan() throws {
+        try Fixture.with { other in
+            try Fixture.with { f in
+                try f.mk("p/a", bytes: 300_000)
+                try f.link("p/a", to: "p/b")
+                let racing = changing(f) { [a = f.path("p/a"), b = f.path("p/c")] in _ = Darwin.link(a, b) }
+                try f.mkdir("q")
+                let tree = try Scanner.scan(f.root, options: racing)
+                try f.mk("p/new", bytes: 10)
+                #expect(update(tree, events: ["p"], in: f).failure == nil)
+                try expectCurrent(tree, f)
+
+                let later = try Scanner.scan(f.root, options: smallTable())
+                try #require(Darwin.link(f.path("p/a"), other.path("out")) == 0)
+                try f.link("p/a", to: "r/new")
+                #expect(update(later, events: ["p", ""], in: f).failure == nil)
+                try expectCurrent(later, f)
+            }
+        }
+    }
+
+    @Test("a hard link made during an update between the reads of two folders is not counted twice after the next one")
+    func linkedDuringUpdate() throws {
+        try withSnapshotDir { dir in
+            try Fixture.with { f in
+                try f.mk("q/keep", bytes: 10)
+                let tree = try Scanner.scan(f.root, options: smallTable())
+                try f.mk("a", bytes: 300_000)
+                let (from, to) = (f.path("a"), f.path("q/b"))
+                let racing = changing(f) { _ = Darwin.link(from, to) }
+                // The real call sets the times of the run; without FSEvents the test does.
+                let cutoff = Scanner.nowNanoseconds()
+                #expect(update(tree, events: ["", "q"], in: f, options: racing).failure == nil)
+                tree.scanStart = cutoff
+                tree.listedUntil = Scanner.nowNanoseconds()
+                #expect(tree.root.totalFiles == 3, "the race did not happen")
+                let next = try reload(tree, in: dir)
+                #expect(next.listedUntil == tree.listedUntil)
+                guard case .unattributedHardLink? = update(next, events: ["q"], in: f).failure else {
+                    Issue.record("expected unattributedHardLink")
+                    return
+                }
+            }
+        }
+    }
+
+    @Test("a clone made during a scan, after its original was counted as a plain file, is not counted twice")
+    func clonedDuringScan() throws {
+        try Fixture.with { f in
+            try f.mk("a", bytes: 300_000)
+            try f.mk("q/keep", bytes: 10)
+            let (from, to) = (f.path("a"), f.path("q/b"))
+            let tree = try Scanner.scan(f.root, options: changing(f) { _ = clonefile(from, to, 0) })
+            let raced = tree.root.totalCloneAware
+            #expect(update(tree, events: ["q"], in: f).failure == nil)
+            #expect(tree.root.totalCloneAware < raced)
             try expectCurrent(tree, f)
         }
     }

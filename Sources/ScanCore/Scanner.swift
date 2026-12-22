@@ -74,6 +74,7 @@ public enum Scanner {
         t?.lap("walk")
         for id in tree.hardlinks.soleHolders() { tree.linkDirs[id]?.watched = true }
         t?.lap("link folders")
+        tree.listedUntil = nowNanoseconds()
         _ = applyPreferredOriginals(tree)
         t?.lap("originals")
         tree.computeTotals()
@@ -485,7 +486,7 @@ struct DirOutcome {
     /// Raw bytes of the entries of `childDirs` whose names are not valid UTF-8 (`childDirs` holds a display form).
     var rawChildDirs: [(index: Int, bytes: [UInt8])] = []
     /// Indices into `childDirs` of the child directories the caller may not list (no read or search permission); only
-    /// with `Config.userAccess`.
+    /// with `Config.isReread`.
     var deniedChildDirs: [Int] = []
     /// Child directories skipped because another volume is mounted on them (not with `crossDevices`).
     var mountPoints: [String] = []
@@ -515,7 +516,8 @@ struct DirReader {
         let options: ScanOptions
         /// Also report child directories we lack permission to list (ATTR_CMN_USERACCESS); incremental re-reads use
         /// it because FSEvents reports a permission change on the parent, not on the directory itself.
-        var userAccess = false
+        /// Also the change time of each entry (ATTR_CMN_CHGTIME), for `HardlinkRegistry.vetRelinked`.
+        var isReread = false
         /// Directory path -> child directories not to descend into (data-volume twins of firmlinks).
         var exclusions: [String: Set<String>] = [:]
         /// `fstat` the directory after `open` and refuse it (`EXDEV`) when it is on another device. For directories an
@@ -535,13 +537,13 @@ struct DirReader {
         #endif
 
         init(
-            rootDev: dev_t, options: ScanOptions, userAccess: Bool = false, exclusions: [String: Set<String>] = [:],
+            rootDev: dev_t, options: ScanOptions, isReread: Bool = false, exclusions: [String: Set<String>] = [:],
             checkOwnDevice: Bool = false, allocUnit: Int64 = 0
         ) {
             self.allocUnit = allocUnit
             self.rootDev = rootDev
             self.options = options
-            self.userAccess = userAccess
+            self.isReread = isReread
             self.exclusions = exclusions
             self.checkOwnDevice = checkOwnDevice
             largeFileMin = options.largeFileMin ?? Int64.max
@@ -593,6 +595,7 @@ struct DirReader {
         #if DEBUG
             if config.faults.removeBeforeOpen.contains(path) { try? FileManager.default.removeItem(atPath: path) }
             if let move = config.faults.renameBeforeOpen[path], move.count == 2 { rename(move[0], move[1]) }
+            config.faults.beforeOpen[path]?()
         #endif
         let fd = Self.openDirectory(path, cPath, options: config.options)
         guard fd >= 0 else {
@@ -635,7 +638,7 @@ struct DirReader {
         al.fileattr =
             attrgroup_t(ATTR_FILE_LINKCOUNT) | attrgroup_t(ATTR_FILE_ALLOCSIZE)
             | attrgroup_t(ATTR_FILE_DATALENGTH)
-        if config.userAccess { al.commonattr |= attrgroup_t(ATTR_CMN_USERACCESS) }
+        if config.isReread { al.commonattr |= attrgroup_t(ATTR_CMN_USERACCESS) | attrgroup_t(ATTR_CMN_CHGTIME) }
         // Directories only: a mount point is listed with the attributes of the directory underneath it.
         // Own allocation and length of a child directory: FAT has only the length, exFAT both, APFS a zero allocation.
         al.dirattr =
@@ -763,6 +766,11 @@ struct DirReader {
         let modifiedAt = f
         if common & attrgroup_t(ATTR_CMN_MODTIME) != 0 {
             modified = f.loadUnaligned(as: Int64.self)
+            f += MemoryLayout<timespec>.size
+        }
+        var changed: Int64 = 0
+        if common & attrgroup_t(ATTR_CMN_CHGTIME) != 0 {
+            changed = Scanner.nanoseconds(f.loadUnaligned(as: timespec.self))
             f += MemoryLayout<timespec>.size
         }
         var accessed: Int64 = 0
@@ -934,7 +942,7 @@ struct DirReader {
             // the whole batch after the read and adds what is counted here.
             batch.append(
                 fileID, alloc: alloc, logical: logical, cloneAware: realAlloc,
-                name: namePtr?.assumingMemoryBound(to: CChar.self))
+                name: namePtr?.assumingMemoryBound(to: CChar.self), count: links, changed: changed)
             return
         } else if extFlags & UInt64(EF_SHARES_ALL_BLOCKS) != 0 && cloneID != 0 && type == UInt32(VREG.rawValue) {
             out.cloneMembers.append(
@@ -966,6 +974,8 @@ struct DirReader {
         var removeBeforeOpen: Set<String> = []
         /// Right before the key path is opened, the first path of the value is renamed to the second.
         var renameBeforeOpen: [String: [String]] = [:]
+        /// Called right before the key path is opened: a change made between the listings of two folders.
+        var beforeOpen: [String: @Sendable () -> Void] = [:]
         /// Names of entries (in any directory) reported with `SF_DATALESS` set, as a cloud placeholder is.
         var dataless: Set<String> = []
         /// Faults for `EventHistory.fetch`; see `HistoryFaults`.

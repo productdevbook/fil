@@ -16,7 +16,8 @@ public enum Snapshot {
     /// mode bit 2 with the must-understand `folderFacts` section (F-070), mode bit 3 with the must-understand
     /// `largeFiles` section (F-071).
     /// Directory names that are not UTF-8 go in a must-understand section (`rawNames`), present only when there are any.
-    /// 7: the required `linkDirs` section. An older file does not say which folders held hard links.
+    /// 7: the required `linkDirs` section. An older file does not say which folders held hard links, nor when its
+    /// folders were read.
     /// Older versions are not read: a full scan rebuilds what they lack.
     private static let version: UInt32 = 7
 
@@ -49,8 +50,8 @@ public enum Snapshot {
         /// `alloc` i64 · `logical` i64 · `fileID` u64 · `cloneID` u64 · flags u8 (bit 0 `sharesAllBlocks`) · `links` u32 ·
         /// `modified` i64 · `accessed` i64 · `added` i64. Present exactly when the mode byte has bit 3.
         case largeFiles = 0x8000_0009
-        /// Must be understood, required (format 7): `DiskTree.linkDirs`: count u32, then `dir` i32 · `modified` i64 ·
-        /// flags u8 (bit 0 `watched`) each.
+        /// Must be understood, required (format 7): `DiskTree.listedUntil` i64, then `DiskTree.linkDirs`: count u32,
+        /// then `dir` i32 · `modified` i64 · flags u8 (bit 0 `watched`) each.
         case linkDirs = 0x8000_000A
         static let mustUnderstand: UInt32 = 0x8000_0000
     }
@@ -245,6 +246,7 @@ public enum Snapshot {
         w.end(section)
 
         section = w.begin(.linkDirs)
+        w.put(tree.listedUntil)
         w.put(UInt32(tree.linkDirs.count))
         for (id, folder) in tree.linkDirs {
             w.put(id)
@@ -413,6 +415,7 @@ public enum Snapshot {
             var stats: (ScanStats, start: Int64)?
             var rawNames: [Int32: [UInt8]] = [:]
             var linkDirs: [Int32: LinkFolder] = [:]
+            var listedUntil: Int64 = 0
             var largeFiles: [LargeFile] = []
             var storedLargeFileMin: Int64?
             var seen = Set<UInt32>()
@@ -448,7 +451,9 @@ public enum Snapshot {
                 case .rawNames: ok = r.getRawNames(into: &rawNames, nodeCount: nodes.count)
                 case .fileIDs: ok = r.getFileIDs(into: &nodes)
                 case .folderFacts: ok = r.getFolderFacts(into: &nodes)
-                case .linkDirs: ok = r.getLinkDirs(into: &linkDirs, nodeCount: nodes.count)
+                case .linkDirs:
+                    listedUntil = r.get(Int64.self)
+                    ok = r.getLinkDirs(into: &linkDirs, nodeCount: nodes.count)
                 case .largeFiles:
                     storedLargeFileMin = r.get(Int64.self)
                     ok = r.getLargeFiles(into: &largeFiles, nodeCount: nodes.count)
@@ -476,6 +481,7 @@ public enum Snapshot {
             tree.largeFileMin = largeFileMin
             tree.largeFiles = largeFiles
             tree.linkDirs = linkDirs
+            tree.listedUntil = listedUntil
             tree.computeTotals()
             t.lap("computeTotals")
             return .success(tree)
@@ -709,7 +715,7 @@ private struct Reader {
         return true
     }
 
-    /// count u32, then `dir` i32 (each once), `modified` i64 (any value: it is only compared) and flags u8.
+    /// `listedUntil` is read by the caller; then count u32, and `dir` i32 (each once), `modified` i64 (any value: it is only compared) and flags u8.
     mutating func getLinkDirs(into dirs: inout [Int32: LinkFolder], nodeCount count: Int) -> Bool {
         let n = Int(get(UInt32.self))
         guard ok, n <= count, n <= (raw.count - offset) / 13 else { return false }

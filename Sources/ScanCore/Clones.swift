@@ -34,16 +34,18 @@ final class CloneRegistry: @unchecked Sendable {
     private var byDir: RegistryIndex?
     /// Ownerless families that still have members elsewhere; `resolveOrphans` settles them.
     private var orphans = Set<UInt64>()
-    /// A family that an incremental update met without a record.
+    /// A family that an incremental update met without a record, or whose record it dropped.
     struct Created {
         /// The member that made the entry (not the original).
         var member: UInt64
         /// Members claimed so far: the ones the update has seen.
         var claimed: UInt32
+        /// The tree had a record of it, which the update dropped (`forget`) before this one was made.
+        var wasRecorded: Bool
     }
     /// Non-nil only during an incremental update; see `takeCreated`.
     private var created: [UInt64: Created]?
-    /// Families whose record the update dropped: their next claim makes no new family.
+    /// Families whose record the update dropped (`Created.wasRecorded`).
     private var forgotten: Set<UInt64> = []
     /// Incremental only: families whose owner or original changed in this update. Only these can have an owner other
     /// than their original, so `preferOriginals` looks at them instead of the table.
@@ -83,8 +85,9 @@ final class CloneRegistry: @unchecked Sendable {
         for m in members {
             guard let i = table.index(forKey: m.cloneID) else {
                 table[m.cloneID] = Entry(owner: dir, original: m.isOriginal ? dir : -1, alloc: m.alloc)
-                if !m.isOriginal && !forgotten.contains(m.cloneID) {
-                    created?[m.cloneID] = Created(member: m.fileID, claimed: 1)
+                if !m.isOriginal && created != nil {
+                    created?[m.cloneID] = Created(
+                        member: m.fileID, claimed: 1, wasRecorded: forgotten.contains(m.cloneID))
                 }
                 byDir?.add(m.cloneID, to: dir)
                 touched?.insert(m.cloneID)
