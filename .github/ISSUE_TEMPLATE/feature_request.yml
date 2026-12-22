@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest something fil or Fil.app should do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For the folders of one app or tool, use the rule pack request form instead. Security problems go to a
+        [private security advisory](https://github.com/productdevbook/fil/security/advisories/new), not to an issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Proposed behaviour
+      description: What Fil should do, in the app or on the command line.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What you do today, or other ways to solve it.
+    validations:
+      required: false

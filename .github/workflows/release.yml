@@ -1,14 +1,16 @@
 name: Release
 
-# Push a tag `vX.Y.Z` whose version matches Sources/fil/main.swift. The workflow tests, builds, signs and
-# notarizes Fil.app and `fil`, publishes the GitHub release and updates the cask in productdevbook/homebrew-tap.
+# Push a tag `vX.Y.Z` on main whose version matches Sources/fil/main.swift and has a CHANGELOG.md section.
+# The workflow checks that, tests, builds, signs and notarizes Fil.app and `fil`, publishes the GitHub release
+# and updates the cask in productdevbook/homebrew-tap.
 # Only tag pushes run it, so pull requests never see the signing secrets. A manual run (Actions tab)
 # tests, builds, signs and notarizes the current version and uploads the app zip and the CLI tarball as an artifact; it
 # publishes nothing (jobs `publish` and `tap` are skipped).
 # Recovery: a manual run with `tap_version` (e.g. 0.2.0) runs only `tap`, for that already published
 # release (0.4.0 or later, the first with an app): it takes the SHA-256 of the app zip from the release's
 # .sha256 asset and renders, audits, installs and
-# pushes the cask. Nothing is built, signed or published.
+# pushes the cask. Nothing is built, signed or published. It refuses a version lower than the tap's cask and
+# pushes nothing when the cask is already the same.
 on:
   push:
     tags: ["v*"]
@@ -31,7 +33,8 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
-  # Nothing is signed unless the release build and the unit tests pass on this commit.
+  # Nothing is signed unless the tag, the changelog, the lints, the release build and the unit tests pass on
+  # this commit.
   test:
     if: inputs.tap_version == ''
     runs-on: xcode-27
@@ -41,19 +44,50 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      # The whole history: "Tag is on main" needs origin/main.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      # main.swift is the source of the version; a tag must name it, and the release notes must exist.
       - name: Version
         id: version
         run: |
-          if [[ $GITHUB_REF_TYPE == tag ]]; then V=${GITHUB_REF_NAME#v}
-          else V=$(sed -n 's/^let version = "\(.*\)"$/\1/p' Sources/fil/main.swift); fi
+          V=$(sed -n 's/^let version = "\(.*\)"$/\1/p' Sources/fil/main.swift)
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no version in Sources/fil/main.swift"; exit 1; }
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$V" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $V in Sources/fil/main.swift"; exit 1
+          fi
+          scripts/changelog-section.sh "$V" > /dev/null
           echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Tag is on main
+        if: github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::the commit of $GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - name: Toolchain
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::$DEVELOPER_DIR missing on this image"; ls -d /Applications/Xcode*; exit 1; }
+          xcrun --show-sdk-version
+          swift --version
+
+      - name: Format (swift-format lint)
+        run: swift format lint --strict --recursive Package.swift Sources Tests
 
       - name: Build (release)
         run: swift build -c release
+
+      # ci.yml turns the findings into annotations; here the log is enough. The output goes through a file
+      # for the same reason as there.
+      - name: Lint rule packs
+        run: |
+          status=0
+          .build/release/fil rules lint rules/packs/*.json > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/lint.txt"
+          exit "$status"
 
       - name: Test
         run: swift test
@@ -157,20 +191,14 @@ jobs:
           sha256sum -c "fil-$VERSION-arm64.tar.gz.sha256"
           sha256sum -c "Fil-$VERSION-arm64.zip.sha256"
 
-      # The notes are the `## [X.Y.Z] - date` section of CHANGELOG.md at the tagged commit; a tag without
-      # one stops here, before anything is published.
+      # The notes are the `## [X.Y.Z] - date` section of CHANGELOG.md at the tagged commit (checked in `test`).
       - name: Release notes from CHANGELOG.md
         run: |
           NAME=fil-$VERSION-arm64
           APP=Fil-$VERSION-arm64
           CLI_SHA=$(cut -d' ' -f1 "dist/$NAME.tar.gz.sha256")
           APP_SHA=$(cut -d' ' -f1 "dist/$APP.zip.sha256")
-          awk -v v="$VERSION" '
-            /^## \[/ { on = (index($0, "## [" v "] - ") == 1); next }
-            /^\[[^]]+\]: / { on = 0 }
-            on
-          ' CHANGELOG.md | sed -e '/./,$!d' > changes.md
-          [[ -s changes.md ]] || { echo "::error::no '## [$VERSION] - date' section in CHANGELOG.md"; exit 1; }
+          scripts/changelog-section.sh "$VERSION" > changes.md
           {
             cat changes.md
             printf '\nFil.app and the `fil` command line, signed with a Developer ID and notarized by Apple.\n\n```sh\n'
@@ -257,6 +285,18 @@ jobs:
           brew trust productdevbook/tap
           echo "TAP=$(brew --repository productdevbook/tap)" >> "$GITHUB_ENV"
 
+      # A recovery run may name any published release; it must not take users back to an older one.
+      - name: Refuse to downgrade the cask
+        if: inputs.tap_version != ''
+        run: |
+          CASK=$TAP/Casks/fil.rb
+          [[ -f $CASK ]] || exit 0
+          CURRENT=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$CASK")
+          [[ $CURRENT =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no version in the tap's cask"; exit 1; }
+          if [[ "$(printf '%s\n%s\n' "$VERSION" "$CURRENT" | sort -V | tail -n1)" != "$VERSION" ]]; then
+            echo "::error::the tap has $CURRENT; refusing to go back to $VERSION"; exit 1
+          fi
+
       - name: Write the cask
         run: |
           CASK=$TAP/Casks/fil.rb
@@ -290,6 +330,11 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
+          # A repeated recovery run renders the published cask again: nothing to push.
+          git -C "$TAP" add -- Casks/fil.rb
+          if git -C "$TAP" diff --cached --quiet -- Casks/fil.rb; then
+            echo "::notice::the tap already has this cask; nothing to push"; exit 0
+          fi
           git -C "$TAP" commit -m "fil $VERSION" -- Casks/fil.rb
           git -C "$TAP" push git@github.com:productdevbook/homebrew-tap.git HEAD:main
 
