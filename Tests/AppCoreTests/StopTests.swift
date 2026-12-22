@@ -135,8 +135,15 @@ import TestSupport
         m.confirmRemoval()
         await gate.waitUntilHeld()
         #expect(m.canStop && m.removedNodes.contains(apps))
+        #expect(m.state.phase == .updatingAfterCleanup)
+        let docs = try #require(m.view?.node(at: f.path("docs")))
+        #expect(m.trashNotice(for: [docs]) == .waitForScan)
         m.stop()
+        // The run has not ended yet: the notice speaks of the stop (10 §11).
+        #expect(m.trashNotice(for: [docs]) == .waitForStop)
+        #expect(m.trashRefusal(for: [docs]) == "Wait until the scan has stopped.")
         await m.finished()
+        #expect(m.trashNotice(for: [docs]) == .waitForScan)
 
         #expect(m.state.phase == .stopped && m.isLastKnown)
         #expect(gate.count(.update) == 1 && gate.count(.scan) == 1 && gate.count(.save) == 1)

@@ -60,7 +60,11 @@ private func run(_ session: ScanSession, forceFull: Bool = false) async -> [Sess
                 Issue.record("not scanning: \(scanning.phase)")
                 return
             }
-            #expect(reason?.contains("history untrusted") == true)
+            guard case .updateRefused(let why) = reason else {
+                Issue.record("not refused: \(String(describing: reason))")
+                return
+            }
+            #expect(why.contains("history untrusted"))
             let kept = try #require(scanning.view)
             #expect(kept.id == states[0].view?.id)
             #expect(kept.currency == .lastKnown)
@@ -87,7 +91,7 @@ private func run(_ session: ScanSession, forceFull: Bool = false) async -> [Sess
             #expect(engine.updates.value == 0)
             #expect(states.count == 2)
             #expect(states[0].view == nil)
-            #expect(states[0].phase == .scanning(reason: "snapshot has uncertain bytes"))
+            #expect(states[0].phase == .scanning(reason: .uncertainBytes))
             #expect(states[1].view?.isCurrent == true)
         }
     }

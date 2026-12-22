@@ -28,13 +28,10 @@ struct CleanupView: View {
                     } label: {
                         Text("Try Again", bundle: .module)
                     }
-                    .disabled(model.isRunning)
+                    .disabled(!model.canScan)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.candidates.isEmpty {
-                Text("Nothing to clean up.", bundle: .module).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list
             }
@@ -62,6 +59,9 @@ struct CleanupView: View {
 
     private var list: some View {
         List {
+            if model.candidates.isEmpty {
+                Text("Nothing to clean up.", bundle: .module).foregroundStyle(.secondary)
+            }
             ForEach(CleanupList.sections(model.candidates)) { section in
                 Section {
                     ForEach(section.groups) { group in
@@ -90,6 +90,7 @@ struct CleanupView: View {
                     }
                 }
             }
+            DuplicatesSection(model: model)
         }
         .listStyle(.inset)
     }
@@ -105,7 +106,7 @@ struct CleanupView: View {
             } label: {
                 Text("Clean…", bundle: .module)
             }
-            .disabled(model.selectedCount == 0 || model.isRunning)
+            .disabled(!model.canClean)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -311,7 +312,7 @@ enum CandidateText {
         case .appData(let app): String(localized: "\(app)", bundle: .module)
         case .installer(let days): String(localized: "downloaded \(days) days ago", bundle: .module)
         case .largeOld(let days): String(localized: "untouched about \(days) days", bundle: .module)
-        case .duplicate: note.description
+        case .duplicate(let kept): String(localized: "same content as \(kept)", bundle: .module)
         }
     }
 }

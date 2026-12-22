@@ -16,10 +16,11 @@ import Testing
     /// Every `stringUnit` below `value`, with its state and text.
     private func units(_ value: Any) -> [(state: String, text: String)] {
         guard let d = value as? [String: Any] else { return [] }
-        if let u = d["stringUnit"] as? [String: Any] {
-            return [(u["state"] as? String ?? "", u["value"] as? String ?? "")]
+        // A value with one substitution per count has both, the text and the variations of each count.
+        let own = (d["stringUnit"] as? [String: Any]).map {
+            [($0["state"] as? String ?? "", $0["value"] as? String ?? "")]
         }
-        return d.values.flatMap { units($0) }
+        return (own ?? []) + d.filter { $0.key != "stringUnit" }.values.flatMap { units($0) }
     }
 
     @Test func everyKeyHasATranslatedTurkishUnit() throws {
@@ -61,5 +62,43 @@ import Testing
         }
         #expect(pair(strings, "Rule pack by %@")?.tr == "%@ tarafından kural paketi")
         #expect(pair(strings, "Rule by %@") != nil)
+        for key in ["rule.logs.title", "pack.kind.logs"] {
+            #expect(pair(strings, key)?.en == "Logs" && pair(strings, key)?.tr == "Günlükler", "\(key)")
+        }
+    }
+
+    /// How many counts of a key's text have a form for one and for the others.
+    private func plurals(_ value: Any) -> Int {
+        guard let d = value as? [String: Any] else { return 0 }
+        if let p = d["plural"] as? [String: Any] { return p["one"] != nil && p["other"] != nil ? 1 : 0 }
+        return d.values.reduce(0) { $0 + plurals($1) }
+    }
+
+    /// 09 §12: a counted noun has a singular; a line with two counts has a substitution for each.
+    @Test func countsOfFilesAndFoldersHavePluralForms() throws {
+        let strings = try catalog()
+        for (key, counts) in [
+            "%lld files": 1, "%lld files · %@ so far": 1, "Scanning… %lld files · %lld folders · %@ so far": 2,
+            "Moved %lld of %lld folders": 1,
+        ] {
+            let l = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
+            #expect(plurals(l?["en"] as Any) == counts, "\(key)")
+        }
+        // A count passed as text would get no plural form.
+        #expect(!strings.keys.contains { $0.contains("%@ files") || $0.contains("%@ folders") })
+    }
+
+    /// Fil's own sentences about a run and a removal are in the catalog (09 §9.7).
+    @Test func filsOwnSentencesAreTranslated() throws {
+        let strings = try catalog()
+        for key in [
+            "%@ failed: %@", "Interrupted; the command was stopped", "snapshot not used: %@",
+            "snapshot has uncertain bytes", "Results from %@ · updating after cleanup…",
+            "Skipped: the copy that would stay changed or is gone", "same content as %@",
+        ] {
+            let p = try #require(pair(strings, key), "\(key)")
+            #expect(p.en == key && p.tr != p.en, "\(key)")
+        }
+        #expect(pair(strings, "Wait until the scan has stopped.")?.tr == "Tarama durana kadar bekleyin.")
     }
 }

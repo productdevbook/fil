@@ -9,19 +9,20 @@ extension StatusLine {
             return ""
         case .lastKnownUpdating(let time):
             return String(localized: "Results from \(time) · updating…", bundle: .module)
+        case .lastKnownUpdatingAfterCleanup(let time):
+            return String(localized: "Results from \(time) · updating after cleanup…", bundle: .module)
         case .lastKnownScanning(let time, let reason, let files, let bytes):
-            let so = String(
-                localized: "\(Format.count(files)) files · \(Format.bytes(bytes)) so far", bundle: .module)
+            let so = String(localized: "\(files) files · \(Format.bytes(bytes)) so far", bundle: .module)
             if let reason {
-                return String(localized: "Results from \(time) · scanning again: \(reason) · \(so)", bundle: .module)
+                return String(
+                    localized: "Results from \(time) · scanning again: \(Words.text(reason)) · \(so)", bundle: .module)
             }
             return String(localized: "Results from \(time) · scanning again · \(so)", bundle: .module)
         case .scanning(let files, let dirs, let bytes, let reason):
             let line = String(
-                localized:
-                    "Scanning… \(Format.count(files)) files · \(Format.count(dirs)) folders · \(Format.bytes(bytes)) so far",
+                localized: "Scanning… \(files) files · \(dirs) folders · \(Format.bytes(bytes)) so far",
                 bundle: .module)
-            return reason.map { line + " (\($0))" } ?? line
+            return reason.map { line + " (\(Words.text($0)))" } ?? line
         case .lastKnownFailed(let time, let message):
             return String(localized: "Results from \(time) · could not scan again: \(message)", bundle: .module)
         case .failed(let message):
@@ -43,8 +44,8 @@ extension StatusLine {
                 how = String(localized: "updated from snapshot, \(changes) changes", bundle: .module)
             }
             var line =
-                size + " · " + String(localized: "\(Format.count(files)) files", bundle: .module) + " · " + how
-                + " · " + Format.duration(summary.duration)
+                size + " · " + String(localized: "\(files) files", bundle: .module) + " · " + how + " · "
+                + Format.duration(summary.duration)
             if summary.saveFailed {
                 line +=
                     " · " + String(localized: "could not save the snapshot; the next open scans again", bundle: .module)

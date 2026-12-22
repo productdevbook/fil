@@ -18,13 +18,25 @@ public struct ScanSummary: Sendable, Equatable {
     public var saveFailed: Bool
 }
 
+/// Why a full scan runs although there was a snapshot. The app translates the cases; the descriptions of ScanCore's
+/// failures stay English (09 D7).
+public enum ScanReason: Sendable, Equatable {
+    /// The snapshot was refused; `why` is `Snapshot.LoadFailure`'s description.
+    case snapshotNotUsed(String)
+    case uncertainBytes
+    /// The update was refused; `why` is `UpdateFailure`'s description.
+    case updateRefused(String)
+}
+
 /// What a session is doing, as the status line needs it.
 public enum SessionPhase: Sendable, Equatable {
     case idle
     /// A loaded snapshot is shown as last-known while the update runs.
     case updating
-    /// A full scan runs. `reason` says why, when a snapshot or update was refused ("snapshot has uncertain bytes").
-    case scanning(reason: String?)
+    /// The update after a removal: the last numbers are shown as last-known while it runs (09 §5.3, §9.5).
+    case updatingAfterCleanup
+    /// A full scan runs. `reason` says why, when a snapshot or update was refused.
+    case scanning(reason: ScanReason?)
     case current(ScanSummary)
     /// The scan or update failed; `view` (if any) stays on screen as last-known.
     case failed(message: String)
@@ -51,7 +63,7 @@ public struct SessionState: Sendable {
 
     public var isRunning: Bool {
         switch phase {
-        case .updating, .scanning: true
+        case .updating, .updatingAfterCleanup, .scanning: true
         default: false
         }
     }
@@ -121,7 +133,7 @@ public actor ScanSession {
             publish(view, .stopped)
             return state
         }
-        var reason: String?
+        var reason: ScanReason?
         var announcedScan = false
 
         if cancel.isCancelled { return stopped(displayed?.with(currency: .lastKnown)) }
@@ -131,11 +143,11 @@ public actor ScanSession {
             case .success(let t): loaded = t
             case .failure(let why):
                 // A missing snapshot is the normal first run; anything else is worth saying.
-                if why != .missing { reason = "snapshot not used: \(why)" }
+                if why != .missing { reason = .snapshotNotUsed("\(why)") }
             }
             // A strict client never presents bytes that may be counted twice as exact.
             if let t = loaded, t.uncertainBytes > 0 {
-                reason = "snapshot has uncertain bytes"
+                reason = .uncertainBytes
                 loaded = nil
             }
             if let tree = loaded {
@@ -162,7 +174,7 @@ public actor ScanSession {
                     // The tree is partly changed (chapter 03 §9 rule 1); the copy made before the update is shown.
                     return stopped(lastKnown)
                 case .failure(let why):
-                    publish(lastKnown, .scanning(reason: "\(why)"))
+                    publish(lastKnown, .scanning(reason: .updateRefused("\(why)")))
                     announcedScan = true
                 }
             }
@@ -204,7 +216,7 @@ public actor ScanSession {
         current = nil
         let lastKnown = shown.with(currency: .lastKnown)
         displayed = lastKnown
-        onChange(SessionState(view: lastKnown, phase: .updating))
+        onChange(SessionState(view: lastKnown, phase: .updatingAfterCleanup))
         func stopped() -> SessionState {
             let state = SessionState(view: lastKnown, phase: .stopped)
             onChange(state)
@@ -243,6 +255,14 @@ public actor ScanSession {
         let scan = await Cleanup.scan(home: home, tree: tree, tools: tools)
         candidates = scan.candidates
         return scan
+    }
+
+    /// The files of the current tree worth comparing (09 §9.6), from their attributes only; nil while there is no
+    /// current tree. `listed` is what the last cleanup scan found.
+    public func duplicatePlan(listed: [Candidate], finder: any DuplicateFinder = SystemDuplicateFinder())
+        -> Duplicates.Plan?
+    {
+        current.map { finder.plan(tree: $0, home: rootPath, listed: listed) }
     }
 
     /// The displayed view coloured by `candidates` (a new view of the same nodes); nil when nothing is displayed.
