@@ -123,7 +123,7 @@ Options of `fil list`: `--home DIR` uses DIR instead of the home folder, `--json
 
 Options of `fil clean <candidate-id|rule-id>...`: `--home DIR`, `--json`, `--timings` and `--no-color` as for `fil list`, and `--yes` to clean for real (the default is a dry run). A rule id selects its safe and review items; a rule pack's id is its rule id and `<pack>/<entry>` selects one entry of it; a project group id selects every folder of that group; name a careful item by its candidate id.
 
-Options of `fil rules`: `fil rules list` takes `--long` (each pack entry with its kind, safety and paths), `--json` and `--no-color`; `fil rules lint <file>...` prints one line per finding (`<file>: <JSON path>: error: <message>` or `warning:`) and exits 1 when there is an error; `fil rules test <file>` takes `--home DIR`, `--json` and `--no-color`, lints the file, then lists what it finds and why other matches are not listed, and never moves anything. Rule packs are JSON files in `rules/packs/`, compiled into `fil`; to write one, see [rules/README.md](rules/README.md).
+Options of `fil rules`: `fil rules list` takes `--long` (each pack entry with its kind, safety, description and paths), `--json` and `--no-color`; `fil rules lint <file>...` prints one line per finding (`<file>: <JSON path>: error: <message>` or `warning:`) and exits 1 when there is an error; `fil rules test <file>` takes `--home DIR`, `--json` and `--no-color`, lints the file, then lists what it finds and why other matches are not listed, and never moves anything. Rule packs are JSON files in `rules/packs/`, compiled into `fil`; to write one, see [rules/README.md](rules/README.md).
 
 `fil completion <shell>` takes `zsh`, `bash` or `fish` and prints the completion script on stdout. It completes commands, options, directories, the rule ids of `fil clean` and `<pack>/<entry>` selectors, and the `fil rules` subcommands. For zsh, write it to a file named `_fil` in a directory on your `fpath`; for bash, add `source <(fil completion bash)` to `~/.bashrc`; for fish, write it to `~/.config/fish/completions/fil.fish`. The manual page is `man/fil.1`.
 
@@ -170,7 +170,7 @@ creative and media apps (11), and games, cloud and system items (9).
   selects every entry of a pack and `fil clean discord/web-cache` one entry.
 
 ```sh
-fil rules list --long                      # every rule and every pack entry with its kind, safety and paths
+fil rules list --long                      # every rule and every pack entry with its kind, safety, description and paths
 fil rules lint rules/packs/my-app.json     # check a pack before you open a pull request
 fil rules test rules/packs/my-app.json     # what it finds on this Mac and why other matches are left out
 fil rules schema > rule-pack.schema.json   # the JSON Schema for your editor

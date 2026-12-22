@@ -97,7 +97,7 @@ let commandTable: [CommandSpec] = [
             CommandSpec(
                 name: "list", usage: "rules list", summary: "Every rule in run order", operands: .none,
                 options: [
-                    OptionSpec("--long", "also each pack entry with its kind, safety and paths"), jsonOption,
+                    OptionSpec("--long", "also each pack entry with its kind, safety, description and paths"), jsonOption,
                     noColorOption,
                 ]),
             CommandSpec(

@@ -14,7 +14,7 @@ let rulesHelp = """
            fil rules schema
 
       list          every rule in run order: built-in rules and rule packs
-        --long      also each pack entry with its kind, safety and paths
+        --long      also each pack entry with its kind, safety, description and paths
         --json      machine-readable output
         --no-color  plain output (also when NO_COLOR is set or stdout is not a terminal)
       lint          check rule pack files, each alone and all together (overlaps between packs)
@@ -97,7 +97,7 @@ func runRulesList(_ arguments: [String]) {
             let entries: [[String: Any]] = (l.pack?.entries ?? []).map { e in
                 [
                     "id": e.id, "title": e.title.en, "kind": e.kind.rawValue, "safety": e.safety.rawValue,
-                    "paths": e.paths,
+                    "paths": e.paths, "description": e.description?.en as Any? ?? NSNull(),
                 ]
             }
             return [
@@ -134,6 +134,7 @@ func runRulesList(_ arguments: [String]) {
             print(
                 "      " + UI.pad(e.id, entryWidth) + "  " + UI.pad(e.kind.rawValue, kindWidth) + "  "
                     + UI.safety(e.safety) + "  " + e.title.en)
+            if let description = e.description { print("        " + description.en) }
             for p in e.paths { print(UI.dim("        " + p)) }
         }
     }
