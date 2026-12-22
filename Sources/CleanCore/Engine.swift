@@ -283,10 +283,18 @@ public enum Cleanup {
     /// even when `-H` names the local engine. `default` is the builder of the engine `-H` names.
     static let removalEnvironment: [String: String?] = ["BUILDX_BUILDER": "default"]
 
+    /// A copy that `Duplicates` found, or one that claims to be.
+    private static func isDuplicate(_ c: Candidate) -> Bool { c.duplicate != nil || c.ruleId == Duplicates.ruleId }
+
+    /// The outcome of every item of a run that mixes duplicates with other items.
+    static let mixedRun = Failure.system("duplicates are not removed together with other items; nothing was touched")
+
     /// `execute`, also telling whether a cancellation cut it short: an item was left untouched or a running
     /// command was stopped. A cancellation after the last item finished is not "stopped early".
     /// `onResult` is called once per item, in order, as soon as its outcome is known and before the next item starts;
     /// it runs on the task that calls this function, so it should only hand the outcome over.
+    /// Duplicates run only by themselves: when `items` holds them and anything else, every item fails and nothing is
+    /// touched.
     public static func executeReporting(
         _ items: [Candidate], home: String, trasher: any Trasher = SystemTrasher(),
         runner: (any CommandRunner)? = nil,
@@ -301,6 +309,12 @@ public enum Cleanup {
         func report(_ c: Candidate, _ outcome: Outcome) {
             results.append((c, outcome))
             onResult?(c, outcome)
+        }
+        // The folder that holds a kept copy could follow the moved copy into the Trash in the same run.
+        let copies = items.filter(isDuplicate).count
+        if copies > 0 && copies < items.count {
+            for c in items { report(c, .failed(mixedRun)) }
+            return (results, false)
         }
         var ran: [[String]: Outcome] = [:]
         let homeDev: dev_t = {
@@ -348,7 +362,7 @@ public enum Cleanup {
                     report(c, .failed(.pathChanged))
                     continue
                 }
-                if c.duplicate != nil || c.ruleId == Duplicates.ruleId,
+                if isDuplicate(c),
                     let why = duplicateRefusal(c, home: home, homeDev: homeDev)
                 {
                     report(c, .failed(why))

@@ -606,6 +606,42 @@ struct DuplicateRecheckTests {
         #expect(!f.exists("a") && f.exists("bb"))
     }
 
+    @Test("a run that holds duplicates and anything else touches nothing, whatever the order")
+    func mixedRun() async throws {
+        let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
+        defer { f.remove(); trashDir.remove() }
+        let x = random(3 * mib)
+        try f.put("Files/a", x)
+        try f.put("kept/a", x)
+        let g = try #require(try f.find().groups.first)
+        let copy = try #require(g.candidates(moving: ["duplicates:Files/a"]))
+        try #require(copy.count == 1)
+        // The folder of the kept copy: moved after the copy, it would take the last one along.
+        var st = stat()
+        #expect(stat(f.path("kept"), &st) == 0)
+        let folder = Candidate(
+            id: "logs:kept", ruleId: "logs", path: f.path("kept"), bytes: 1, safety: .safe,
+            fileID: FileID(dev: st.st_dev, ino: st.st_ino))
+        let trash = FakeTrasher(trashDir: trashDir.root)
+        for items in [copy + [folder], [folder] + copy] {
+            let seen = Mutex<[String]>([])
+            let r = await Cleanup.executeReporting(items, home: f.root, trasher: trash) { c, _ in
+                seen.withLock { $0.append(c.id) }
+            }
+            #expect(!r.stoppedEarly && r.results.map(\.0.id) == items.map(\.id))
+            #expect(seen.withLock { $0 } == items.map(\.id))
+            for (_, outcome) in r.results {
+                guard case .failed(Cleanup.mixedRun) = outcome else { Issue.record("\(outcome)"); continue }
+            }
+        }
+        #expect(trash.movedItems.isEmpty && f.exists("Files/a") && f.exists("kept/a"))
+        // Each on its own is allowed.
+        for items in [copy, [folder]] {
+            let r = await Cleanup.execute(items, home: f.root, trasher: trash)
+            guard case .trashed? = r.first?.1 else { Issue.record("\(r)"); continue }
+        }
+    }
+
     @Test("a duplicate without a proof, or one that names itself as the kept copy, is never moved")
     func noProof() async throws {
         let f = try Fixture(label: "home"), trashDir = try Fixture(label: "trash")
