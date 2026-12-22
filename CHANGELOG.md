@@ -16,7 +16,7 @@ one link (snapshot mode bit 4).
   completely. One copy of each always stays, clones and hard links are never offered as duplicates, and both files are
   checked again right before a copy goes to the Trash (#80).
 - `fil dupes [<id>...]` lists duplicate files and moves the named copies to the Trash, as a dry run unless you pass
-  `--yes`; Ctrl-C stops the comparison (#104).
+  `--yes`; Ctrl-C stops the comparison, and two runs at the same time never move the last copy (#104).
 - Fil.app has a Duplicate files section in the Cleanup tab with its own button and confirmation (#105).
 - The `gradle-extras` pack finds the archives of Gradle's downloaded JDKs and the `unity` pack Unity's package cache,
   both as `review` (#103).

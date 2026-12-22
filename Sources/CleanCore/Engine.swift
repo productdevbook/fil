@@ -289,6 +289,28 @@ public enum Cleanup {
     /// The outcome of every item of a run that mixes duplicates with other items.
     static let mixedRun = Failure.system("duplicates are not removed together with other items; nothing was touched")
 
+    /// The outcome of a copy when another run held the lock of `lockDuplicates` too long.
+    static let otherRun = Failure.system("another run is moving duplicates in this home; skipped")
+
+    /// Takes the lock (`flock` on the home folder, nothing is written) that every run, also of another process, holds
+    /// from the check of a kept copy until its duplicate has moved. Without it two runs that keep each other's file
+    /// could both pass the check and move the last two copies. Closing the descriptor releases it. Nil when the calling
+    /// task is cancelled or the lock is not free within 30 s.
+    private static func lockDuplicates(home: String) async -> Int32? {
+        let fd = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK || errno == EINTR, ContinuousClock.now < deadline,
+                (try? await Task.sleep(for: .milliseconds(10))) != nil
+            else {
+                close(fd)
+                return nil
+            }
+        }
+        return fd
+    }
+
     /// `execute`, also telling whether a cancellation cut it short: an item was left untouched or a running
     /// command was stopped. A cancellation after the last item finished is not "stopped early".
     /// `onResult` is called once per item, in order, as soon as its outcome is known and before the next item starts;
@@ -320,7 +342,7 @@ public enum Cleanup {
         let homeDev: dev_t = {
             var st = stat(); return stat(home, &st) == 0 ? st.st_dev : 0
         }()
-        for c in items {
+        items: for c in items {
             // Ctrl-C: nothing more is touched, whatever the kind of the item.
             if Task.isCancelled { stoppedEarly = true; break }
             switch c.removal {
@@ -362,11 +384,20 @@ public enum Cleanup {
                     report(c, .failed(.pathChanged))
                     continue
                 }
-                if isDuplicate(c),
-                    let why = duplicateRefusal(c, home: home, homeDev: homeDev)
-                {
-                    report(c, .failed(why))
-                    continue
+                var lock: Int32 = -1
+                defer { if lock >= 0 { close(lock) } }
+                if isDuplicate(c) {
+                    guard let held = await lockDuplicates(home: home) else {
+                        // Cancelled while waiting: untouched, like the items after it.
+                        if Task.isCancelled { stoppedEarly = true; break items }
+                        report(c, .failed(otherRun))
+                        continue
+                    }
+                    lock = held
+                    if let why = duplicateRefusal(c, home: home, homeDev: homeDev) {
+                        report(c, .failed(why))
+                        continue
+                    }
                 }
                 do {
                     if let url = try trasher.trash(URL(fileURLWithPath: c.path)) {
