@@ -272,6 +272,8 @@ import Testing
             "list": "Exit status: 0 success, 1 error, 2 usage error, 130 interrupted.",
             "clean":
                 "Exit status: 0 success, 1 error (nothing matches), 2 usage error, 3 one or more items failed, 130 interrupted.",
+            "dupes":
+                "Exit status: 0 success, 1 error (nothing matches, or no copy would stay), 2 usage error, 3 one or more items failed,\n130 interrupted.",
             "rules":
                 "Exit status: 0 success, 1 lint errors (or a file that cannot be read), 2 usage error, 130 interrupted.",
         ]
@@ -284,7 +286,8 @@ import Testing
         #expect(
             main.stdout.contains(
                 "Exit status:\n  0  success\n  1  error (doctor: Full Disk Access missing or unknown; rules lint: errors found)\n"
-                    + "  2  usage error\n  3  clean --yes: one or more items failed\n  130  interrupted (Ctrl-C)\n"))
+                    + "  2  usage error\n  3  clean --yes, dupes --yes: one or more items failed\n  130  interrupted (Ctrl-C)\n"
+            ))
         #expect(main.stdout.contains("--version, -V"))
     }
 }

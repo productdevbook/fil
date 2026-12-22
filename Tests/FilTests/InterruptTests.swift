@@ -43,6 +43,7 @@ extension ErrorHandlingTests {
             ("scan --porcelain", ["scan", root, "--full", "--porcelain"]),
             ("list --json", ["list", "--json", "--home", root]),
             ("clean", ["clean", "npm-cache", "--home", root]),
+            ("dupes", ["dupes", "--home", root]),
         ]
         for (label, args) in runs {
             expectInterrupted(try run(args, snapshotDir: snap, env: Self.sigint), label)
@@ -68,6 +69,7 @@ extension ErrorHandlingTests {
             ("scan --porcelain", ["scan", root, "--porcelain"]),
             ("list --json", ["list", "--json", "--home", root]),
             ("clean", ["clean", "npm-cache", "--home", root]),
+            ("dupes", ["dupes", "--home", root]),
         ]
         for (label, args) in runs {
             expectInterrupted(try run(args, snapshotDir: snap, env: Self.sigint), label)

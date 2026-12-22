@@ -28,6 +28,7 @@ func runCleanup(_ command: String, _ arguments: [String]) async throws {
         }
     }
     if !isList && selectors.isEmpty { usageError("clean needs at least one candidate id or rule id") }
+    if selectors.contains(where: isDuplicatesSelector) { usageError("use 'fil dupes' for duplicates") }
 
     UI.setup(noColor: noColor)
     let home = try resolveDirectory(givenHome)

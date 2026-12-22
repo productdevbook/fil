@@ -28,6 +28,8 @@ enum Operands {
     case none
     case directory
     case ruleIDs
+    /// `duplicates`; the ids of files and groups need a scan, too slow for a Tab press.
+    case duplicates
     case shells
     case commands
     /// Rule pack files (`*.json`) and directories.
@@ -91,13 +93,21 @@ let commandTable: [CommandSpec] = [
             noColorOption,
         ]),
     CommandSpec(
+        name: "dupes", usage: "dupes [id]...",
+        summary: "Find large files with the same content (dry run unless --yes)", operands: .duplicates,
+        options: [
+            homeOption, OptionSpec("--yes", "move the named copies to the Trash (default: dry run)"), jsonOption,
+            OptionSpec("--timings", "phase timings on stderr"), noColorOption,
+        ]),
+    CommandSpec(
         name: "rules", usage: "rules <list|lint|test|schema>",
         summary: "List, check and try rule packs; print their JSON Schema", operands: .none, options: [],
         subcommands: [
             CommandSpec(
                 name: "list", usage: "rules list", summary: "Every rule in run order", operands: .none,
                 options: [
-                    OptionSpec("--long", "also each pack entry with its kind, safety, description and paths"), jsonOption,
+                    OptionSpec("--long", "also each pack entry with its kind, safety, description and paths"),
+                    jsonOption,
                     noColorOption,
                 ]),
             CommandSpec(

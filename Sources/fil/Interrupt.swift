@@ -3,7 +3,7 @@ import Dispatch
 import Foundation
 import ScanCore
 
-/// Ctrl-C during the scan phase of `scan`, `list` and `clean` (chapter 05 §1.5): the first SIGINT cancels the run's
+/// Ctrl-C during the scan phase of `scan`, `list`, `clean` and `dupes` (chapter 05 §1.5) and while `dupes` compares: the first SIGINT cancels the run's
 /// token and restores the default action, so a second one ends the process at once.
 final class ScanInterrupt: @unchecked Sendable {
     let token = CancelToken()
@@ -28,11 +28,12 @@ final class ScanInterrupt: @unchecked Sendable {
     }
 }
 
-/// The run was stopped by Ctrl-C: clears the progress line, says so on stderr and exits 130. Nothing was saved and
-/// nothing goes to stdout.
-func exitInterrupted(_ spinner: Progress? = nil) -> Never {
+/// The run was stopped by Ctrl-C: clears the progress line, says so on stderr and exits 130. Nothing goes to stdout.
+func exitInterrupted(
+    _ spinner: Progress? = nil, _ message: String = "interrupted; no snapshot was saved"
+) -> Never {
     spinner?.finish()
-    FileHandle.standardError.write(Data("fil: interrupted; no snapshot was saved\n".utf8))
+    FileHandle.standardError.write(Data("fil: \(message)\n".utf8))
     exit(130)
 }
 
